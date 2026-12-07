@@ -1,0 +1,4 @@
+<?php
+define('APD_DB_USER', 'emailpanel_ext');
+define('APD_DB_PASS', '__CHANGE_ME__');
+define('EXT_TOOL', '/usr/local/sbin/email-panel-tool');

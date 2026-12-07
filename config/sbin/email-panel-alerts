@@ -1,0 +1,431 @@
+#!/usr/bin/python3 -I
+"""Email Panel alert job — run by cron every 2 minutes (root).
+
+Reads only NEW lines of mail.log and dovecot imap/pop3 logs since the last run,
+detects abuse patterns, queues events in emailpanel.events and delivers pending
+events by email (local sendmail) and optionally Telegram.
+
+  email-panel-alerts            normal run
+  email-panel-alerts --json     same, print a JSON summary (used by the panel's "test" button)
+"""
+import configparser
+import fcntl
+import ipaddress
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.parse
+import urllib.request
+from datetime import datetime
+from email.message import EmailMessage
+import email.utils
+
+import pymysql
+
+sys.path.insert(0, "/usr/local/lib/email-panel")
+import epgeo  # noqa: E402
+
+CONF = "/etc/email-panel/alerts.cnf"
+STATE = "/var/lib/email-panel/alerts-state.json"
+LOCK = "/run/email-panel-alerts.lock"
+MAIL_LOG = "/var/log/mail.log"
+DOVE_LOGS = ["/var/log/dovecot/imap.log", "/var/log/dovecot/pop3.log"]
+FROM_ADDR = "postmaster@azzmedical.info"
+WINDOW = 600
+REPEAT_MUTE = 3600
+KNOWN_TTL = 30 * 86400
+
+TRUSTED = [ipaddress.ip_network(n) for n in (
+    "127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10",
+    "103.151.46.0/23", "2400:3fa0:0:100::/56", "2400:3fa0:0:200::/56", "157.20.147.0/24", "2400:3fa0::e248/128",
+    "40.92.0.0/15", "40.96.0.0/13", "40.104.0.0/15", "40.107.0.0/16", "52.96.0.0/14", "52.100.0.0/14",
+    "104.47.0.0/17", "2603:1000::/24")]
+KNOWN_LABELS = [(ipaddress.ip_network("187.78.128.0/19"), "Jazz mobile (PK)")]
+
+KIND_RULE = {"volume": "volume", "throttle": "throttle", "newnet": "newnet", "failburst": "failburst",
+             "spray": "spray", "queue": "queue", "panel-login": "panel", "panel-lockout": "panel",
+             "panel-2fa": "panel", "panel-recovery": "panel", "lockdown": "panel", "test": None, "health": "health",
+             "reputation": "reputation"}
+
+# Every alert email names a per-type root in References/In-Reply-To, so mail apps (Gen Core Mail: THREAD=REFS) show one
+# conversation per alert type. The root message never exists; Dovecot threads the alerts under a dummy parent.
+ALERT_THREADS = {"newnet": ("newnet", "New login networks"), "failburst": ("failburst", "Password guessing"),
+                 "spray": ("spray", "Password spraying"), "volume": ("volume", "Sending volume"),
+                 "throttle": ("throttle", "Throttle limit hits"), "queue": ("queue", "Mail queue"),
+                 "panel-login": ("panel", "Admin panel sign-ins"), "panel-lockout": ("panel", "Admin panel sign-ins"),
+                 "panel-2fa": ("panel", "Admin panel sign-ins"), "panel-recovery": ("panel", "Admin panel sign-ins"),
+                 "lockdown": ("lockdown", "Mailbox lockdowns"), "health": ("health", "Server health"),
+                 "reputation": ("reputation", "Sender reputation"), "test": ("test", "Test alerts")}
+
+RE_SASL_OK = re.compile(r"client=[^\[]*\[([0-9a-fA-F:.]+)\], sasl_method=\w+, sasl_username=(\S+)$")
+RE_SASL_FAIL = re.compile(r"warning: [^\[]*\[([0-9a-fA-F:.]+)\]: SASL \S+ authentication failed: .*sasl_username=(\S+)$")
+RE_THROTTLE = re.compile(r"(Throttling quota exceeded|Too many recipients in single message|Message size is too large)")
+RE_FROM = re.compile(r"from=<([^>]*)>")
+RE_DOVE_OK = re.compile(r"(imap|pop3)-login: Logged in: user=<([^>]+)>.*?rip=([0-9a-fA-F:.]+)")
+RE_DOVE_FAIL = re.compile(r"(imap|pop3|managesieve)-login: .*?\(auth[ _]failed.*?user=<([^>]*)>.*?rip=([0-9a-fA-F:.]+)")
+# outbound refusals that are about OUR server (IP reputation, blocklists, spam-rate limits), not about the recipient
+RE_REPUTATION = re.compile(r"reputation|SBRS|Spam email from server IP|blocked using|listed (?:at|in|on|by)|spamhaus|spamcop|\bS31[0-9]{2}\b|block ?list|blacklist|banned sending|\bTSS0[0-9]\b|4\.7\.28|unsolicited|5\.7\.606|5\.7\.511|5\.7\.708", re.I)
+RE_SMTP_TO = re.compile(r"to=<[^>@]*@([^>]+)>.*?relay=([^\[,]+)(?:\[[^\]]*\])?[^,]*,.*?status=(deferred|bounced) \((.*)\)$")
+REP_WINDOW = 3600
+REP_REPEAT = 6 * 3600
+NOW = time.time()
+_YEAR = datetime.now().year
+
+
+def ts_of(line):
+    try:
+        dt = datetime.strptime("%d %s" % (_YEAR, " ".join(line[:15].split())), "%Y %b %d %H:%M:%S")
+        t = dt.timestamp()
+        return t - 365 * 86400 if t > NOW + 86400 else t
+    except ValueError:
+        return NOW
+
+
+def ip_info(ip_s):
+    try:
+        ip = ipaddress.ip_address(ip_s)
+    except ValueError:
+        return None, ""
+    return ip, epgeo.lookup(ip_s)["text"]
+
+
+LASTIP = {}
+
+
+def note_ip(user, ip, ts, proto):
+    """Remember the newest login IP per mailbox (written to emailpanel.last_ip at the end of the run)."""
+    u = user.lower()
+    if u not in LASTIP or ts >= LASTIP[u][0]:
+        LASTIP[u] = (int(ts), ip, proto)
+
+
+def save_lastip(cur):
+    for u, (ts, ip, proto) in LASTIP.items():
+        loc = epgeo.lookup(ip)["text"][:255]
+        cur.execute("INSERT INTO last_ip (username, ip, proto, ts, loc) VALUES (%s,%s,%s,%s,%s) "
+                    "ON DUPLICATE KEY UPDATE ip = IF(VALUES(ts) >= ts, VALUES(ip), ip), "
+                    "proto = IF(VALUES(ts) >= ts, VALUES(proto), proto), loc = IF(VALUES(ts) >= ts, VALUES(loc), loc), "
+                    "ts = GREATEST(ts, VALUES(ts))", (u, ip, proto, ts, loc))
+
+
+def seed_lastip(cur):
+    """One-off: newest login IP per mailbox from every rotated dovecot + mail log."""
+    import glob
+    import gzip
+    files = []
+    for base in DOVE_LOGS + [MAIL_LOG]:
+        files += glob.glob(base + "*")
+    for p in sorted(files, key=os.path.getmtime):
+        op = gzip.open if p.endswith(".gz") else open
+        with op(p, "rt", errors="replace") as f:
+            for line in f:
+                if "Logged in: user=<" in line:
+                    m = RE_DOVE_OK.search(line)
+                    if m:
+                        note_ip(m.group(2), m.group(3), ts_of(line), m.group(1))
+                elif "sasl_username=" in line:
+                    m = RE_SASL_OK.search(line)
+                    if m:
+                        note_ip(m.group(2), m.group(1), ts_of(line), "smtp")
+    save_lastip(cur)
+    return len(LASTIP)
+
+
+def prefix(ip):
+    return str(ipaddress.ip_network("%s/%d" % (ip, 16 if ip.version == 4 else 32), strict=False))
+
+
+def trusted(ip):
+    return any(ip in n for n in TRUSTED)
+
+
+# ─── incremental log reading ─────────────────────────────────────────
+def new_lines(path, st):
+    """Yield lines appended since last run; handles logrotate (reads the rest of .1 first)."""
+    try:
+        cur = os.stat(path)
+    except OSError:
+        return
+    old = st.get(path)
+    if old and old["ino"] != cur.st_ino:
+        rot = path + ".1"
+        try:
+            if os.stat(rot).st_ino == old["ino"]:
+                with open(rot, "r", errors="replace") as f:
+                    f.seek(old["off"])
+                    yield from f
+        except OSError:
+            pass
+        old = None
+    off = old["off"] if old and old["off"] <= cur.st_size else 0
+    with open(path, "r", errors="replace") as f:
+        f.seek(off)
+        for line in f:
+            yield line
+        st[path] = {"ino": cur.st_ino, "off": f.tell()}
+
+
+def seed(state):
+    """First run: remember every user's networks from the last 14 days, start reading at end of logs."""
+    import glob
+    import gzip
+    known = state.setdefault("known", {})
+    for base in DOVE_LOGS:
+        for p in glob.glob(base + "*"):
+            if os.path.getmtime(p) < NOW - 14 * 86400:
+                continue
+            op = gzip.open if p.endswith(".gz") else open
+            with op(p, "rt", errors="replace") as f:
+                for line in f:
+                    m = RE_DOVE_OK.search(line)
+                    if m:
+                        ip, _ = ip_info_fast(m.group(3))
+                        if ip and not trusted(ip):
+                            known.setdefault(m.group(2).lower(), {})[prefix(ip)] = int(NOW)
+    for p in [MAIL_LOG] + DOVE_LOGS:
+        try:
+            s = os.stat(p)
+            state["files"][p] = {"ino": s.st_ino, "off": s.st_size}
+        except OSError:
+            pass
+
+
+def ip_info_fast(ip_s):
+    try:
+        return ipaddress.ip_address(ip_s), ""
+    except ValueError:
+        return None, ""
+
+
+# ─── main ────────────────────────────────────────────────────────────
+def main():
+    as_json = "--json" in sys.argv
+    lockf = open(LOCK, "w")
+    try:
+        fcntl.flock(lockf, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        if as_json:
+            print(json.dumps({"ok": True, "message": "another run in progress"}))
+        return
+
+    cfg = configparser.ConfigParser()
+    cfg.read(CONF)
+    db = pymysql.connect(host="127.0.0.1", user=cfg["db"]["user"], password=__CHANGE_ME__"db"]["password"],
+                         database="emailpanel", charset="utf8mb4", autocommit=True)
+    cur = db.cursor()
+    if "--seed-lastip" in sys.argv:
+        print(json.dumps({"ok": True, "message": "seeded last IP for %d mailboxes" % seed_lastip(cur)}))
+        return
+    cur.execute("SELECT k, v FROM settings")
+    S = dict(cur.fetchall())
+
+    def setting_int(k, d):
+        try:
+            return int(S.get(k, d))
+        except ValueError:
+            return d
+
+    try:
+        with open(STATE) as f:
+            state = json.load(f)
+    except (OSError, ValueError):
+        state = {}
+    first = "files" not in state
+    state.setdefault("files", {})
+    for k in ("send", "fail", "spray", "known"):
+        state.setdefault(k, {})
+    state.setdefault("rep", [])
+    events = []
+
+    def ev(kind, sev, title, body, dedupe):
+        events.append((int(NOW), kind, dedupe, sev, title[:255], body))
+
+    if first:
+        seed(state)
+    else:
+        for line in new_lines(MAIL_LOG, state["files"]):
+            if "sasl_username=" in line:
+                m = RE_SASL_OK.search(line)
+                if m:
+                    state["send"].setdefault(m.group(2).lower(), []).append(ts_of(line))
+                    note_ip(m.group(2), m.group(1), ts_of(line), "smtp")
+                    continue
+                m = RE_SASL_FAIL.search(line)
+                if m:
+                    u, ip = m.group(2).lower(), m.group(1)
+                    state["fail"].setdefault(u, []).append(ts_of(line))
+                    state["spray"].setdefault(ip, {})[u] = ts_of(line)
+                    continue
+            if "postfix/smtp[" in line and ("status=deferred" in line or "status=bounced" in line):
+                m = RE_SMTP_TO.search(line)
+                if m and RE_REPUTATION.search(m.group(4)):   # only the refusal text, not host names
+                    state["rep"].append([ts_of(line), m.group(1).lower(), m.group(2), m.group(3), m.group(4)[:300]])
+                continue
+            if "reject" in line and RE_THROTTLE.search(line):
+                fm = RE_FROM.search(line)
+                who = fm.group(1) if fm else "?"
+                ev("throttle", "high", "Sending limit hit: %s" % who,
+                   "%s\n\nThe mailbox was refused because it reached its sending limit. If this was not expected, "
+                   "check Mail Log and consider Lockdown." % line.strip()[:600], "throttle:" + who.lower())
+        for path in DOVE_LOGS:
+            for line in new_lines(path, state["files"]):
+                m = RE_DOVE_OK.search(line)
+                if m:
+                    u = m.group(2).lower()
+                    note_ip(u, m.group(3), ts_of(line), m.group(1))
+                    ip, label = ip_info_fast(m.group(3))
+                    if ip is None or trusted(ip):
+                        continue
+                    pfx = prefix(ip)
+                    k = state["known"].setdefault(u, {})
+                    if pfx not in k:
+                        _, label = ip_info(m.group(3))
+                        ev("newnet", "medium", "New login network for %s: %s" % (u, m.group(3)),
+                           "%s logged in (%s) from %s — %s.\nThis network (%s) was not used by this mailbox in the last 30 days.\n"
+                           "If this is not the user (new phone/Wi-Fi/travel), use Lockdown in the panel." %
+                           (u, m.group(1).upper(), m.group(3), label or "unknown location", pfx), "newnet:%s:%s" % (u, pfx))
+                    k[pfx] = int(NOW)
+                    continue
+                m = RE_DOVE_FAIL.search(line)
+                if m and m.group(2):
+                    u, ip = m.group(2).lower(), m.group(3)
+                    state["fail"].setdefault(u, []).append(ts_of(line))
+                    state["spray"].setdefault(ip, {})[u] = ts_of(line)
+
+    # windows
+    cut = NOW - WINDOW
+    for k in ("send", "fail"):
+        state[k] = {u: [t for t in ts if t >= cut] for u, ts in state[k].items()}
+        state[k] = {u: ts for u, ts in state[k].items() if ts}
+    state["spray"] = {ip: {u: t for u, t in us.items() if t >= cut} for ip, us in state["spray"].items()}
+    state["spray"] = {ip: us for ip, us in state["spray"].items() if us}
+    state["known"] = {u: {p: t for p, t in ps.items() if t >= NOW - KNOWN_TTL} for u, ps in state["known"].items()}
+    state["rep"] = [r for r in state["rep"] if r[0] >= NOW - REP_WINDOW][-500:]
+
+    if not first:
+        vt = setting_int("volume_threshold", 60)
+        vx = {x.strip().lower() for x in str(S.get("volume_exempt", "")).split(",") if x.strip()}   # bulk senders (e.g. Odoo CRM)
+        for u, ts in state["send"].items():
+            if len(ts) >= vt and u.lower() not in vx:
+                ev("volume", "high", "Mass sending: %s sent %d messages in 10 min" % (u, len(ts)),
+                   "Normal users rarely send this many. If unexpected, open Mail Log for %s and use Lockdown." % u, "volume:" + u)
+        ft = setting_int("fail_threshold", 10)
+        for u, ts in state["fail"].items():
+            if len(ts) >= ft:
+                ev("failburst", "medium", "Password guessing on %s: %d failed logins in 10 min" % (u, len(ts)),
+                   "Either a device has an old password or someone is guessing. See Login Activity for %s." % u, "failburst:" + u)
+        st_ = setting_int("spray_threshold", 5)
+        for ip, us in state["spray"].items():
+            if len(us) >= st_:
+                _, label = ip_info(ip)
+                ev("spray", "high", "Password spraying from %s on %d mailboxes" % (ip, len(us)),
+                   "%s (%s) failed logins on: %s\nfail2ban usually bans this automatically; check the Fail2ban page." %
+                   (ip, label or "unknown", ", ".join(sorted(us))[:900]), "spray:" + ip)
+        doms = sorted({r[1] for r in state["rep"]})
+        if len(doms) >= setting_int("rep_threshold", 3) and NOW - state.get("rep_alerted", 0) > REP_REPEAT:
+            hosts = {}
+            for r in state["rep"]:
+                hosts.setdefault(r[2], r[4])
+            sample = "\n".join("- %s: %s" % (h, why[:220]) for h, why in list(hosts.items())[:6])
+            ev("reputation", "high", "Receiving servers refuse our mail: %d domains in the last hour (reputation)" % len(doms),
+               "%d deliveries to %d domains were refused because of this server's sending reputation or a blocklist.\n\n"
+               "Domains: %s\n\nWhat they said:\n%s\n\n"
+               "What to do: stop any bulk or unusual sending; check Mail Log for a compromised mailbox (Mass sending alerts); "
+               "look up 157.20.147.248 at talosintelligence.com (Cisco), and the blacklist status in the panel. "
+               "Reputation usually recovers in 1-2 weeks of clean, normal volume." %
+               (len(state["rep"]), len(doms), ", ".join(doms)[:700], sample), "reputation")
+            state["rep_alerted"] = int(NOW)
+        try:
+            q = subprocess.run(["/usr/sbin/postqueue", "-j"], capture_output=True, text=True, timeout=30).stdout
+            n = len([1 for l in q.splitlines() if l.strip()])
+            if n > setting_int("queue_threshold", 100):
+                ev("queue", "medium", "Mail queue has %d messages waiting" % n,
+                   "Outgoing mail is piling up (remote servers refusing/slow, or a spam run). Check Mail Log / mailq.", "queue")
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+    for e in events:
+        cur.execute("INSERT INTO events (ts, kind, dedupe, severity, title, body) VALUES (%s,%s,%s,%s,%s,%s)", e)
+    save_lastip(cur)
+
+    # ── deliver pending events ──
+    cur.execute("SELECT id, ts, kind, dedupe, severity, title, body FROM events WHERE sent = 0 ORDER BY id LIMIT 100")
+    pending = cur.fetchall()
+    to_send = []
+    for (eid, ets, kind, dedupe, sev, title, body) in pending:
+        rule = KIND_RULE.get(kind, "panel")
+        if rule and S.get("rule_" + rule, "1") != "1":
+            cur.execute("UPDATE events SET sent = 3 WHERE id = %s", (eid,))
+            continue
+        if kind != "test":
+            cur.execute("SELECT 1 FROM events WHERE dedupe = %s AND sent = 1 AND sent_ts > %s LIMIT 1", (dedupe, int(NOW) - REPEAT_MUTE))
+            if cur.fetchone():
+                cur.execute("UPDATE events SET sent = 2 WHERE id = %s", (eid,))
+                continue
+        to_send.append((eid, ets, kind, sev, title, body))
+
+    delivered, errors = 0, []
+    if to_send:
+        emails = [e for e in re.split(r"[\s,;]+", S.get("alert_emails", "")) if e]
+        ok_mail = ok_tg = False
+        if emails:
+            msg = EmailMessage()
+            hi = [x for x in to_send if x[3] == "high"]
+            first_t = (hi or to_send)[0][4]
+            msg["Subject"] = "[Mail alert%s] %s%s" % (" HIGH" if hi else "", first_t,
+                                                      " (+%d more)" % (len(to_send) - 1) if len(to_send) > 1 else "")
+            msg["From"] = "Mail Server Alerts <%s>" % FROM_ADDR
+            msg["To"] = ", ".join(emails)
+            tkey, tlabel = ALERT_THREADS.get((hi or to_send)[0][2], ("other", "Other alerts"))
+            root = "<zm-alert-%s@mail.azzmedical.info>" % tkey
+            msg["Message-ID"] = email.utils.make_msgid(idstring="alert", domain="mail.azzmedical.info")
+            msg["In-Reply-To"] = root
+            msg["References"] = root
+            msg["Thread-Topic"] = "Mail alert: " + tlabel
+            parts = []
+            for (_, ets, kind, sev, title, body) in to_send:
+                parts.append("[%s] %s  %s\n%s\n" % (sev.upper(), time.strftime("%d %b %H:%M", time.localtime(ets)), title, body or ""))
+            msg.set_content("\n".join(parts) + "\n--\nEmail Panel: https://mail.azzmedical.info/admin/alerts.php (office network only)\n")
+            r = subprocess.run(["/usr/sbin/sendmail", "-f", FROM_ADDR, "-t", "-oi"], input=msg.as_bytes(), capture_output=True, timeout=60)
+            ok_mail = r.returncode == 0
+            if not ok_mail:
+                errors.append("sendmail: " + r.stderr.decode(errors="replace")[:200])
+        tok, chat = S.get("tg_token", ""), S.get("tg_chat", "")
+        if tok and chat:
+            try:
+                for (_, ets, kind, sev, title, body) in to_send[:10]:
+                    icon = {"high": "\U0001F6A8", "medium": "⚠️"}.get(sev, "ℹ️")
+                    text = "%s %s\n%s" % (icon, title, (body or "")[:1500])
+                    data = urllib.parse.urlencode({"chat_id": chat, "text": text, "disable_web_page_preview": "true"}).encode()
+                    urllib.request.urlopen("https://api.telegram.org/bot%s/sendMessage" % tok, data=data, timeout=10).read()
+                ok_tg = True
+            except Exception as ex:  # noqa: BLE001 - report any Telegram failure
+                errors.append("telegram: %s" % str(ex)[:200])
+        if ok_mail or ok_tg:
+            for (eid, *_r) in to_send:
+                cur.execute("UPDATE events SET sent = 1, sent_ts = %s WHERE id = %s", (int(NOW), eid))
+            delivered = len(to_send)
+
+    cur.execute("INSERT INTO settings (k, v) VALUES ('last_run', %s) ON DUPLICATE KEY UPDATE v = VALUES(v)", (str(int(NOW)),))
+    cur.execute("DELETE FROM events WHERE ts < %s", (int(NOW) - 90 * 86400,))
+    cur.execute("DELETE FROM login_attempts WHERE ts < %s", (int(NOW) - 90 * 86400,))
+    db.close()
+
+    tmp = STATE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(state, f)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, STATE)
+
+    if as_json:
+        print(json.dumps({"ok": not errors or delivered > 0,
+                          "message": "%d new event(s), %d delivered%s" % (len(events), delivered,
+                                                                         ("; " + "; ".join(errors)) if errors else ""),
+                          "error": "; ".join(errors)}))
+
+
+if __name__ == "__main__":
+    main()

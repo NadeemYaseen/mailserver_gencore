@@ -1,0 +1,232 @@
+#!/usr/bin/python3 -I
+"""Email Panel DMARC importer (root, cron hourly).
+
+Finds the report mailboxes from each local domain's DMARC record (rua=mailto:...), reads every message in every
+folder of those mailboxes (read-only), unpacks the aggregate reports (.zip / .gz / .xml) and stores them in
+emailpanel.dmarc_report / dmarc_rec. Each message file is processed once (emailpanel.dmarc_seen).
+
+  email-panel-dmarc         import new reports
+  email-panel-dmarc -v      same, with per-mailbox progress
+"""
+import configparser
+import email
+import email.policy
+import fcntl
+import gzip
+import io
+import os
+import re
+import subprocess
+import sys
+import time
+import zipfile
+import xml.etree.ElementTree as ET
+
+import pymysql
+
+sys.path.insert(0, "/usr/local/lib/email-panel")
+import epgeo  # noqa: E402
+
+CONF = "/etc/email-panel/alerts.cnf"
+LOCK = "/run/email-panel-dmarc.lock"
+MAX_ATTACH = 15 * 1024 * 1024      # compressed attachment
+MAX_XML = 40 * 1024 * 1024         # after decompression (zip-bomb guard)
+KEEP_DAYS = 400
+VERBOSE = "-v" in sys.argv
+
+SCHEMA = [
+    """CREATE TABLE IF NOT EXISTS dmarc_report (
+      id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, org VARCHAR(190) NOT NULL, report_id VARCHAR(190) NOT NULL,
+      domain VARCHAR(190) NOT NULL, policy VARCHAR(16) NOT NULL DEFAULT '', date_begin INT UNSIGNED NOT NULL, date_end INT UNSIGNED NOT NULL,
+      received INT UNSIGNED NOT NULL, UNIQUE KEY org_rid (org, report_id), KEY dom_end (domain, date_end)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4""",
+    """CREATE TABLE IF NOT EXISTS dmarc_rec (
+      id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, rid BIGINT UNSIGNED NOT NULL, domain VARCHAR(190) NOT NULL, date_end INT UNSIGNED NOT NULL,
+      org VARCHAR(190) NOT NULL DEFAULT '', source_ip VARCHAR(46) NOT NULL, cnt INT UNSIGNED NOT NULL, disposition VARCHAR(16) NOT NULL DEFAULT '',
+      dkim_eval VARCHAR(8) NOT NULL DEFAULT '', spf_eval VARCHAR(8) NOT NULL DEFAULT '', header_from VARCHAR(190) NOT NULL DEFAULT '',
+      envelope_from VARCHAR(190) NOT NULL DEFAULT '', dkim_domain VARCHAR(190) NOT NULL DEFAULT '', dkim_result VARCHAR(16) NOT NULL DEFAULT '',
+      spf_domain VARCHAR(190) NOT NULL DEFAULT '', spf_result VARCHAR(16) NOT NULL DEFAULT '', src VARCHAR(255) NOT NULL DEFAULT '',
+      KEY dom_end (domain, date_end), KEY ip (source_ip), KEY rid (rid)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4""",
+    """CREATE TABLE IF NOT EXISTS dmarc_seen (k VARCHAR(190) NOT NULL PRIMARY KEY, ts INT UNSIGNED NOT NULL, note VARCHAR(255) NOT NULL DEFAULT '')
+      ENGINE=InnoDB DEFAULT CHARSET=utf8mb4""",
+]
+
+
+def log(*a):
+    if VERBOSE:
+        print(*a, flush=True)
+
+
+def rua_mailboxes(cur):
+    """Local mailboxes named in rua=mailto: of each local domain's DMARC record."""
+    cur.execute("SELECT domain FROM vmail.domain WHERE active = 1")
+    doms = [r[0].lower() for r in cur.fetchall()]
+    out = set()
+    for d in doms:
+        try:
+            txt = subprocess.run(["dig", "+short", "TXT", "_dmarc." + d], capture_output=True, text=True, timeout=15).stdout
+        except (OSError, subprocess.SubprocessError):
+            continue
+        txt = txt.replace('" "', "").replace('"', "")
+        for m in re.finditer(r"rua=([^;]+)", txt, re.I):
+            for part in m.group(1).split(","):
+                a = part.strip().lower()
+                if a.startswith("mailto:"):
+                    a = a[7:].split("!")[0]
+                    if a.split("@")[-1] in doms:
+                        out.add(a)
+    return sorted(out)
+
+
+def maildir_of(cur, user):
+    cur.execute("SELECT storagebasedirectory, storagenode, maildir FROM vmail.mailbox WHERE username = %s", (user,))
+    r = cur.fetchone()
+    return os.path.join(r[0], r[1], r[2], "Maildir") if r else None
+
+
+def message_files(md):
+    for root, dirs, files in os.walk(md):
+        if os.path.basename(root) not in ("cur", "new"):
+            continue
+        for f in files:
+            yield os.path.join(root, f), f.split(":")[0]
+
+
+def xml_blobs(msg):
+    """Yield XML bytes from every report attachment (zip / gzip / plain xml)."""
+    for part in msg.walk():
+        if part.is_multipart():
+            continue
+        name = (part.get_filename() or "").lower()
+        ctype = part.get_content_type()
+        if not (name.endswith((".zip", ".gz", ".xml")) or ctype in ("application/zip", "application/gzip", "application/x-gzip", "text/xml", "application/xml")):
+            continue
+        data = part.get_payload(decode=True) or b""
+        if not data or len(data) > MAX_ATTACH:
+            continue
+        try:
+            if name.endswith(".zip") or ctype == "application/zip" or data[:2] == b"PK":
+                with zipfile.ZipFile(io.BytesIO(data)) as z:
+                    for info in z.infolist():
+                        if info.file_size > MAX_XML or not info.filename.lower().endswith(".xml"):
+                            continue
+                        yield z.read(info)
+            elif name.endswith(".gz") or data[:2] == b"\x1f\x8b":
+                with gzip.GzipFile(fileobj=io.BytesIO(data)) as g:
+                    x = g.read(MAX_XML + 1)
+                    if len(x) <= MAX_XML:
+                        yield x
+            else:
+                yield data
+        except (zipfile.BadZipFile, OSError, EOFError):
+            continue
+
+
+def strip_ns(root):
+    for el in root.iter():
+        if isinstance(el.tag, str) and "}" in el.tag:
+            el.tag = el.tag.split("}", 1)[1]
+    return root
+
+
+def txt(el, path, default=""):
+    x = el.find(path)
+    return (x.text or "").strip() if x is not None and x.text else default
+
+
+def parse_report(xml):
+    if b"<!ENTITY" in xml[:4096] or b"<!entity" in xml[:4096]:
+        raise ValueError("entity declarations are not allowed")
+    root = strip_ns(ET.fromstring(xml))
+    if root.tag != "feedback":
+        raise ValueError("not a DMARC aggregate report")
+    meta = {"org": txt(root, "report_metadata/org_name")[:190] or "?", "rid": txt(root, "report_metadata/report_id")[:190],
+            "begin": int(float(txt(root, "report_metadata/date_range/begin", "0") or 0)), "end": int(float(txt(root, "report_metadata/date_range/end", "0") or 0)),
+            "domain": txt(root, "policy_published/domain").lower()[:190], "p": txt(root, "policy_published/p")[:16]}
+    recs = []
+    for r in root.findall("record"):
+        def best(kind):
+            items = r.findall("auth_results/" + kind)
+            pick = next((i for i in items if txt(i, "result") == "pass"), items[0] if items else None)
+            return (txt(pick, "domain").lower()[:190], txt(pick, "result")[:16]) if pick is not None else ("", "")
+        dk, sp = best("dkim"), best("spf")
+        recs.append({"ip": txt(r, "row/source_ip")[:46], "cnt": int(txt(r, "row/count", "0") or 0),
+                     "disp": txt(r, "row/policy_evaluated/disposition")[:16], "dkim": txt(r, "row/policy_evaluated/dkim")[:8],
+                     "spf": txt(r, "row/policy_evaluated/spf")[:8], "hfrom": txt(r, "identifiers/header_from").lower()[:190],
+                     "efrom": txt(r, "identifiers/envelope_from").lower()[:190], "dkd": dk[0], "dkr": dk[1], "spd": sp[0], "spr": sp[1]})
+    return meta, recs
+
+
+def main():
+    lockf = open(LOCK, "w")
+    try:
+        fcntl.flock(lockf, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return
+    cfg = configparser.ConfigParser()
+    cfg.read(CONF)
+    db = pymysql.connect(host="127.0.0.1", user=cfg["db"]["user"], password=__CHANGE_ME__"db"]["password"], database="emailpanel", charset="utf8mb4", autocommit=False)
+    cur = db.cursor()
+    vm = pymysql.connect(unix_socket="/run/mysqld/mysqld.sock", user="root", database="vmail", charset="utf8mb4").cursor()
+    cur.execute("SELECT k FROM dmarc_seen")
+    seen = {r[0] for r in cur.fetchall()}
+    geo = {}
+    n_msg = n_rep = n_rec = n_bad = 0
+    t0 = time.time()
+    for box in rua_mailboxes(vm):
+        md = maildir_of(vm, box)
+        if not md or not os.path.isdir(md):
+            continue
+        k_box = 0
+        for path, key in message_files(md):
+            k = (box + "/" + key)[:190]
+            if k in seen:
+                continue
+            note = ""
+            try:
+                if os.path.getsize(path) > 3 * MAX_ATTACH:
+                    raise ValueError("message too large")
+                with open(path, "rb") as f:
+                    msg = email.message_from_binary_file(f, policy=email.policy.default)
+                got = 0
+                for xml in xml_blobs(msg):
+                    meta, recs = parse_report(xml)
+                    if not meta["domain"] or not meta["rid"]:
+                        continue
+                    cur.execute("INSERT IGNORE INTO dmarc_report (org, report_id, domain, policy, date_begin, date_end, received) VALUES (%s,%s,%s,%s,%s,%s,%s)",
+                                (meta["org"], meta["rid"], meta["domain"], meta["p"], meta["begin"], meta["end"], int(os.path.getmtime(path))))
+                    if cur.rowcount == 0:
+                        continue  # same report delivered twice
+                    rid = cur.lastrowid
+                    for r in recs:
+                        if r["ip"] not in geo:
+                            try:
+                                geo[r["ip"]] = epgeo.lookup(r["ip"])["text"][:255]
+                            except Exception:
+                                geo[r["ip"]] = ""
+                        cur.execute("INSERT INTO dmarc_rec (rid, domain, date_end, org, source_ip, cnt, disposition, dkim_eval, spf_eval, header_from, envelope_from,"
+                                    " dkim_domain, dkim_result, spf_domain, spf_result, src) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                                    (rid, meta["domain"], meta["end"], meta["org"], r["ip"], r["cnt"], r["disp"], r["dkim"], r["spf"], r["hfrom"], r["efrom"],
+                                     r["dkd"], r["dkr"], r["spd"], r["spr"], geo[r["ip"]]))
+                        n_rec += 1
+                    n_rep += 1
+                    got += 1
+                note = "%d report(s)" % got if got else "no report attached"
+            except Exception as e:  # one bad message must not stop the import
+                n_bad += 1
+                note = ("error: %s" % e)[:255]
+            cur.execute("INSERT IGNORE INTO dmarc_seen (k, ts, note) VALUES (%s,%s,%s)", (k, int(time.time()), note))
+            n_msg += 1
+            k_box += 1
+            if n_msg % 200 == 0:
+                db.commit()
+        db.commit()
+        log(box, md, k_box, "new message(s)")
+    cut = int(time.time()) - KEEP_DAYS * 86400
+    cur.execute("DELETE FROM dmarc_rec WHERE date_end < %s", (cut,))
+    cur.execute("DELETE FROM dmarc_report WHERE date_end < %s", (cut,))
+    db.commit()
+    print("%s dmarc: %d message(s), %d report(s), %d record(s), %d unreadable, %.1fs" % (time.strftime("%Y-%m-%d %H:%M:%S"), n_msg, n_rep, n_rec, n_bad, time.time() - t0))
+
+
+if __name__ == "__main__":
+    main()

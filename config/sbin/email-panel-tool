@@ -1,0 +1,654 @@
+#!/usr/bin/python3 -I
+"""Log/session helper for the Email Panel. Runs as root via sudo (www-data).
+Every argument is validated here; the PHP side is not trusted.
+
+  email-panel-tool track  <term> <days>     mail log search (postfix + amavis)
+  email-panel-tool logins <email> <days>    login activity by IP (dovecot + SMTP auth)
+  email-panel-tool kick   <email>           disconnect the user's IMAP/POP3 sessions
+  email-panel-tool zmail-signout <email>    end the mailbox's Gen Core Mail sign-ins
+  email-panel-tool offboard <email>         before delete: sign out, leave lists, export+clear Gen Core Mail data
+"""
+import glob
+import gzip
+import ipaddress
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from datetime import datetime
+
+sys.path.insert(0, "/usr/local/lib/email-panel")
+import epgeo  # noqa: E402
+
+MAX_MESSAGES = 20000
+MAX_REJECTS = 5000
+DAYS_ALLOWED = {1, 3, 7, 14, 35}
+
+EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+=-]{1,64}@[A-Za-z0-9.-]{1,190}\.[A-Za-z]{2,24}$")
+TERM_RE = re.compile(r"^[A-Za-z0-9@._+=:-]{3,200}$")
+
+OFFICE = [ipaddress.ip_network(n) for n in ("103.151.46.0/23", "2400:3fa0:0:100::/56", "2400:3fa0:0:200::/56")]
+MS_CLOUD = [ipaddress.ip_network(n) for n in (
+    "40.92.0.0/15", "40.96.0.0/13", "40.104.0.0/15", "40.107.0.0/16",
+    "52.96.0.0/14", "52.100.0.0/14", "104.47.0.0/17", "2603:1000::/24")]
+LOCAL = [ipaddress.ip_network(n) for n in ("127.0.0.0/8", "::1/128", "157.20.147.248/32")]
+CGNAT = [ipaddress.ip_network("100.64.0.0/10")]
+# The offline GeoIP DB is stale for some re-assigned blocks (it says Brazil for Jazz's 187.78.128.0/19).
+KNOWN = [(ipaddress.ip_network(n), label) for n, label in (
+    ("187.78.128.0/19", "Jazz mobile (PK)"),
+)]
+
+
+def out(obj, code=0):
+    print(json.dumps(obj))
+    sys.exit(code)
+
+
+def fail(msg):
+    out({"ok": False, "error": msg}, 1)
+
+
+def parse_days(s):
+    try:
+        d = int(s)
+    except ValueError:
+        fail("Invalid day range.")
+    if d not in DAYS_ALLOWED:
+        fail("Invalid day range.")
+    return d
+
+
+def log_files(pattern, days):
+    """Rotated files oldest -> newest, skipping files last written before the cutoff."""
+    cutoff = time.time() - days * 86400
+    files = [f for f in glob.glob(pattern) if os.path.isfile(f)]
+    files = [f for f in files if os.path.getmtime(f) >= cutoff]
+    return sorted(files, key=os.path.getmtime)
+
+
+def read_lines(path):
+    opener = gzip.open if path.endswith(".gz") else open
+    with opener(path, "rt", encoding="utf-8", errors="replace") as f:
+        for line in f:
+            yield line.rstrip("\n")
+
+
+_NOW = datetime.now()
+
+
+def syslog_ts(s):
+    """'Nov 19 19:11:18' -> epoch (year inferred)."""
+    try:
+        dt = datetime.strptime("%d %s" % (_NOW.year, " ".join(s.split())), "%Y %b %d %H:%M:%S")
+    except ValueError:
+        return 0
+    if (dt - _NOW).days >= 1:
+        dt = dt.replace(year=_NOW.year - 1)
+    return int(dt.timestamp())
+
+
+def ip_label(ip_s):
+    return epgeo.lookup(ip_s)["label"]
+
+
+def country(ip_s):
+    g = epgeo.lookup(ip_s)
+    return " · ".join(b for b in (g["place"], g["isp"]) if b)
+
+
+def _old_ip_label(ip_s):
+    try:
+        ip = ipaddress.ip_address(ip_s)
+    except ValueError:
+        return ""
+    if any(ip in n for n in LOCAL):
+        return "Webmail / this server"
+    if any(ip in n for n in OFFICE):
+        return "Office"
+    if any(ip in n for n in MS_CLOUD):
+        return "Microsoft cloud (Outlook)"
+    if any(ip in n for n in CGNAT):
+        return "CGNAT (internal)"
+    for n, label in KNOWN:
+        if ip in n:
+            return label
+    if ip.is_private:
+        return "Private LAN"
+    return ""
+
+
+_GEO = {}
+
+
+def _old_country(ip_s):
+    if ip_s in _GEO:
+        return _GEO[ip_s]
+    c = ""
+    try:
+        ip = ipaddress.ip_address(ip_s)
+        if not (ip.is_private or ip.is_loopback):
+            tool = "/usr/bin/geoiplookup6" if ip.version == 6 else "/usr/bin/geoiplookup"
+            if os.path.exists(tool):
+                r = subprocess.run([tool, ip_s], capture_output=True, text=True, timeout=5)
+                m = re.search(r"Edition: ([A-Z0-9]{2}), (.+)", r.stdout)
+                if m:
+                    c = "%s, %s" % (m.group(1), m.group(2).strip())
+    except (ValueError, OSError, subprocess.SubprocessError):
+        pass
+    _GEO[ip_s] = c
+    return c
+
+
+# ─── mail log tracking ───────────────────────────────────────────────
+LINE_RE = re.compile(r"^(\w{3}\s+\d+ \d\d:\d\d:\d\d) \S+ ([^\[:]+)(?:\[\d+\])?: (.*)$")
+QID_RE = re.compile(r"^([0-9A-Za-z]{8,20}): (.*)$")
+QUEUED_AS_RE = re.compile(r"queued as ([0-9A-Za-z]{8,20})")
+AMAVIS_QID_RE = re.compile(r"Queue-ID: ([0-9A-Za-z]{8,20})")
+AMAVIS_QAS_RE = re.compile(r"queued_as: ([0-9A-Za-z]{8,20})")
+AMAVIS_SUBJ_RE = re.compile(r'Subject: "(.*?)", (?:From|Message-ID|X-Mailer|helo|size|Tests)')
+AMAVIS_VERDICT_RE = re.compile(r"\) (Passed|Blocked) ([A-Z-]+)")
+CLIENT_RE = re.compile(r"^client=([^,\s]+)(?:, sasl_method=(\w+), sasl_username=(\S+))?")
+FROM_RE = re.compile(r"^from=<([^>]*)>, size=(\d+)")
+MSGID_RE = re.compile(r"^message-id=<?([^>\s]*)>?")
+TO_RE = re.compile(r"^to=<([^>]*)>,(?: orig_to=<([^>]*)>,)? relay=([^,]+),.*?dsn=([\d.]+), status=(\w+) ?(.*)$")
+REJECT_RE = re.compile(r"^(?:milter-)?reject: (.*)$")
+NOQUEUE_RE = re.compile(r"^NOQUEUE: (?:milter-)?reject: \S+ from ([^:]+): (.*?); from=<([^>]*)> to=<([^>]*)>")
+AMAVIS_HOP = re.compile(r"127\.0\.0\.1\[127\.0\.0\.1\]:1002[0-9]")
+
+
+def track(term, days):
+    t = term.lower()
+    files = log_files("/var/log/mail.log*", days)
+    cutoff = int(time.time()) - days * 86400
+
+    parent = {}
+
+    def find(x):
+        while parent.get(x, x) != x:
+            parent[x] = parent.get(parent[x], parent[x])
+            x = parent[x]
+        return x
+
+    def union(a, b):
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[rb] = ra
+
+    matched, rejects = set(), []
+    # pass 1: matches + queue-id links
+    for path in files:
+        for line in read_lines(path):
+            m = LINE_RE.match(line)
+            if not m:
+                continue
+            prog, msg = m.group(2), m.group(3)
+            if not (prog.startswith("postfix") or prog == "amavis"):
+                continue
+            low = line.lower()
+            if prog == "amavis":
+                a, b = AMAVIS_QID_RE.search(msg), AMAVIS_QAS_RE.search(msg)
+                if a and b:
+                    union(a.group(1), b.group(1))
+                if t in low and a:
+                    matched.add(a.group(1))
+                continue
+            q = QID_RE.match(msg)
+            if q:
+                qid, rest = q.group(1), q.group(2)
+                if "queued as " in rest:
+                    n = QUEUED_AS_RE.search(rest)
+                    if n:
+                        union(qid, n.group(1))
+                if t in low:
+                    matched.add(qid)
+            elif t in low and msg.startswith("NOQUEUE"):
+                r = NOQUEUE_RE.match(msg)
+                ts = syslog_ts(m.group(1))
+                if r and ts >= cutoff:
+                    rejects.append({"time": ts, "client": r.group(1), "reason": r.group(2)[:300],
+                                    "from": r.group(3), "to": r.group(4)})
+
+    roots = {find(q) for q in matched}
+    groups = {}
+
+    def g(qid):
+        root = find(qid)
+        if root not in roots:
+            return None
+        if root not in groups:
+            groups[root] = {"qids": [], "time": 0, "from": "", "size": 0, "client": "", "sasl": "",
+                            "message_id": "", "subject": "", "verdict": "", "rcpt": {}}
+        grp = groups[root]
+        if qid not in grp["qids"]:
+            grp["qids"].append(qid)
+        return grp
+
+    # pass 2: details for every queue id in a matched chain
+    for path in files:
+        for line in read_lines(path):
+            m = LINE_RE.match(line)
+            if not m:
+                continue
+            ts, prog, msg = syslog_ts(m.group(1)), m.group(2), m.group(3)
+            if prog == "amavis":
+                a = AMAVIS_QID_RE.search(msg)
+                if a:
+                    grp = g(a.group(1))
+                    if grp is not None:
+                        s = AMAVIS_SUBJ_RE.search(msg)
+                        if s and not grp["subject"]:
+                            grp["subject"] = s.group(1)[:200]
+                        v = AMAVIS_VERDICT_RE.search(msg)
+                        if v:
+                            grp["verdict"] = "%s %s" % (v.group(1), v.group(2))
+                continue
+            if not prog.startswith("postfix"):
+                continue
+            q = QID_RE.match(msg)
+            if not q:
+                continue
+            qid, rest = q.group(1), q.group(2)
+            grp = g(qid)
+            if grp is None:
+                continue
+            if not grp["time"] or (ts and ts < grp["time"]):
+                grp["time"] = ts
+            c = CLIENT_RE.match(rest)
+            if c:
+                client = c.group(1)
+                if "127.0.0.1" not in client or not grp["client"]:
+                    if "127.0.0.1" not in client:
+                        grp["client"] = client
+                    elif not grp["client"]:
+                        grp["client"] = client
+                if c.group(3):
+                    grp["sasl"] = c.group(3)
+                continue
+            f = FROM_RE.match(rest)
+            if f:
+                if not grp["from"]:
+                    grp["from"] = f.group(1) or "<> (bounce)"
+                grp["size"] = max(grp["size"], int(f.group(2)))
+                continue
+            mi = MSGID_RE.match(rest)
+            if mi:
+                grp["message_id"] = grp["message_id"] or mi.group(1)[:200]
+                continue
+            to = TO_RE.match(rest)
+            if to:
+                addr = (to.group(2) or to.group(1)).lower()
+                relay, status, detail = to.group(3), to.group(5), to.group(6)
+                hop = bool(AMAVIS_HOP.search(relay))
+                cur = grp["rcpt"].get(addr)
+                ev = {"to": addr, "relay": relay, "dsn": to.group(4), "status": status,
+                      "detail": detail.strip("() ")[:300], "time": ts, "hop": hop}
+                # prefer the final (non-amavis) delivery; among equals take the latest
+                if cur is None or (cur["hop"] and not hop) or (cur["hop"] == hop and ts >= cur["time"]):
+                    grp["rcpt"][addr] = ev
+                continue
+            rj = REJECT_RE.match(rest)
+            if rj:
+                grp["rcpt"]["(rejected)"] = {"to": "(whole message)", "relay": "", "dsn": "5.0.0",
+                                            "status": "rejected", "detail": rj.group(1)[:300],
+                                            "time": ts, "hop": False}
+
+    msgs = [x for x in groups.values() if x["time"] >= cutoff]
+    msgs.sort(key=lambda x: x["time"], reverse=True)
+    total = len(msgs)
+    for x in msgs:
+        x["rcpt"] = sorted(x["rcpt"].values(), key=lambda e: e["to"])
+        for e in x["rcpt"]:
+            e.pop("hop", None)
+        if x["sasl"]:
+            x["via"] = "sent by " + x["sasl"]
+        elif x["client"].endswith("[127.0.0.1]") or not x["client"]:
+            x["via"] = "local / system"
+        else:
+            x["via"] = "received from " + x["client"]
+    rejects.sort(key=lambda x: x["time"], reverse=True)
+    out({"ok": True, "term": term, "days": days, "total": total, "messages": msgs[:MAX_MESSAGES],
+         "rejects_total": len(rejects), "rejects": rejects[:MAX_REJECTS],
+         "files": [os.path.basename(f) for f in files]})
+
+
+# ─── login activity ──────────────────────────────────────────────────
+DOVE_RE = re.compile(r"(imap|pop3|managesieve|submission)-login: (Logged in|Login aborted|Aborted login|Disconnected)(.*?)user=<([^>]*)>.*?rip=([0-9a-fA-F:.]+)")
+SASL_OK_RE = re.compile(r"client=[^\[]*\[([0-9a-fA-F:.]+)\], sasl_method=\w+, sasl_username=(\S+)$")
+SASL_FAIL_RE = re.compile(r"warning: [^\[]*\[([0-9a-fA-F:.]+)\]: SASL \S+ authentication failed: .*sasl_username=(\S+)$")
+
+
+def logins(email, days):
+    e = email.lower()
+    cutoff = int(time.time()) - days * 86400
+    agg, events = {}, []
+
+    def add(ts, proto, ip, ok):
+        if ts < cutoff:
+            return
+        k = (proto, ip)
+        a = agg.setdefault(k, {"proto": proto, "ip": ip, "ok": 0, "fail": 0, "first": ts, "last": ts})
+        a["ok" if ok else "fail"] += 1
+        a["first"] = min(a["first"], ts)
+        a["last"] = max(a["last"], ts)
+        events.append({"time": ts, "proto": proto, "ip": ip, "ok": ok})
+
+    dfiles = []
+    for name in ("imap", "pop3", "dovecot"):
+        dfiles += log_files("/var/log/dovecot/%s.log*" % name, days)
+    needle = "user=<%s>" % e
+    for path in dfiles:
+        for line in read_lines(path):
+            if needle not in line.lower():
+                continue
+            m = DOVE_RE.search(line)
+            if not m or m.group(4).lower() != e:
+                continue
+            okay = m.group(2) == "Logged in"
+            if not okay and "auth fail" not in line and "auth_failed" not in line:
+                continue
+            add(syslog_ts(line[:15]), m.group(1), m.group(5), okay)
+
+    needle = "sasl_username=" + e
+    for path in log_files("/var/log/mail.log*", days):
+        for line in read_lines(path):
+            if needle not in line.lower():
+                continue
+            m = SASL_OK_RE.search(line)
+            if m and m.group(2).lower() == e:
+                add(syslog_ts(line[:15]), "smtp (send)", m.group(1), True)
+                continue
+            m = SASL_FAIL_RE.search(line)
+            if m and m.group(2).lower() == e:
+                add(syslog_ts(line[:15]), "smtp (send)", m.group(1), False)
+
+    rows = sorted(agg.values(), key=lambda a: a["last"], reverse=True)
+    for r in rows:
+        r["label"] = ip_label(r["ip"])
+        r["country"] = country(r["ip"])
+    events.sort(key=lambda x: x["time"], reverse=True)
+
+    sessions = []
+    rr = subprocess.run(["/usr/bin/doveadm", "who", e], capture_output=True, text=True, timeout=15)
+    for line in rr.stdout.splitlines()[1:]:
+        m = re.match(r"^(\S+)\s+(\d+)\s+(\S+)\s+\(([^)]*)\)\s+\(([^)]*)\)", line)
+        if m and m.group(1).lower() == e:
+            for ip in m.group(5).split():
+                sessions.append({"service": m.group(3), "ip": ip, "label": ip_label(ip)})
+
+    out({"ok": True, "email": e, "days": days, "by_ip": rows, "events": events[:150],
+         "events_total": len(events), "sessions": sessions})
+
+
+def kick(email):
+    r = subprocess.run(["/usr/bin/doveadm", "kick", email.lower()], capture_output=True, text=True, timeout=20)
+    text = (r.stdout + r.stderr).strip()
+    if r.returncode not in (0, 68):     # 68 = no sessions found
+        fail("doveadm kick: " + text[:200])
+    out({"ok": True, "message": text[:300] or "No active sessions."})
+
+
+RE_REDIRECT = re.compile(r'redirect\s+((?::\w+\s+)*)"([^"]+)"', re.I)
+
+
+def sieve_audit():
+    """Every user's Sieve scripts: redirect targets, vacation, which one is active."""
+    r = subprocess.run(["/usr/bin/mysql", "-N", "-B", "vmail", "-e",
+                        "SELECT username, CONCAT(storagebasedirectory,'/',storagenode,'/',maildir) FROM mailbox"],
+                       capture_output=True, text=True, timeout=30)
+    if r.returncode != 0:
+        fail("Could not read the mailbox list.")
+    scripts = []
+    for line in r.stdout.splitlines():
+        try:
+            user, home = line.split("\t", 1)
+        except ValueError:
+            continue
+        d = os.path.join(home, "sieve")
+        if not os.path.isdir(d):
+            continue
+        link = os.path.join(d, "dovecot.sieve")
+        active = os.path.realpath(link) if os.path.islink(link) else ""
+        for f in sorted(glob.glob(os.path.join(d, "*.sieve"))):
+            if os.path.islink(f):
+                continue
+            try:
+                with open(f, encoding="utf-8", errors="replace") as fh:
+                    body = fh.read(200000)
+            except OSError:
+                continue
+            body_nc = re.sub(r"#[^\n]*|/\*.*?\*/", "", body, flags=re.S)
+            reds = [{"to": m.group(2), "copy": ":copy" in m.group(1).lower()} for m in RE_REDIRECT.finditer(body_nc)]
+            scripts.append({"user": user.lower(), "script": os.path.basename(f)[:-6], "active": os.path.realpath(f) == active,
+                            "mtime": int(os.path.getmtime(f)), "size": len(body), "redirects": reds,
+                            "vacation": bool(re.search(r"\bvacation\b", body_nc))})
+    out({"ok": True, "scripts": scripts})
+
+
+def sieve_off(email):
+    r = subprocess.run(["/usr/bin/doveadm", "sieve", "deactivate", "-u", email.lower()], capture_output=True, text=True, timeout=20)
+    if r.returncode != 0:
+        fail("doveadm sieve deactivate: " + (r.stderr or r.stdout).strip()[:200])
+    out({"ok": True, "message": "Filter rules deactivated (scripts kept for review)."})
+
+
+def purge_queue(email):
+    """Two passes: the content filter re-queues accepted mail under a new queue ID a moment later."""
+    e = email.lower()
+    total = 0
+    for attempt in range(2):
+        r = subprocess.run(["/usr/sbin/postqueue", "-j"], capture_output=True, text=True, timeout=60)
+        qids = []
+        for line in r.stdout.splitlines():
+            try:
+                j = json.loads(line)
+            except ValueError:
+                continue
+            if str(j.get("sender", "")).lower() == e and re.match(r"^[0-9A-Za-z]{8,20}$", str(j.get("queue_id", ""))):
+                qids.append(j["queue_id"])
+        if qids:
+            d = subprocess.run(["/usr/sbin/postsuper", "-d", "-"], input="\n".join(qids) + "\n", capture_output=True, text=True, timeout=60)
+            if d.returncode != 0:
+                fail("postsuper: " + d.stderr.strip()[:200])
+            total += len(qids)
+        if attempt == 0:
+            time.sleep(4)
+    out({"ok": True, "message": "Deleted %d queued message(s) from %s." % (total, e)})
+
+
+def alerts_run():
+    r = subprocess.run(["/usr/local/sbin/email-panel-alerts", "--json"], capture_output=True, text=True, timeout=120)
+    try:
+        out(json.loads(r.stdout.strip().splitlines()[-1]))
+    except (ValueError, IndexError):
+        fail("alert job failed: " + (r.stderr or r.stdout).strip()[-300:])
+
+
+def who(email):
+    e = email.lower()
+    r = subprocess.run(["/usr/bin/doveadm", "who", e], capture_output=True, text=True, timeout=15)
+    sessions = []
+    for line in r.stdout.splitlines()[1:]:
+        m = re.match(r"^(\S+)\s+(\d+)\s+(\S+)\s+\(([^)]*)\)\s+\(([^)]*)\)", line)
+        if m and m.group(1).lower() == e:
+            for ip in m.group(5).split():
+                sessions.append({"service": m.group(3), "ip": ip, "loc": epgeo.lookup(ip)["text"]})
+    out({"ok": True, "sessions": sessions})
+
+
+def queue():
+    r = subprocess.run(["/usr/sbin/postqueue", "-j"], capture_output=True, text=True, timeout=60)
+    items = []
+    for line in r.stdout.splitlines():
+        try:
+            j = json.loads(line)
+        except ValueError:
+            continue
+        rc = j.get("recipients") or []
+        reason = (rc[0].get("delay_reason", "") if rc else "")[:300]
+        short = re.sub(r"\[[0-9a-fA-F:.]+\]", "", reason)
+        short = re.sub(r"\b\d+(\.\d+)*\b", "#", short)[:80]
+        items.append({"id": j.get("queue_id", ""), "queue": j.get("queue_name", ""), "arrival": int(j.get("arrival_time", 0)),
+                      "size": int(j.get("message_size", 0)), "sender": j.get("sender", ""),
+                      "rcpts": [x.get("address", "") for x in rc][:50], "reason": reason, "reason_short": short})
+    items.sort(key=lambda x: x["arrival"])
+    out({"ok": True, "items": items[:2000], "total": len(items)})
+
+
+QACT = {"retry": ["/usr/sbin/postqueue", "-i"], "hold": ["/usr/sbin/postsuper", "-h"],
+        "release": ["/usr/sbin/postsuper", "-H"], "delete": ["/usr/sbin/postsuper", "-d"]}
+QID_ONLY = re.compile(r"^[0-9A-Za-z]{8,20}$")
+
+
+def queue_act(action, ids):
+    """retry | hold | release | delete for up to 500 validated queue IDs."""
+    if action not in QACT:
+        fail("Unknown queue action.")
+    ids = [i for i in ids if QID_ONLY.match(i)][:500]
+    if not ids:
+        fail("No valid queue IDs.")
+    done = 0
+    if action == "retry":
+        for i in ids:
+            r = subprocess.run(QACT["retry"] + [i], capture_output=True, text=True, timeout=30)
+            done += r.returncode == 0
+    else:
+        r = subprocess.run(QACT[action] + ["-"], input="\n".join(ids) + "\n", capture_output=True, text=True, timeout=120)
+        m = re.search(r"(\d+) messages?", r.stderr + r.stdout)
+        done = int(m.group(1)) if m else (len(ids) if r.returncode == 0 else 0)
+    verb = {"retry": "Retried", "hold": "Put on hold", "release": "Released", "delete": "Deleted"}[action]
+    out({"ok": True, "message": "%s %d of %d message(s)." % (verb, done, len(ids)), "done": done})
+
+
+def folders_apply(email):
+    r = subprocess.run(["/usr/local/sbin/email-panel-folders", email.lower()], capture_output=True, text=True, timeout=300)
+    if r.returncode != 0:
+        fail("folders filter: " + (r.stderr or r.stdout).strip()[-200:])
+    out({"ok": True, "message": "Standard folders filter applied."})
+
+
+OFFBOARD_DIR = "/var/backups/email-panel/deleted"
+ZM_TABLES = [("user_settings", "email"), ("contacts", "owner"), ("snoozed", "acct"), ("push_subs", "acct"), ("scheduled", "owner")]
+
+
+def _sql(db, query):
+    r = subprocess.run(["/usr/bin/mysql", "-N", "-B", db, "-e", query], capture_output=True, text=True, timeout=60)
+    if r.returncode != 0:
+        fail("mysql: " + r.stderr.strip()[-200:])
+    return r.stdout
+
+
+def zmail_signout(email):
+    """End every Gen Core Mail sign-in of this mailbox (as the main login or added as an extra account). Settings are kept."""
+    q = "'" + email.lower() + "'"          # EMAIL_RE allows no quotes or backslashes
+    n = 0
+    for query in ("DELETE sa FROM session_accounts sa JOIN sessions s ON s.id=sa.session_id WHERE s.primary_email=%s" % q,
+                  "DELETE FROM sessions WHERE primary_email=%s" % q,
+                  "DELETE FROM session_accounts WHERE email=%s" % q):
+        r = _sql("zcommail", query + "; SELECT ROW_COUNT();")
+        if "sessions WHERE" in query or "session_accounts WHERE email" in query:
+            n += int(r.split()[-1] or 0)
+    out({"ok": True, "message": "%d Gen Core Mail sign-in(s) ended" % n, "count": n})
+
+
+def offboard(email):
+    """Before a mailbox is deleted: sign it out everywhere, take it off mailing lists, export and clear its Gen Core Mail data.
+    The Gen Core Mail export is kept 90 days in OFFBOARD_DIR (same as the mail files)."""
+    e = email.lower()
+    q = "'" + e + "'"          # EMAIL_RE allows no quotes or backslashes
+    res = {"ok": True, "lists": [], "owner_of": [], "zmail": {}}
+    # 1. IMAP/POP3 sessions
+    subprocess.run(["/usr/bin/doveadm", "kick", e], capture_output=True, text=True, timeout=20)
+    # 2. mlmmj lists (if any exist)
+    for ld in sorted(glob.glob("/var/vmail/mlmmj/*/*/")):
+        ld = ld.rstrip("/")
+        hit = False
+        for sub, flag in (("subscribers.d", "-N"), ("digesters.d", "-d"), ("nomailsubs.d", "-n")):
+            for f in glob.glob(os.path.join(ld, sub, "*")):
+                try:
+                    if e in (l.strip().lower() for l in open(f, encoding="utf-8", errors="replace")):
+                        subprocess.run(["/usr/bin/mlmmj-unsub", "-L", ld, "-a", e, flag, "-q", "-s"], capture_output=True, timeout=30)
+                        hit = True
+                except OSError:
+                    pass
+        name = "/".join(ld.split("/")[-2:])
+        if hit:
+            res["lists"].append(name)
+        try:
+            if e in (l.strip().lower() for l in open(os.path.join(ld, "control", "owner"), encoding="utf-8", errors="replace")):
+                res["owner_of"].append(name)
+        except OSError:
+            pass
+    # 3. Gen Core Mail: export, then clear (sessions as primary or as an added account, settings, contacts, snoozes, push, scheduled)
+    os.makedirs(OFFBOARD_DIR, mode=0o700, exist_ok=True)
+    for f in glob.glob(os.path.join(OFFBOARD_DIR, "*.sql")):
+        if os.path.getmtime(f) < time.time() - 90 * 86400:
+            os.remove(f)
+    dump = os.path.join(OFFBOARD_DIR, "%s-%s.sql" % (e, time.strftime("%Y%m%d-%H%M%S")))
+    with open(os.open(dump, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as fh:
+        for t, col in ZM_TABLES:
+            r = subprocess.run(["/usr/bin/mysqldump", "--no-create-info", "--skip-triggers", "--where=%s=%s" % (col, q), "zcommail", t],
+                               stdout=fh, stderr=subprocess.PIPE, text=True, timeout=120)
+            if r.returncode != 0:
+                fail("mysqldump %s: %s" % (t, r.stderr.strip()[-200:]))
+    counts = {}
+    for label, query in (
+        ("scheduled_canceled", "UPDATE scheduled SET status='canceled', error='mailbox deleted' WHERE (owner=%s OR acct=%s) AND status='pending'" % (q, q)),
+        ("sessions", "DELETE sa FROM session_accounts sa JOIN sessions s ON s.id=sa.session_id WHERE s.primary_email=%s" % q),
+        ("sessions", "DELETE FROM sessions WHERE primary_email=%s" % q),
+        ("added_in_other_logins", "DELETE FROM session_accounts WHERE email=%s" % q),
+        ("push", "DELETE FROM push_subs WHERE acct=%s" % q),
+        ("snoozed", "DELETE FROM snoozed WHERE acct=%s" % q),
+        ("contacts", "DELETE FROM contacts WHERE owner=%s" % q),
+        ("settings", "DELETE FROM user_settings WHERE email=%s" % q),
+    ):
+        n = int(_sql("zcommail", query + "; SELECT ROW_COUNT();").split()[-1] or 0)
+        counts[label] = counts.get(label, 0) + n
+    res["zmail"] = counts
+    res["export"] = dump
+    out(res)
+
+
+def main(a):
+    if len(a) == 2 and a[1] == "queue":
+        queue()
+    if len(a) >= 4 and a[1] == "queue-act":
+        queue_act(a[2], a[3:])
+    if len(a) == 3 and a[1] in ("who", "folders-apply"):
+        if not EMAIL_RE.match(a[2]):
+            fail("Invalid email address.")
+        who(a[2]) if a[1] == "who" else folders_apply(a[2])
+    if len(a) == 2 and a[1] == "sieve-audit":
+        sieve_audit()
+    if len(a) == 2 and a[1] == "alerts-run":
+        alerts_run()
+    if len(a) == 3 and a[1] in ("sieve-off", "purge-queue"):
+        if not EMAIL_RE.match(a[2]):
+            fail("Invalid email address.")
+        sieve_off(a[2]) if a[1] == "sieve-off" else purge_queue(a[2])
+    if len(a) == 4 and a[1] == "track":
+        if not TERM_RE.match(a[2]):
+            fail("Search for an address, domain, IP or queue ID (letters, digits, @ . _ + = : -; min 3).")
+        track(a[2], parse_days(a[3]))
+    if len(a) == 4 and a[1] == "logins":
+        if not EMAIL_RE.match(a[2]):
+            fail("Invalid email address.")
+        logins(a[2], parse_days(a[3]))
+    if len(a) == 3 and a[1] == "zmail-signout":
+        if not EMAIL_RE.match(a[2]):
+            fail("Invalid email address.")
+        zmail_signout(a[2])
+    if len(a) == 3 and a[1] == "offboard":
+        if not EMAIL_RE.match(a[2]):
+            fail("Invalid email address.")
+        offboard(a[2])
+    if len(a) == 3 and a[1] == "kick":
+        if not EMAIL_RE.match(a[2]):
+            fail("Invalid email address.")
+        kick(a[2])
+    fail("Invalid arguments.")
+
+
+if __name__ == "__main__":
+    main(sys.argv)

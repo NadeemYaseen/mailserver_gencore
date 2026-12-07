@@ -1,0 +1,3 @@
+<?php
+define('EP_DB_USER', 'emailpanel_app');
+define('EP_DB_PASS', '__CHANGE_ME__');

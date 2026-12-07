@@ -1,0 +1,5 @@
+hosts       = 127.0.0.1
+user        = vmail
+password    = __CHANGE_ME__
+dbname      = vmail
+query       = SELECT domain FROM domain WHERE domain='%s' AND backupmx=1 AND active=1 LIMIT 1

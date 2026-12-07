@@ -1,0 +1,17 @@
+[Unit]
+Description=ZMail: push notifications for new mail (Web Push)
+After=dovecot.service mariadb.service network-online.target
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=/opt/zcom-mail/server
+Environment=PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+# root, because it watches every subscribed user's Maildir (inotify) and asks doveadm for unread counts
+ExecStart=/usr/bin/python3 -m zcommail.push
+Restart=always
+RestartSec=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

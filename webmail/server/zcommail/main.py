@@ -1,0 +1,1186 @@
+"""HTTP API (FastAPI), mounted by nginx at /app/api/. Run: uvicorn zcommail.main:app --host 127.0.0.1 --port 8095"""
+import asyncio
+import base64
+import hashlib
+import html as htmllib
+import json
+import re
+import threading
+import time
+import urllib.parse
+from typing import List, Optional
+
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import JSONResponse, StreamingResponse
+from pydantic import BaseModel
+
+from . import __version__, auth, calendars, compose, config, contacts, dav, db, events, icons, imap, mime, push, scheduled, sieve
+
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+API = "/app/api"
+COOKIE_PATH = "/app/"
+
+
+# ── plumbing ────────────────────────────────────────────────────────
+
+def client_ip(request: Request):
+    return request.headers.get("x-real-ip") or (request.client.host if request.client else "?")
+
+
+@app.middleware("http")
+async def guard(request: Request, call_next):
+    # CSRF: every state-changing call must carry X-ZM (a custom header forces a CORS preflight, which we never allow),
+    # on top of the SameSite=Strict cookie.
+    if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("x-zm") != "1":
+        return JSONResponse({"detail": "Missing request header"}, status_code=403)
+    resp = await call_next(request)
+    resp.headers.setdefault("Cache-Control", "no-store")
+    return resp
+
+
+def session(request: Request):
+    s = auth.load(request.cookies.get(config.COOKIE_NAME))
+    if s is None:
+        raise HTTPException(401, "Please sign in")
+    return s
+
+
+def account(acct: str, s=Depends(session)):
+    acct = acct.lower()
+    if acct not in s.accounts:
+        raise HTTPException(403, "This account is not added in this app")
+    return s, acct
+
+
+def mail_errors(fn):
+    """Run an IMAP operation, mapping connection/auth problems to clear HTTP errors."""
+    try:
+        return fn()
+    except imap.NotFound:
+        raise HTTPException(404, "Message not found (it may have been moved or deleted)")
+    except imap.LoginError:
+        raise HTTPException(401, "The password for this account was changed. Sign in again.")
+    except (imap.IMAPClientError, OSError) as e:
+        raise HTTPException(502, "Mail server error: %s" % str(e)[:200])
+
+
+def display_names(emails):
+    if not emails:
+        return {}
+    try:
+        rows = db.q("SELECT username, name FROM vmail.mailbox WHERE username IN (%s)" % ",".join(["%s"] * len(emails)), tuple(emails))
+        return {r["username"]: r["name"] for r in rows}
+    except Exception:
+        return {}
+
+
+def me_payload(s):
+    names = display_names(s.accounts)
+    settings = auth.get_settings(s.primary)
+    own = settings.get("names") or {}
+    return {
+        "version": __version__,
+        "primary": s.primary,
+        "accounts": [{"email": e, "name": own.get(e) or names.get(e) or e.split("@")[0]} for e in s.accounts],
+        "sendAs": send_as_list(s),
+        "settings": settings,
+    }
+
+
+def send_as_list(s):
+    """Shared mailboxes the signed-in accounts may send as (vmail.zcom_shared_access, managed in /admin)."""
+    if not s.accounts:
+        return []
+    try:
+        rows = db.q("SELECT a.mailbox, a.member, m.name FROM vmail.zcom_shared_access a LEFT JOIN vmail.mailbox m ON m.username=a.mailbox"
+                    " WHERE a.can_send=1 AND a.member IN (%s) ORDER BY a.mailbox" % ",".join(["%s"] * len(s.accounts)), tuple(s.accounts))
+    except Exception:  # noqa: BLE001  (sharing not set up: no send-as)
+        return []
+    out, seen = [], set()
+    for r in rows:
+        if r["mailbox"] not in seen and r["mailbox"] not in s.accounts:
+            seen.add(r["mailbox"])
+            out.append({"email": r["mailbox"], "name": r["name"] or r["mailbox"].split("@")[0], "via": r["member"]})
+    return out
+
+
+def check_send_as(acct, send_as):
+    """403 unless acct was granted send-as for this shared mailbox."""
+    if not db.one("SELECT 1 AS ok FROM vmail.zcom_shared_access WHERE mailbox=%s AND member=%s AND can_send=1", (send_as, acct)):
+        raise HTTPException(403, "You are not allowed to send as %s" % send_as)
+    r = db.one("SELECT name FROM vmail.mailbox WHERE username=%s", (send_as,))
+    return (r or {}).get("name") or ""
+
+
+def sender_name(s, acct):
+    own = (auth.get_settings(s.primary).get("names") or {}).get(acct)
+    return own or display_names([acct]).get(acct) or ""
+
+
+# ── sign in / out, accounts ─────────────────────────────────────────
+
+class LoginIn(BaseModel):
+    email: str
+    password: str
+    remember: bool = False
+
+
+def _verify(email, password, ip):
+    if not auth.domain_allowed(email):
+        raise HTTPException(403, "Only %s mailboxes can be used here" % config.BRAND["org"])
+    if auth.blocked(email, ip):
+        auth.log("blocked", email, ip)
+        raise HTTPException(429, "Too many failed attempts. Wait 15 minutes and try again.")
+    try:
+        imap.connect(email, password).logout()
+    except imap.LoginError:
+        auth.record_attempt(email, ip, False)
+        auth.log("failed", email, ip)
+        raise HTTPException(401, "Wrong email address or password")
+    except Exception:
+        raise HTTPException(503, "The mail server is not reachable right now")
+    auth.record_attempt(email, ip, True)
+
+
+@app.get(API + "/brand")
+def brand():
+    # public: the sign-in page needs the name before anyone signs in
+    return config.BRAND
+
+
+@app.post(API + "/login")
+def login(body: LoginIn, request: Request, response: Response):
+    email, ip = body.email.strip().lower(), client_ip(request)
+    _verify(email, body.password, ip)
+    cookie, life = auth.create(email, body.password, ip, request.headers.get("user-agent"), body.remember)
+    auth.log("login", email, ip)
+    response.set_cookie(config.COOKIE_NAME, cookie, max_age=life if body.remember else None, httponly=True,
+                        secure=True, samesite="strict", path=COOKIE_PATH)
+    return me_payload(auth.load(cookie))
+
+
+@app.post(API + "/logout")
+def logout(response: Response, s=Depends(session)):
+    imap.drop_session(s.id)
+    events.drop_session(s.id)
+    try:
+        push.drop_session(s.id)
+    except Exception:  # noqa: BLE001  (push not set up yet)
+        pass
+    auth.destroy(s)
+    response.delete_cookie(config.COOKIE_NAME, path=COOKIE_PATH)
+    return {"ok": True}
+
+
+@app.get(API + "/push/key")
+def push_key(s=Depends(session)):
+    k = push.public_key()
+    if not k:
+        raise HTTPException(503, "Push notifications are not set up on the server yet")
+    return {"key": k}
+
+
+@app.post(API + "/push/subscribe")
+async def push_subscribe(request: Request, s=Depends(session)):
+    body = await request.json()
+    try:
+        n = push.subscribe(s, body.get("subscription"), request.headers.get("user-agent", ""))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True, "accounts": n}
+
+
+@app.post(API + "/push/unsubscribe")
+async def push_unsubscribe(request: Request, s=Depends(session)):
+    body = await request.json()
+    push.unsubscribe(s, body.get("endpoint") or "")
+    return {"ok": True}
+
+
+@app.get(API + "/me")
+def me(s=Depends(session)):
+    return me_payload(s)
+
+
+class SettingsIn(BaseModel):
+    settings: dict
+
+
+# A signature picture that points into one of the user's own messages (…/cid?folder=…&uid=…&cid=…) breaks as soon as
+# that message is moved or deleted, and an app window opened before a fix can write such a link back. So every save
+# turns those links into embedded data: pictures, which the send code attaches inline.
+_SIG_IMG = re.compile(r'src="(?:https?://[^/"]+)?/app/api/a/([^/"]+)/cid\?([^"]+)"')
+
+
+def _embed_signature_images(s, value):
+    done = {}
+
+    def repl(m):
+        acct = urllib.parse.unquote(m.group(1)).lower()
+        q = urllib.parse.parse_qs(htmllib.unescape(m.group(2)))
+        folder, uid, cid = (q.get(k, [""])[0] for k in ("folder", "uid", "cid"))
+        if acct not in s.accounts or not (folder and uid.isdigit() and cid):
+            return m.group(0)
+        key = (acct, folder, uid, cid)
+        if key not in done:
+            try:
+                with imap.use(s, acct) as c:
+                    data, ctype, _name = imap.part(c, folder, int(uid), cid=cid)
+                ok = _SAFE_INLINE.match(ctype) and 0 < len(data) <= 300_000
+                done[key] = 'src="data:%s;base64,%s"' % (ctype, base64.b64encode(data).decode()) if ok else m.group(0)
+            except Exception:  # noqa: BLE001  (leave the link as it was)
+                done[key] = m.group(0)
+        return done[key]
+
+    def walk(v):
+        if isinstance(v, str):
+            return _SIG_IMG.sub(repl, v) if "/cid?" in v else v
+        if isinstance(v, dict):
+            return {k: walk(x) for k, x in v.items()}
+        if isinstance(v, list):
+            return [walk(x) for x in v]
+        return v
+    return walk(value)
+
+
+@app.put(API + "/settings")
+def put_settings(body: SettingsIn, s=Depends(session)):
+    if len(str(body.settings)) > 1_000_000:
+        raise HTTPException(413, "Settings too large")
+    data = dict(body.settings)
+    old = auth.get_settings(s.primary)
+    # The admin panel can replace a signature; it records sha256 of the signature it replaced in sigPrev. A window
+    # opened before that still holds the old one and sends it back with any settings change: keep IT's version then.
+    prev = dict(old.get("sigPrev") or {})
+    if isinstance(data.get("signatures"), dict):
+        sigs, stored = dict(data["signatures"]), old.get("signatures") or {}
+        for acct, h in list(prev.items()):
+            cur, srv = sigs.get(acct), stored.get(acct)
+            cur_html = cur.get("html", "") if isinstance(cur, dict) else ""
+            if not isinstance(srv, dict) or cur_html == srv.get("html", ""):
+                continue
+            if hashlib.sha256(cur_html.encode()).hexdigest() == h:
+                sigs[acct] = srv                    # stale window: keep the signature IT set
+            else:
+                prev.pop(acct, None)                # the user changed it on purpose: theirs wins from now on
+        data["signatures"] = _embed_signature_images(s, sigs)
+    data["sigPrev"] = prev                          # server-managed, never taken from the client
+    data["recent"] = old.get("recent") or []        # maintained by the server on send
+    auth.put_settings(s.primary, data)
+    return {"ok": True}
+
+
+class AccountIn(BaseModel):
+    email: str
+    password: str
+
+
+class PasswordIn(BaseModel):
+    email: str
+    current: str
+    new: str
+
+
+def _password_problem(email, current, new):
+    """Same rules as the old webmail (8+ characters) plus a few obvious ones. Returns the problem or ''."""
+    local = email.split("@", 1)[0].lower()
+    if len(new) < 8:
+        return "The new password must be at least 8 characters."
+    if len(new) > 128:
+        return "The new password is too long (128 characters at most)."
+    if new == current:
+        return "The new password must be different from the current one."
+    if new.strip() != new:
+        return "The new password cannot start or end with a space."
+    if local and len(local) >= 3 and local.replace(".", "") in new.lower().replace(".", ""):
+        return "The new password must not contain your email name."
+    if len(set(new)) < 4 or new.lower() in ("password", "password1", "password123", "12345678", "123456789", "qwerty123", "zcom1234", "admin123"):
+        return "That password is too easy to guess. Use a longer mix of words, numbers or symbols."
+    kinds = sum(bool(re.search(p, new)) for p in (r"[a-z]", r"[A-Z]", r"[0-9]", r"[^A-Za-z0-9]"))
+    if len(new) < 12 and kinds < 3:
+        return "Use at least 3 of: lowercase, capitals, numbers, symbols (or 12+ characters)."
+    return ""
+
+
+def _ssha512(password):
+    """iRedMail / Dovecot {SSHA512} hash, the format the old webmail and the admin panel write."""
+    import hashlib
+    import os
+    salt = os.urandom(16)
+    return "{SSHA512}" + base64.b64encode(hashlib.sha512(password.encode() + salt).digest() + salt).decode()
+
+
+@app.post(API + "/password")
+def change_password(body: PasswordIn, request: Request, s=Depends(session)):
+    email, ip = body.email.strip().lower(), client_ip(request)
+    if email not in s.accounts:
+        raise HTTPException(404, "That mailbox is not signed in here")
+    problem = _password_problem(email, body.current, body.new)
+    if problem:
+        raise HTTPException(400, problem)
+    try:
+        _verify(email, body.current, ip)
+    except HTTPException as e:
+        if e.status_code == 401:
+            raise HTTPException(400, "The current password is not right")
+        raise
+    n = db.run("UPDATE vmail.mailbox SET password=%s, passwordlastchange=NOW(), modified=NOW() WHERE username=%s AND active=1",
+               (_ssha512(body.new), email))
+    if n != 1:
+        raise HTTPException(500, "The password could not be changed. Nothing was changed.")
+    try:
+        imap.connect(email, body.new).logout()
+    except Exception:
+        auth.log("password-change-unverified", email, ip)
+        raise HTTPException(500, "The password was changed but could not be checked. Sign in again with the new password; if that fails, contact IT.")
+    auth.update_secret(s, email, body.new)
+    others = auth.revoke_others(s, email)
+    auth.log("password-changed", email, ip, "other_zmail_signins_ended=%d" % others)
+    return {"ok": True, "signedOut": others}
+
+
+@app.post(API + "/accounts")
+def add_account(body: AccountIn, request: Request, s=Depends(session)):
+    email = body.email.strip().lower()
+    if email in s.accounts:
+        raise HTTPException(409, "This account is already added")
+    _verify(email, body.password, client_ip(request))
+    auth.add_account(s, email, body.password)
+    auth.log("account-added", email, client_ip(request), "by=%s" % s.primary)
+    return me_payload(auth.load(request.cookies.get(config.COOKIE_NAME)))
+
+
+@app.delete(API + "/accounts/{acct}")
+def remove_account(acct: str, request: Request, s=Depends(session)):
+    acct = acct.lower()
+    if acct == s.primary:
+        raise HTTPException(400, "The account you signed in with cannot be removed; sign out instead")
+    auth.remove_account(s, acct)
+    return me_payload(auth.load(request.cookies.get(config.COOKIE_NAME)))
+
+
+# ── mailbox ─────────────────────────────────────────────────────────
+
+@app.get(API + "/a/{acct}/folders")
+def get_folders(sa=Depends(account)):
+    s, acct = sa
+
+    def run():
+        # copies of mail sent with "Send later" go into Sent now that we can log in as this user
+        for sid, raw in scheduled.pending_copies(acct):
+            try:
+                folder = imap.role_folder(c, "sent", create=True)
+                c.append(folder, raw, flags=[b"\\Seen"], msg_time=None)
+                scheduled.mark_copied(sid)
+            except Exception:
+                break
+        return {"folders": imap.folders(c)}
+
+    with imap.use(s, acct) as c:
+        res = mail_errors(run)
+    # A mailbox shared (or unshared) after this connection logged in is invisible to it: log in again, at most once a minute.
+    try:
+        granted = {r["mailbox"].lower() for r in db.q("SELECT mailbox FROM vmail.zcom_shared_access WHERE member=%s", (acct,))}
+    except Exception:  # noqa: BLE001
+        granted = None
+    shown = {f["shared"].lower() for f in res["folders"] if f.get("shared")}
+    if granted is not None and granted != shown and imap.age(s, acct) > 60:
+        imap.reopen(s, acct)
+        with imap.use(s, acct) as c:
+            res = mail_errors(run)
+    return res
+
+
+@app.get(API + "/a/{acct}/messages")
+def get_messages(folder: str = "INBOX", page: int = 0, filter: str = "all", tab: str = "all", q: str = "", threads: int = 0, sa=Depends(account)):
+    s, acct = sa
+    if filter not in ("all", "unread", "flagged", "attach") or tab not in ("all", "focused", "other") or not 0 <= page < 10000:
+        raise HTTPException(400, "Bad list parameters")
+    with imap.use(s, acct) as c:
+        res = mail_errors(lambda: imap.messages(c, folder, page, filter, tab, q, bool(threads)))
+    if folder == imap.SNOOZED and res.get("items"):
+        rows = db.q("SELECT uid, msgid, until_ts FROM snoozed WHERE acct=%s", (acct,))
+        by_uid = {r["uid"]: r["until_ts"] for r in rows if r["uid"]}
+        by_mid = {r["msgid"]: r["until_ts"] for r in rows if r["msgid"]}
+        for it in res["items"]:
+            t = by_uid.get(it["uid"]) or by_mid.get(it.get("msgid") or "")
+            if t:
+                it["snoozeUntil"] = t
+    return res
+
+
+class SnoozeIn(BaseModel):
+    folder: str
+    uids: list[int]
+    until: int
+
+
+@app.post(API + "/a/{acct}/snooze")
+def post_snooze(body: SnoozeIn, sa=Depends(account)):
+    """Move to Snoozed until `until` (unix time). Snoozing again inside Snoozed just changes the time."""
+    s, acct = sa
+    now = int(time.time())
+    if not body.uids:
+        return {"ok": True}
+    if not now + 30 <= body.until <= now + 366 * 86400:
+        raise HTTPException(400, "Pick a time in the future, up to a year ahead")
+
+    def run():
+        dest = imap.role_folder(c, "snoozed", create=True)
+        if body.folder == dest:
+            c.select_folder(dest)
+            for uid, mid in imap.message_ids(c, body.uids).items():
+                db.run("DELETE FROM snoozed WHERE acct=%s AND (uid=%s OR (msgid<>'' AND msgid=%s))", (acct, uid, mid))
+                db.run("INSERT INTO snoozed (acct, uid, msgid, from_folder, until_ts, created) VALUES (%s,%s,%s,%s,%s,%s)",
+                       (acct, uid, mid[:512], "INBOX", body.until, now))
+            return {"ok": True, "to": dest}
+        for _old, (new_uid, mid) in imap.move_tracked(c, body.folder, body.uids, dest).items():
+            db.run("INSERT INTO snoozed (acct, uid, msgid, from_folder, until_ts, created) VALUES (%s,%s,%s,%s,%s,%s)",
+                   (acct, new_uid, mid[:512], body.folder[:255], body.until, now))
+        return {"ok": True, "to": dest}
+
+    with imap.use(s, acct) as c:
+        return mail_errors(run)
+
+
+class UidsIn(BaseModel):
+    uids: list[int]
+
+
+@app.post(API + "/a/{acct}/unsnooze")
+def post_unsnooze(body: UidsIn, sa=Depends(account)):
+    s, acct = sa
+    if not body.uids:
+        return {"ok": True}
+
+    def run():
+        c.select_folder(imap.SNOOZED)
+        mids = imap.message_ids(c, body.uids)
+        c.move(body.uids, "INBOX")
+        for uid, mid in mids.items():
+            db.run("DELETE FROM snoozed WHERE acct=%s AND (uid=%s OR (msgid<>'' AND msgid=%s))", (acct, uid, mid))
+        return {"ok": True}
+
+    with imap.use(s, acct) as c:
+        return mail_errors(run)
+
+
+def _cid_url(acct, folder, uid):
+    base = "%s/a/%s/cid?folder=%s&uid=%d&cid=" % (API, urllib.parse.quote(acct), urllib.parse.quote(folder, safe=""), uid)
+    return lambda cid: base + urllib.parse.quote(cid, safe="") if cid else base
+
+
+@app.get(API + "/a/{acct}/search")
+def search_all(q: str, page: int = 0, filter: str = "all", sa=Depends(account)):
+    """Search every folder of the account (From, To, Cc, Subject), newest first."""
+    s, acct = sa
+    q = q.strip()
+    if not q or filter not in ("all", "unread", "flagged", "attach") or not 0 <= page < 10000:
+        raise HTTPException(400, "Bad search")
+    with imap.use(s, acct) as c:
+        return mail_errors(lambda: imap.search_all(c, (s.id, acct, q, filter), q, filter, page))
+
+
+@app.get(API + "/a/{acct}/conversation")
+def get_conversation(folder: str, uids: str, sa=Depends(account)):
+    s, acct = sa
+    try:
+        ids = [int(x) for x in uids.split(",") if x.strip()]
+    except ValueError:
+        raise HTTPException(400, "Bad uids")
+    if not ids:
+        raise HTTPException(400, "Bad uids")
+    with imap.use(s, acct) as c:
+        return {"items": mail_errors(lambda: imap.conversation(c, folder, ids))}
+
+
+@app.get(API + "/a/{acct}/message")
+def get_message(folder: str, uid: int, images: int = 0, peek: int = 0, sa=Depends(account)):
+    s, acct = sa
+    with imap.use(s, acct) as c:
+        return mail_errors(lambda: imap.message(c, folder, uid, not peek, bool(images), _cid_url(acct, folder, uid), acct))
+
+
+_SAFE_INLINE = re.compile(r"^image/(png|jpe?g|gif|webp|bmp)$")
+
+
+def _send_part(data, ctype, name, inline):
+    disp = "inline" if inline else "attachment"
+    fname = urllib.parse.quote(name.replace("\r", "").replace("\n", ""))
+    headers = {
+        "Content-Disposition": "%s; filename*=UTF-8''%s" % (disp, fname),
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'; sandbox",
+        "Cache-Control": "private, max-age=3600",
+    }
+    return Response(content=data, media_type=ctype if inline else "application/octet-stream", headers=headers)
+
+
+@app.get(API + "/a/{acct}/attachment")
+def get_attachment(folder: str, uid: int, part: int, inline: int = 0, sa=Depends(account)):
+    s, acct = sa
+    with imap.use(s, acct) as c:
+        data, ctype, name = mail_errors(lambda: imap.part(c, folder, uid, idx=part))
+    return _send_part(data, ctype, name, bool(inline) and (bool(_SAFE_INLINE.match(ctype)) or ctype == "application/pdf"))
+
+
+@app.get(API + "/a/{acct}/cid")
+def get_cid(folder: str, uid: int, cid: str, sa=Depends(account)):
+    s, acct = sa
+    with imap.use(s, acct) as c:
+        data, ctype, name = mail_errors(lambda: imap.part(c, folder, uid, cid=cid))
+    if not _SAFE_INLINE.match(ctype):
+        raise HTTPException(415, "Not an image")
+    return _send_part(data, ctype, name, True)
+
+
+class FlagsIn(BaseModel):
+    folder: str
+    uids: List[int]
+    seen: Optional[bool] = None
+    flagged: Optional[bool] = None
+
+
+@app.post(API + "/a/{acct}/flags")
+def post_flags(body: FlagsIn, sa=Depends(account)):
+    s, acct = sa
+    with imap.use(s, acct) as c:
+        mail_errors(lambda: imap.set_flags(c, body.folder, body.uids, body.seen, body.flagged))
+    return {"ok": True}
+
+
+class MoveIn(BaseModel):
+    folder: str
+    uids: List[int]
+    to: Optional[str] = None      # a folder name ...
+    role: Optional[str] = None    # ... or a role: archive | junk | inbox
+
+
+@app.post(API + "/a/{acct}/move")
+def post_move(body: MoveIn, sa=Depends(account)):
+    s, acct = sa
+    if not body.uids:
+        return {"ok": True}
+
+    def run():
+        dest = body.to
+        if not dest:
+            owner = imap.shared_owner(body.folder)
+            if body.role == "inbox":
+                dest = (imap.SHARED + owner) if owner else "INBOX"
+            elif body.role in ("archive", "junk"):
+                dest = imap.role_folder(c, body.role, create=True, owner=owner)
+            else:
+                raise HTTPException(400, "Where to?")
+        imap.move(c, body.folder, body.uids, dest)
+        return {"ok": True, "to": dest}
+
+    with imap.use(s, acct) as c:
+        return mail_errors(run)
+
+
+class FolderIn(BaseModel):
+    folder: str
+
+
+@app.get(API + "/a/{acct}/folder-icons")
+def folder_icons(sa=Depends(account)):
+    """{folder: domain} for the user's own folders (the organisation that usually mails into each)."""
+    s, acct = sa
+    with imap.use(s, acct) as c:
+        return {"icons": mail_errors(lambda: icons.folder_domains(c, acct))}
+
+
+@app.get(API + "/icon")
+def folder_icon(d: str, s=Depends(session)):
+    d = d.strip().lower()
+    if not icons.DOMAIN_RE.match(d) or not icons.allowed(s.accounts, d):
+        raise HTTPException(404, "No icon")
+    res = icons.icon(d)
+    if not res:
+        return Response(status_code=404, headers={"Cache-Control": "no-store"})   # don't let a miss stick in the browser
+    return Response(res[0], media_type=res[1], headers={"Cache-Control": "private, max-age=604800",
+                    "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox"})
+
+
+@app.post(API + "/a/{acct}/empty")
+def empty_folder(body: FolderIn, sa=Depends(account)):
+    """Permanently delete everything in Trash or Junk (only those two)."""
+    s, acct = sa
+
+    def run():
+        owner = imap.shared_owner(body.folder)
+        if body.folder not in (imap.role_folder(c, "trash", owner=owner), imap.role_folder(c, "junk", owner=owner)):
+            raise HTTPException(400, "Only Trash and Junk can be emptied")
+        c.select_folder(body.folder)
+        uids = c.search(["ALL"])
+        if uids:
+            c.add_flags(uids, [b"\\Deleted"])
+            c.uid_expunge(uids)
+        return {"ok": True, "count": len(uids)}
+    with imap.use(s, acct) as c:
+        return mail_errors(run)
+
+
+@app.post(API + "/a/{acct}/markread")
+def mark_all_read(body: FolderIn, sa=Depends(account)):
+    s, acct = sa
+
+    def run():
+        c.select_folder(body.folder)
+        uids = c.search(["UNSEEN"])
+        if uids:
+            c.add_flags(uids, [b"\\Seen"])
+        return {"ok": True, "count": len(uids)}
+    with imap.use(s, acct) as c:
+        return mail_errors(run)
+
+
+class DeleteIn(BaseModel):
+    folder: str
+    uids: List[int]
+
+
+@app.post(API + "/a/{acct}/delete")
+def post_delete(body: DeleteIn, sa=Depends(account)):
+    s, acct = sa
+    with imap.use(s, acct) as c:
+        return {"ok": True, "result": mail_errors(lambda: imap.delete(c, body.folder, body.uids))}
+
+
+@app.get(API + "/health")
+def health():
+    return {"ok": True, "version": __version__}
+
+
+# ── writing mail ────────────────────────────────────────────────────
+
+def compose_errors(fn):
+    try:
+        return mail_errors(fn)
+    except compose.ComposeError as e:
+        raise HTTPException(e.status, str(e))
+
+
+@app.post(API + "/a/{acct}/upload")
+async def upload(request: Request, sa=Depends(account)):
+    s, _acct = sa
+    length = int(request.headers.get("content-length") or 0)
+    if length > compose.MAX_FILE:
+        raise HTTPException(413, "Files can be up to 25 MB")
+    data = await request.body()
+    name = urllib.parse.unquote(request.headers.get("x-file-name") or "attachment").replace("/", "_").replace("\\", "_")
+    ctype = (request.headers.get("content-type") or "application/octet-stream").split(";")[0].strip()[:100]
+    try:
+        return await run_in_threadpool(compose.save_upload, s.id, name, ctype, data)
+    except compose.ComposeError as e:
+        raise HTTPException(e.status, str(e))
+
+
+@app.get(API + "/a/{acct}/quote")
+def quote(folder: str, uid: int, images: int = 0, sa=Depends(account)):
+    """Everything the compose window needs to reply to / forward a message."""
+    s, acct = sa
+
+    def run():
+        with imap.use(s, acct) as c:
+            raw, _ = imap._raw(c, folder, uid)
+            msg = mime.parse(raw)
+            return {
+                "html": mime.quote_html(msg, bool(images), _cid_url(acct, folder, uid)),
+                "messageId": str(msg.get("Message-ID") or "").strip(), "references": str(msg.get("References") or ""),
+                "subject": mime.dh(str(msg.get("Subject") or "")), "date": str(msg.get("Date") or ""),
+                "from": mime.addresses(msg, "From"), "to": mime.addresses(msg, "To"), "cc": mime.addresses(msg, "Cc"),
+                "replyTo": mime.addresses(msg, "Reply-To"),
+                "attachments": [{"ref": {"acct": acct, "folder": folder, "uid": uid, "part": a["part"]}, "name": a["name"], "size": a["size"], "type": a["type"]}
+                                for a in mime.attachments(msg) if not a["inline"]],
+            }
+    return mail_errors(run)
+
+
+def _remember_recipients(s, body):
+    st = auth.get_settings(s.primary)
+    recent = st.get("recent") or []
+    seen = {r.get("email") for r in recent}
+    for a in (body.get("to") or []) + (body.get("cc") or []) + (body.get("bcc") or []):
+        em = (a.get("email") or "").strip().lower()
+        if em and em not in seen:
+            recent.insert(0, {"email": em, "name": (a.get("name") or "")[:120]})
+            seen.add(em)
+    st["recent"] = recent[:300]
+    auth.put_settings(s.primary, st)
+
+
+@app.post(API + "/a/{acct}/send")
+def send(body: dict, request: Request, sa=Depends(account)):
+    s, acct = sa
+    body.pop("draft", None)
+    send_as = (body.pop("sendAs", None) or "").strip().lower() or None
+    if send_as == acct:
+        send_as = None
+
+    def run():
+        name = check_send_as(acct, send_as) if send_as else sender_name(s, acct)
+        with imap.use(s, acct) as c:
+            msg, rcpts = compose.build(s, acct, name, body, c, from_addr=send_as)
+        refused = compose.smtp_send(acct, s.password(acct), msg, rcpts, env_from=send_as)
+        with imap.use(s, acct) as c:
+            compose.append(c, "sent", msg, [b"\\Seen"], owner=send_as)   # sent as a shared mailbox: its own Sent
+            compose.mark_original(c, body.get("replyOf"), body.get("mode"))
+            compose.discard_draft(c, body.get("draftUid"))
+        auth.log("sent", acct, client_ip(request), "rcpts=%d%s" % (len(rcpts), (" as=" + send_as) if send_as else ""))
+        try:
+            _remember_recipients(s, body)
+        except Exception:
+            pass
+        return {"ok": True, "refused": refused}
+    return compose_errors(run)
+
+
+@app.post(API + "/a/{acct}/draft")
+def save_draft(body: dict, sa=Depends(account)):
+    s, acct = sa
+    body["draft"] = True
+
+    def run():
+        with imap.use(s, acct) as c:
+            msg, _ = compose.build(s, acct, sender_name(s, acct), body, c)
+            folder, uid = compose.append(c, "drafts", msg, [b"\\Seen", b"\\Draft"])
+            if body.get("draftUid") and body.get("draftUid") != uid:
+                compose.discard_draft(c, body.get("draftUid"))
+        atts = [{"ref": {"acct": acct, "folder": folder, "uid": uid, "part": a["part"]}, "name": a["name"], "size": a["size"], "type": a["type"]}
+                for a in mime.attachments(msg) if not a["inline"] and not (a["cid"] and a["cid"].lower() in mime.referenced_cids(msg))] if uid else None
+        return {"draftUid": uid, "folder": folder, "attachments": atts}
+    return compose_errors(run)
+
+
+@app.get(API + "/a/{acct}/draft")
+def open_draft(folder: str, uid: int, sa=Depends(account)):
+    s, acct = sa
+    with imap.use(s, acct) as c:
+        return compose_errors(lambda: compose.load_draft(c, folder, uid, acct, _cid_url(acct, folder, uid)))
+
+
+class DiscardIn(BaseModel):
+    draftUid: Optional[int] = None
+
+
+@app.post(API + "/a/{acct}/discard")
+def discard(body: DiscardIn, sa=Depends(account)):
+    s, acct = sa
+    with imap.use(s, acct) as c:
+        mail_errors(lambda: compose.discard_draft(c, body.draftUid))
+    return {"ok": True}
+
+
+# ── live updates ────────────────────────────────────────────────────
+
+@app.get(API + "/events")
+async def live(request: Request, s=Depends(session)):
+    q: asyncio.Queue = asyncio.Queue(maxsize=200)
+    loop = asyncio.get_running_loop()
+
+    def push(ev):
+        loop.call_soon_threadsafe(lambda: q.full() or q.put_nowait(ev))
+
+    subs = [events.subscribe(s, a, push) for a in s.accounts]
+
+    async def gen():
+        try:
+            yield "retry: 5000\n\n"
+            while True:
+                if await request.is_disconnected():
+                    break
+                try:
+                    ev = await asyncio.wait_for(q.get(), 20)
+                    yield "data: %s\n\n" % json.dumps(ev)
+                except asyncio.TimeoutError:
+                    yield ": ping\n\n"
+        finally:
+            for sub in subs:
+                sub.close()
+
+    return StreamingResponse(gen(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+
+# ── rules, automatic replies, blocked senders (Sieve) ───────────────
+
+@app.get(API + "/a/{acct}/sieve")
+def get_sieve(sa=Depends(account)):
+    s, acct = sa
+    try:
+        return sieve.load(acct, s.password(acct))
+    except (sieve.SieveError, OSError) as e:
+        raise HTTPException(502, "Could not read the rules: %s" % str(e)[:200])
+
+
+@app.put(API + "/a/{acct}/sieve")
+def put_sieve(body: dict, request: Request, sa=Depends(account)):
+    s, acct = sa
+    with imap.use(s, acct) as c:
+        names = mail_errors(lambda: [f["name"] for f in imap.folders(c)])
+    try:
+        res = sieve.save(acct, s.password(acct), body, names)
+    except sieve.SieveError as e:
+        raise HTTPException(400, str(e))
+    except OSError as e:
+        raise HTTPException(502, "Could not save the rules: %s" % str(e)[:200])
+    fwd = sorted({em for r in res["rules"] if r.get("on") for em in r["actions"].get("forwardTo", [])})
+    auth.log("rules-saved", acct, client_ip(request),
+             "rules=%d autoreply=%s blocked=%d forward=%s" % (len(res["rules"]), res["autoreply"].get("on"), len(res["blocked"]), ",".join(fwd) or "-"))
+    return res
+
+
+# ── send later ──────────────────────────────────────────────────────
+
+@app.post(API + "/a/{acct}/schedule")
+def schedule_send(body: dict, request: Request, sa=Depends(account)):
+    s, acct = sa
+    try:
+        send_at = int(body.get("sendAt") or 0)
+    except (TypeError, ValueError):
+        send_at = 0
+    now = int(time.time())
+    if send_at < now + 30 or send_at > now + 366 * 86400:
+        raise HTTPException(400, "Pick a time in the future (up to a year ahead)")
+    body.pop("draft", None)
+    if body.get("sendAs"):
+        raise HTTPException(400, "Send later isn't available when sending as a shared mailbox yet. Send it now, or send later from your own address.")
+
+    def run():
+        with imap.use(s, acct) as c:
+            msg, rcpts = compose.build(s, acct, sender_name(s, acct), body, c)
+            compose.mark_original(c, body.get("replyOf"), body.get("mode"))
+            compose.discard_draft(c, body.get("draftUid"))
+        to = ", ".join((a.get("name") or a.get("email") or "") for a in (body.get("to") or []))
+        sid = scheduled.schedule(s.primary, acct, msg, rcpts, send_at, {"subject": str(msg.get("Subject") or ""), "to": to})
+        auth.log("scheduled", acct, client_ip(request), "id=%d at=%d rcpts=%d" % (sid, send_at, len(rcpts)))
+        return {"ok": True, "id": sid, "sendAt": send_at}
+    return compose_errors(run)
+
+
+@app.get(API + "/scheduled")
+def list_scheduled(s=Depends(session)):
+    return {"items": scheduled.rows_for(s.accounts)}
+
+
+@app.post(API + "/scheduled/{sid}/cancel")
+def cancel_scheduled(sid: int, s=Depends(session)):
+    acct, raw = scheduled.cancel(sid, s.accounts)
+    if not acct:
+        raise HTTPException(404, "Already sent or cancelled")
+    uid = None
+    if raw:
+        with imap.use(s, acct) as c:
+            def put_back():
+                folder = imap.role_folder(c, "drafts", create=True)
+                res = c.append(folder, raw, flags=[b"\\Seen", b"\\Draft"], msg_time=None)
+                m = re.search(rb"APPENDUID \d+ (\d+)", res or b"")
+                return int(m.group(1)) if m else None
+            uid = mail_errors(put_back)
+    return {"ok": True, "acct": acct, "draftUid": uid}
+
+
+@app.post(API + "/scheduled/{sid}/send-now")
+def send_scheduled_now(sid: int, s=Depends(session)):
+    if not scheduled.send_now(sid, s.accounts):
+        raise HTTPException(404, "Already sent or cancelled")
+    return {"ok": True}
+
+
+# ── contacts and the company directory ──────────────────────────────
+
+class ContactIn(BaseModel):
+    name: str = ""
+    email: str = ""
+    company: str = ""
+    title: str = ""
+    phone: str = ""
+    notes: str = ""
+
+
+def _contact_ok(c: ContactIn):
+    if not (c.name.strip() or c.email.strip()):
+        raise HTTPException(400, "Enter a name or an email address")
+    if c.email.strip() and not compose.EMAIL_RE.match(c.email.strip()):
+        raise HTTPException(400, "Not a valid email address")
+    return {"name": c.name.strip()[:200], "email": c.email.strip().lower()[:255], "company": c.company.strip()[:200],
+            "title": c.title.strip()[:200], "phone": c.phone.strip()[:60], "notes": c.notes[:5000]}
+
+
+def dav_errors(fn):
+    try:
+        return fn()
+    except dav.DavError as e:
+        raise HTTPException(e.status, str(e))
+    except calendars.CalError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get(API + "/contacts")
+def get_contacts(s=Depends(session)):
+    return dav_errors(lambda: {"items": contacts.list_all(s.primary, s.password(s.primary))})
+
+
+@app.post(API + "/contacts")
+def add_contact(body: ContactIn, s=Depends(session)):
+    c = _contact_ok(body)
+    return dav_errors(lambda: {"id": contacts.create(s.primary, s.password(s.primary), c)})
+
+
+@app.put(API + "/contacts/{cid}")
+def update_contact(cid: str, body: ContactIn, s=Depends(session)):
+    c = _contact_ok(body)
+    dav_errors(lambda: contacts.update(s.primary, s.password(s.primary), cid, c))
+    return {"ok": True}
+
+
+@app.delete(API + "/contacts/{cid}")
+def delete_contact(cid: str, s=Depends(session)):
+    dav_errors(lambda: contacts.remove(s.primary, s.password(s.primary), cid))
+    return {"ok": True}
+
+
+# ── calendar ────────────────────────────────────────────────────────
+
+ACCT_COLORS = ["#1f62d6", "#2c7a5b", "#6b4fa3", "#a4542a", "#9b2c5b", "#1f6f8b"]
+
+
+def _parse_range(start, end):
+    try:
+        a = calendars.dt.datetime.fromisoformat(start.replace("Z", "+00:00")).astimezone(calendars.UTC)
+        b = calendars.dt.datetime.fromisoformat(end.replace("Z", "+00:00")).astimezone(calendars.UTC)
+    except ValueError:
+        raise HTTPException(400, "Bad date range")
+    if not (a < b) or (b - a).days > 62:
+        raise HTTPException(400, "Ask for at most two months at a time")
+    return a, b
+
+
+@app.get(API + "/calendar/events")
+def calendar_events(start: str, end: str, s=Depends(session)):
+    a, b = _parse_range(start, end)
+    cals, events, errors = [], [], []
+    for i, acct in enumerate(s.accounts):
+        pw = s.password(acct)
+        try:
+            for col in dav.collections(acct, pw):
+                if col["kind"] != "calendar":
+                    continue
+                color = col["color"] or ACCT_COLORS[i % len(ACCT_COLORS)]
+                cals.append({"acct": acct, "name": col["name"], "displayname": col["displayname"], "color": color})
+                for href, etag, ics in dav.calendar_query(acct, pw, col["name"], a, b):
+                    try:
+                        for occ in calendars.expand(ics, a, b):
+                            ev = calendars.event_json(occ, acct, col["name"], color, href, etag, occurrence=True)
+                            ev["recurring"] = bool(occ.get("rrule")) or "RRULE" in ics
+                            events.append(ev)
+                    except Exception:
+                        continue
+        except dav.DavError as e:
+            errors.append("%s: %s" % (acct, e))
+    return {"calendars": cals, "events": events, "errors": errors}
+
+
+def _own_href(acct, coll, href):
+    base = dav.coll_path(acct, coll)
+    if not href or not href.startswith(base) or "/" in href[len(base):] or ".." in href:
+        raise HTTPException(400, "That event is not in your calendar")
+    return href
+
+
+def _send_itip(s, acct, to_list, cal, method, subject, text):
+    if not to_list:
+        return
+    msg = calendars.itip_message(acct, sender_name(s, acct), to_list, cal, method, subject, text)
+    compose.smtp_send(acct, s.password(acct), msg, [a["email"] for a in to_list])
+
+
+class EventIn(BaseModel):
+    acct: str
+    calendar: str = "calendar"
+    href: Optional[str] = None       # set when editing
+    etag: Optional[str] = None
+    event: dict
+    notify: bool = True              # send invitations / updates / cancellations to attendees
+
+
+@app.post(API + "/calendar/event")
+def save_event(body: EventIn, request: Request, s=Depends(session)):
+    acct = body.acct.lower()
+    if acct not in s.accounts:
+        raise HTTPException(403, "This account is not added in this app")
+    pw = s.password(acct)
+
+    def run():
+        d = body.event
+        uid, seq, old_atts = None, 0, {}
+        if body.href:
+            path = _own_href(acct, body.calendar, body.href)
+            text, etag = dav.get(acct, pw, path)
+            if text is None:
+                raise dav.DavError(404, "The event no longer exists")
+            _, old = calendars.master(text)
+            old_json = calendars.event_json(old, acct, body.calendar, None)
+            uid, seq = old_json["uid"], old_json["sequence"] + 1
+            old_atts = {a["email"].lower(): a["status"] for a in old_json["attendees"]}
+            if old_json["organizer"] and old_json["organizer"]["email"].lower() != acct:
+                raise dav.DavError(403, "Only the organiser can change this meeting; you can respond to it from the invitation.")
+            if d.get("keepTimes") and old_json["repeat"] != "none":
+                d["start"], d["end"], d["allDay"] = old_json["start"], old_json["end"], old_json["allDay"]
+        for a in d.get("attendees") or []:
+            if not compose.EMAIL_RE.match(a.get("email") or ""):
+                raise calendars.CalError("Not a valid attendee address: %s" % a.get("email"))
+            a["status"] = old_atts.get(a["email"].lower(), "NEEDS-ACTION")
+        ev = calendars.make_vevent(d, acct, sender_name(s, acct), uid=uid, sequence=seq)
+        uid = str(ev.get("uid"))
+        path = body.href or dav.item_path(acct, body.calendar, uid, ".ics")
+        dav.put(acct, pw, path, calendars.wrap(ev).to_ical().decode(), "text/calendar",
+                etag=body.etag if body.href else None, create_only=not body.href)
+        atts = d.get("attendees") or []
+        if body.notify and atts:
+            title = str(ev.get("summary"))
+            _send_itip(s, acct, atts, calendars.wrap(ev, "REQUEST"), "REQUEST",
+                       ("Updated invitation: " if body.href else "Invitation: ") + title,
+                       calendars.invite_text(ev, "%s invites you to: %s" % (sender_name(s, acct) or acct, title)))
+            auth.log("invite-sent", acct, client_ip(request), "uid=%s attendees=%d" % (uid, len(atts)))
+        return {"ok": True, "uid": uid}
+
+    try:
+        return dav_errors(run)
+    except compose.ComposeError as e:
+        raise HTTPException(e.status, "Saved, but the invitations were not sent: %s" % e)
+
+
+class EventDelIn(BaseModel):
+    acct: str
+    calendar: str = "calendar"
+    href: str
+    notify: bool = True
+
+
+@app.post(API + "/calendar/delete")
+def delete_event(body: EventDelIn, s=Depends(session)):
+    acct = body.acct.lower()
+    if acct not in s.accounts:
+        raise HTTPException(403, "This account is not added in this app")
+    pw = s.password(acct)
+
+    def run():
+        path = _own_href(acct, body.calendar, body.href)
+        text, _ = dav.get(acct, pw, path)
+        if text is not None and body.notify:
+            _, ev = calendars.master(text)
+            if ev is not None:
+                info = calendars.event_json(ev, acct, body.calendar, None)
+                if info["organizer"] and info["organizer"]["email"].lower() == acct and info["attendees"]:
+                    ev["sequence"] = info["sequence"] + 1
+                    ev["status"] = "CANCELLED"
+                    try:
+                        _send_itip(s, acct, info["attendees"], calendars.wrap(ev, "CANCEL"), "CANCEL",
+                                   "Cancelled: " + info["title"], calendars.invite_text(ev, "This meeting has been cancelled: " + info["title"]))
+                    except compose.ComposeError:
+                        pass
+        dav.delete(acct, pw, path)
+        return {"ok": True}
+    return dav_errors(run)
+
+
+class InviteIn(BaseModel):
+    folder: str
+    uid: int
+    response: str      # ACCEPTED | TENTATIVE | DECLINED (to a REQUEST), REMOVE (a CANCEL), APPLY (a REPLY, organiser side)
+
+
+@app.post(API + "/a/{acct}/invite")
+def respond_invite(body: InviteIn, request: Request, sa=Depends(account)):
+    s, acct = sa
+    pw = s.password(acct)
+    resp = body.response.upper()
+    if resp not in ("ACCEPTED", "TENTATIVE", "DECLINED", "REMOVE", "APPLY"):
+        raise HTTPException(400, "Unknown response")
+
+    def run():
+        with imap.use(s, acct) as c:
+            raw, _ = imap._raw(c, body.folder, body.uid)
+        msg = mime.parse(raw)
+        part = next((p for p in msg.walk() if p.get_content_type() in ("text/calendar", "application/ics")), None)
+        if part is None:
+            raise calendars.CalError("This message has no invitation")
+        cal = calendars.Calendar.from_ical(part.get_payload(decode=True) or b"")
+        method = str(cal.get("method") or "REQUEST").upper()
+        ev = next((x for x in cal.walk("VEVENT")), None)
+        if ev is None:
+            raise calendars.CalError("This message has no event")
+        uid = str(ev.get("uid"))
+        path = dav.item_path(acct, "calendar", uid, ".ics")
+        if resp in ("ACCEPTED", "TENTATIVE", "DECLINED"):
+            if method != "REQUEST":
+                raise calendars.CalError("This is not an invitation")
+            calendars.set_partstat(ev, acct, resp)
+            for k in ("method",):
+                cal.pop(k, None)
+            if resp == "DECLINED":
+                dav.delete(acct, pw, path)
+            else:
+                existing, etag = dav.get(acct, pw, path)
+                dav.put(acct, pw, path, calendars.wrap(ev).to_ical().decode(), "text/calendar", etag=etag)
+            org = ev.get("organizer")
+            if org:
+                rep = calendars.wrap(calendars.reply_vevent(ev, acct, sender_name(s, acct), resp), "REPLY")
+                word = calendars.STATUS_WORD[resp]
+                _send_itip(s, acct, [{"email": calendars._addr(org), "name": calendars._cn(org)}], rep, "REPLY",
+                           "%s: %s" % (word, ev.get("summary")), "%s has %s this meeting." % (sender_name(s, acct) or acct, word.lower()))
+            with imap.use(s, acct) as c:
+                c.select_folder(body.folder)
+                c.add_flags([body.uid], [b"\\Answered"])
+            auth.log("invite-" + resp.lower(), acct, client_ip(request), "uid=%s" % uid)
+            return {"ok": True, "status": resp}
+        if resp == "REMOVE":
+            dav.delete(acct, pw, path)
+            return {"ok": True}
+        # APPLY: an attendee's reply to a meeting I organised -> record their answer in my copy
+        text, etag = dav.get(acct, pw, path)
+        if text is None:
+            raise calendars.CalError("The meeting is not in your calendar any more")
+        mycal, mine = calendars.master(text)
+        for a in (ev.get("attendee") if isinstance(ev.get("attendee"), list) else [ev.get("attendee")]):
+            if a is not None:
+                calendars.set_partstat(mine, calendars._addr(a), str(a.params.get("PARTSTAT", "NEEDS-ACTION")))
+        dav.put(acct, pw, path, mycal.to_ical().decode(), "text/calendar", etag=etag)
+        return {"ok": True}
+
+    try:
+        return dav_errors(run)
+    except compose.ComposeError as e:
+        raise HTTPException(e.status, "Your calendar was updated, but the reply to the organiser was not sent: %s" % e)
+
+
+_dir_cache = {"t": 0, "items": []}
+
+
+@app.get(API + "/directory")
+def directory(s=Depends(session)):
+    """Everyone with an active mailbox on our domains (name + address only)."""
+    if time.time() - _dir_cache["t"] > 300:
+        rows = db.q("SELECT username, name FROM vmail.mailbox WHERE active=1 ORDER BY name, username")
+        _dir_cache["items"] = [{"email": r["username"], "name": r["name"] or ""} for r in rows
+                               if r["username"].rsplit("@", 1)[-1] in config.DOMAINS]
+        _dir_cache["t"] = time.time()
+    return {"items": _dir_cache["items"]}
+
+
+def _housekeeping():
+    while True:
+        try:
+            auth.purge_expired()
+            compose.purge_uploads()
+        except Exception:
+            pass
+        time.sleep(3600)
+
+
+threading.Thread(target=_housekeeping, daemon=True, name="housekeeping").start()
+scheduled.start()

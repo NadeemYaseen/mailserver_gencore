@@ -1,0 +1,5 @@
+# Who may open /admin (and /dav while it is office-only). One "allow" per network; nginx adds "deny all" after this.
+allow 192.168.0.0/16;    # office LAN
+allow 10.0.0.0/8;
+allow 172.16.0.0/12;
+# allow 203.0.113.10;    # a trusted public IP

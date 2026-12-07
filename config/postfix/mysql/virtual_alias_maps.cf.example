@@ -1,0 +1,5 @@
+hosts       = 127.0.0.1
+user        = vmail
+password    = __CHANGE_ME__
+dbname      = vmail
+query       = SELECT forwardings.forwarding FROM forwardings JOIN domain ON forwardings.domain=domain.domain WHERE forwardings.address='%s' AND forwardings.active=1 AND domain.backupmx=0 AND domain.active=1 AND NOT EXISTS (SELECT 1 FROM maillists WHERE maillists.address='%s' AND maillists.active=1)

@@ -1,0 +1,5 @@
+#!/bin/sh
+# Panel "Sending limit" (iredapd.throttle, max_msgs=0 = unlimited) -> Rspamd ratelimit exemption list. Run by cron every minute.
+M=/etc/rspamd/local.d/ratelimit_exempt.map; T=$(mktemp)
+mariadb -N -e "SELECT LOWER(account) FROM iredapd.throttle WHERE kind=\"outbound\" AND max_msgs=0 AND account LIKE \"%@%.%\" AND account NOT LIKE \"@%\"" > "$T"
+if ! cmp -s "$T" "$M"; then install -m 644 "$T" "$M"; systemctl reload rspamd; fi; rm -f "$T"

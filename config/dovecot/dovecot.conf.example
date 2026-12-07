@@ -1,0 +1,392 @@
+# Gen Core mail server (azzmedical.info) - Dovecot 2.4, built 2026-12-07 from the ZCOM config
+dovecot_config_version = 2.4.0
+dovecot_storage_version = 2.4.0
+default_client_limit = 4096
+default_process_limit = 500
+default_vsz_limit = unlimited
+listen = * [::]
+protocols = pop3 imap sieve lmtp
+mail_plugins {
+    acl = yes
+    mail_log = yes
+    notify = yes
+    quota = yes
+    quota_clone = yes
+}
+mail_uid = 2000
+mail_gid = 2000
+first_valid_uid = 2000
+last_valid_uid = 2000
+log_path = syslog
+syslog_facility = local5
+auth_mechanisms = PLAIN LOGIN
+auth_allow_cleartext = no
+login_trusted_networks =
+mail_driver = %{userdb:mail_driver | default("maildir") | lower}
+mail_path = %{userdb:mail_path | default("~/Maildir")}
+mail_max_userip_connections = 30
+ssl = required
+ssl_min_protocol = TLSv1.2
+ssl_server_cert_file = /etc/letsencrypt/live/mail.azzmedical.info/fullchain.pem
+ssl_server_key_file = /etc/letsencrypt/live/mail.azzmedical.info/privkey.pem
+ssl_server_prefer_ciphers = server
+ssl_cipher_list = EECDH+CHACHA20:EECDH+AESGCM:EDH+AESGCM:AES256+EECDH
+mailbox_list_index = yes
+mailbox_list_index_very_dirty_syncs = yes
+imap_max_line_length = 2m
+sql_driver = mysql
+mysql 127.0.0.1 {
+    port = 3306
+    dbname = vmail
+    user = vmailadmin
+    password = __CHANGE_ME__
+}
+dict_server {
+    dict quota_clone {
+        driver = sql
+        dict_map priv/quota/messages {
+            sql_table = used_quota
+            username_field = username
+            value_field messages {
+            }
+        }
+        dict_map priv/quota/storage {
+            sql_table = used_quota
+            username_field = username
+            value_field bytes {
+            }
+        }
+    }
+    dict acl {
+        driver = sql
+        dict_map shared/shared-boxes/user/$to/$from {
+            sql_table = share_folder
+            value_field dummy {
+            }
+            key_field from_user {
+                value = $from
+            }
+            key_field to_user {
+                value = $to
+            }
+        }
+        dict_map shared/shared-boxes/anyone/$from {
+            sql_table = anyone_shares
+            value_field dummy {
+            }
+            key_field from_user {
+                value = $from
+            }
+        }
+    }
+    dict lastlogin {
+        driver = sql
+        dict_map shared/last-login/imap/$user/$domain {
+            sql_table = last_login
+            value_field imap {
+                type = uint
+            }
+            key_field username {
+                value = $user
+            }
+            key_field domain {
+                value = $domain
+            }
+        }
+        dict_map shared/last-login/pop3/$user/$domain {
+            sql_table = last_login
+            value_field pop3 {
+                type = uint
+            }
+            key_field username {
+                value = $user
+            }
+            key_field domain {
+                value = $domain
+            }
+        }
+        dict_map shared/last-login/lda/$user/$domain {
+            sql_table = last_login
+            value_field lda {
+                type = uint
+            }
+            key_field username {
+                value = $user
+            }
+            key_field domain {
+                value = $domain
+            }
+        }
+        dict_map shared/last-login/lmtp/$user/$domain {
+            sql_table = last_login
+            value_field lda {
+                type = uint
+            }
+            key_field username {
+                value = $user
+            }
+            key_field domain {
+                value = $domain
+            }
+        }
+    }
+}
+userdb sql {
+    iterate_query = SELECT username AS user FROM mailbox
+    query = SELECT \
+            LOWER('%{user | lower}') AS master_user, \
+            LOWER(CONCAT(mailbox.storagebasedirectory, '/', mailbox.storagenode, '/', mailbox.maildir)) AS home, \
+            COALESCE(NULLIF(mailbox.mailboxformat, ''), 'maildir') AS mail_driver, \
+            CONCAT("~/", COALESCE(NULLIF(mailbox.mailboxfolder, ''), 'Maildir')) AS mail_path, \
+            mailbox.quota * 1048576 AS quota_storage_size \
+        FROM mailbox,domain \
+       WHERE mailbox.username='%{user | lower}' \
+             AND mailbox.domain='%{user | domain | lower}' \
+             AND mailbox.`enable%{protocol | lower}%{secured | lower}`=1 \
+             AND mailbox.domain=domain.domain \
+             AND domain.backupmx=0 \
+             AND domain.active=1 \
+             AND mailbox.active=1
+}
+passdb sql {
+    query = SELECT mailbox.password, mailbox.allow_nets \
+        FROM mailbox,domain \
+       WHERE mailbox.username='%{user | lower}' \
+             AND mailbox.`enable%{protocol | lower}%{secured | lower}`=1 \
+             AND mailbox.active=1 \
+             AND mailbox.domain=domain.domain \
+             AND domain.active=1
+}
+namespace inbox {
+    type = private
+    separator = /
+    prefix =
+    inbox = yes
+    mailbox Sent {
+        auto = subscribe
+        special_use = \Sent
+    }
+    mailbox "Sent Messages" {
+        auto = no
+        special_use = \Sent
+    }
+    mailbox "Sent Items" {
+        auto = no
+        special_use = \Sent
+    }
+    mailbox Drafts {
+        auto = subscribe
+        special_use = \Drafts
+    }
+    mailbox Trash {
+        auto = subscribe
+        special_use = \Trash
+    }
+    mailbox "Deleted Messages" {
+        auto = no
+        special_use = \Trash
+    }
+    mailbox Junk {
+        auto = subscribe
+        special_use = \Junk
+        fts_autoindex = no
+    }
+    mailbox Spam {
+        auto = no
+        special_use = \Junk
+        fts_autoindex = no
+    }
+    mailbox "Junk E-mail" {
+        auto = no
+        special_use = \Junk
+        fts_autoindex = no
+    }
+}
+namespace shared {
+    type = shared
+    separator = /
+    prefix = Shared/$user/
+    mail_driver = maildir
+    mail_path = %{owner_home}/Maildir
+    mail_index_path = ~/Maildir/shared/%{owner_user}
+    subscriptions = no
+    list = children
+}
+mail_attribute {
+    dict file {
+        path = ~/dovecot-attributes
+    }
+}
+protocol !indexer-worker {
+    mail_vsize_bg_after_count = 100
+}
+protocol imap {
+    mail_plugins {
+        imap_quota = yes
+        imap_acl = yes
+        imap_sieve = yes
+        last_login = yes
+    }
+    imap_client_workarounds = tb-extra-mailbox-sep
+    imap_metadata = yes
+}
+protocol pop3 {
+    mail_plugins {
+        last_login = yes
+    }
+    pop3_client_workarounds = outlook-no-nuls oe-ns-eoh
+    pop3_uidl_format = %{uid | hex(8)}%{uidvalidity | hex(8)}
+}
+protocol lda {
+    mail_plugins {
+        sieve = yes
+        last_login = yes
+    }
+    lda_mailbox_autocreate = yes
+    lda_mailbox_autosubscribe = yes
+}
+protocol lmtp {
+    mail_plugins {
+        sieve = yes
+        last_login = yes
+    }
+    lmtp_save_to_detail_mailbox = yes
+    recipient_delimiter = +
+}
+service anvil {
+    unix_listener anvil-auth-penalty {
+        user = vmail
+        group = vmail
+        mode = 0660
+    }
+}
+service auth {
+    unix_listener /var/spool/postfix/private/dovecot-auth {
+        user = vmail
+        group = vmail
+        mode = 0666
+    }
+    unix_listener auth-master {
+        user = vmail
+        group = vmail
+        mode = 0666
+    }
+    unix_listener auth-userdb {
+        user = vmail
+        group = vmail
+        mode = 0660
+    }
+}
+service dict {
+    unix_listener dict {
+        user = vmail
+        group = vmail
+        mode = 0660
+    }
+}
+service imap-login {
+    inet_listener imap {
+        name = imap
+        port = 143
+    }
+    inet_listener imaps {
+        name = imaps
+        port = 993
+        ssl = yes
+    }
+}
+service imap {
+    unix_listener imap-master {
+        user = vmail
+        group = vmail
+        mode = 0666
+    }
+}
+service pop3 {
+}
+service lmtp {
+    user = vmail
+    process_min_avail = 5
+    executable = lmtp -L
+    unix_listener /var/spool/postfix/private/dovecot-lmtp {
+        user = vmail
+        group = vmail
+        mode = 0666
+    }
+    inet_listener lmtp {
+        listen = 127.0.0.1
+        port = 24
+    }
+}
+service managesieve-login {
+    inet_listener sieve {
+        listen = 127.0.0.1
+        port = 4190
+    }
+}
+service pop3-login {
+    inet_listener pop3 {
+        name = pop3
+        port = 110
+    }
+    inet_listener pop3s {
+        name = pop3s
+        port = 995
+        ssl = yes
+    }
+}
+quota_status_success = DUNNO
+quota_status_nouser = DUNNO
+quota_status_overquota = "552 5.2.2 Mailbox is full"
+service quota-status {
+    executable = quota-status -p postfix
+    inet_listener quota-status {
+        listen = 127.0.0.1
+        port = 12340
+    }
+    client_limit = 1
+}
+quota "User quota" {
+}
+quota_storage_grace = 30M
+quota_clone {
+    dict proxy {
+        name = quota_clone
+    }
+}
+sieve_max_redirects = 30
+sieve_vacation_send_from_recipient = yes
+sieve_redirect_envelope_from = recipient
+sieve_duplicate_default_period = 1h
+sieve_duplicate_max_period = 1d
+sieve_script global {
+    type = global
+    driver = file
+    path = /var/vmail/sieve
+}
+sieve_script before {
+    type = before
+    driver = file
+    path = /var/vmail/sieve/dovecot.sieve
+}
+sieve_script personal {
+    type = personal
+    driver = file
+    path = ~/sieve
+    active_path = ~/sieve/dovecot.sieve
+}
+mail_log_events = delete undelete expunge copy save mailbox_create mailbox_delete mailbox_rename
+mail_log_fields = uid box msgid size from subject flags
+acl_driver = vfile
+acl_globals_only = no
+acl_sharing_map {
+    dict proxy {
+        name = acl
+    }
+}
+last_login {
+    dict proxy {
+        name = lastlogin
+    }
+    key = last-login/%{service}/%{user}/%{user | domain}
+}

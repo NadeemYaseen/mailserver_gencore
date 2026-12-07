@@ -1,0 +1,5 @@
+*/2 * * * * root /usr/local/sbin/email-panel-alerts >>/var/log/email-panel-alerts.log 2>&1
+1-59/2 * * * * root /usr/local/sbin/email-panel-indexer >>/var/log/email-panel-alerts.log 2>&1
+* * * * * root /usr/local/sbin/gencore-ratelimit-sync
+0 9 * * 1 www-data /usr/bin/php /opt/www/email-admin/report-cli.php >>/var/log/email-panel-report.log 2>&1
+7 * * * * www-data /usr/bin/php /opt/www/email-admin/usage-cli.php >/dev/null 2>&1

@@ -1,0 +1,24 @@
+[db]
+socket = /run/mysqld/mysqld.sock
+user = zcommail
+password = __CHANGE_ME__
+name = zcommail
+
+[mail]
+imap_host = 127.0.0.1
+imap_port = 993
+smtp_host = 127.0.0.1
+smtp_port = 587
+domains = azzmedical.info
+
+[app]
+session_hours = 12
+remember_days = 30
+auth_log = /var/log/zcom-mail/auth.log
+
+[brand]
+app_name = Gen Core Mail
+org_name = Gen Core
+support_email = postmaster@azzmedical.info
+windows_app = no
+full_guide = no

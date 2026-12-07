@@ -1,0 +1,13 @@
+[Unit]
+Description=ZCOM Mail: bring snoozed messages back to the Inbox
+After=dovecot.service mariadb.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/zcom-mail/server
+Environment=PYTHONDONTWRITEBYTECODE=1
+# root, because it opens mailboxes with `doveadm exec imap` (no user passwords are stored anywhere)
+ExecStart=/usr/bin/python3 -m zcommail.snoozer
+NoNewPrivileges=yes
+PrivateTmp=yes
+TimeoutStartSec=5min

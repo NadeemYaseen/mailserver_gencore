@@ -1,0 +1,24 @@
+# CLAUDE.md: GenCore Mail repo
+
+The product repo for **GenCore Mail**, a self-hosted mail platform. The plan is in `docs/ROADMAP.md`, feature decisions in `docs/FEATURES.md`, and design rules in `docs/UI-GUIDE.md`. Read the UI guide before touching any screen.
+
+## Where things come from
+- Imported on 2026-12-08 from the live server mail.azzmedical.info (customer #1). Ops notes for that server are in `/root/CLAUDE.md` and `/root/HANDOVER.md` on the host.
+- `panel/` = `/opt/www/email-admin` · `webmail/server/zcommail` = `/opt/zcom-mail/server/zcommail` · `webmail/web` = `/opt/zcom-mail/web` (compiled build; **no frontend source yet**) · `config/` = `/etc/...` snapshot.
+- **The live server does not deploy from this repo yet.** Until v0.2, a change made here must also be applied on the server by hand (with a backup and the check commands), or the reverse. Don't let them drift.
+
+## Hard rules
+- **Never commit secrets.** Real configs are git-ignored. Only `*.example` files with `__PLACEHOLDER__` values go in. Run a leak check before every commit (grep for any value from `/root/.gencore-secrets`; it must find nothing). Never print secret values in output.
+- **Brand:** user-facing name "GenCore" / "GenCore Mail". The internal names `zcom-mail`, `zcommail`, `email-panel` are legacy; rename them per roadmap v0.1, not ad hoc.
+- **UI:** reuse the Tabler + `style.css` components and `p2_icon` style in the panel, and the webmail CSS tokens in the webmail. No new frameworks. Every feature ships with a GUI.
+- Every admin action writes to `audit_log`. Every new setting gets a sensible default, so a fresh install works with zero config.
+- PHP: `php -l` on every changed file. Python: keep FastAPI patterns from `main.py`. Shell: `set -euo pipefail`, and validate inputs (see `config/sbin/email-panel-mlmmj`).
+
+## Architecture notes
+- Data: MariaDB `vmail` (iRedMail-style schema: `mailbox`, `domain`, `alias`, `forwardings`…), `emailpanel` (2FA, audit, events, metrics, dmarc, settings), `zcommail` (webmail), `fail2ban` (ban history), `iredapd` (throttle tables only, used by `panel/ext-lib.php`).
+- The panel performs root actions through sudo helpers in `config/sbin/email-panel-*`. In Docker these become calls to the `controller` service (roadmap v0.1/v0.2).
+- Rate limits: the panel writes to the DB, `gencore-ratelimit-sync` (cron, every minute) writes the Rspamd map. Use the same pattern for DLP rules and allow/block lists.
+
+## Git
+- Default branch `main`. Remote to be added by the user (suggested name: `gencore-mail`).
+- End commit messages with the `Co-Authored-By` line from the session's instructions.

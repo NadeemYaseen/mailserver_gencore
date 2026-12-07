@@ -1,0 +1,131 @@
+# See /usr/share/postfix/main.cf.dist for a commented, more complete version
+
+# See http://www.postfix.org/COMPATIBILITY_README.html
+compatibility_level = 3.6
+
+# Which domain that locally-originated mail appears to come from.
+# Debian policy suggests to read this value from /etc/mailname.
+#XX needs a review in postinst&config
+#myorigin = /etc/mailname
+#myorigin = $mydomain
+myorigin = $mydomain
+
+# Text that follows the 220 code in the SMTP server's greeting banner.
+# You MUST specify $myhostname at the start due to an RFC requirement.
+smtpd_banner = $myhostname ESMTP
+
+# IP protocols to use: ipv4, ipv6, or all
+# (set this explicitly so `post-install upgrade-configuration' wont complain)
+inet_protocols = ipv4
+
+# List of "trusted" SMTP clients (maptype:mapname allowed) that have more
+# privileges than "strangers".  If mynetworks is not specified (the default),
+# mynetworks_style is used to compute its value.
+#mynetworks_style = class
+#mynetworks_style = subnet
+mynetworks_style = host
+#
+mynetworks = 127.0.0.0/8 [::1]/128
+
+# Uncomment the next line to generate "delayed mail" warnings
+#delay_warning_time = 4h
+
+# List of domains (maptype:mapname allowed) that this machine considers
+# itself the final destination for.
+mydestination = $myhostname, localhost, localhost.localdomain
+
+# Maximum size of a user mailbox
+mailbox_size_limit = 0
+
+# Optional external command to use instead of mailbox delivery.  If set,
+# you must set up an alias to forward root mail to a real user.
+#mailbox_command = /usr/bin/procmail
+#mailbox_command = /usr/bin/procmail -a "$EXTENSION"
+mailbox_command = 
+
+# List of alias maps to use to lookup local addresses.
+# Per Debian Policy it should be /etc/aliases.
+alias_maps = hash:/etc/aliases
+
+# List of alias maps to make indexes on, when running newaliases.
+alias_database = hash:/etc/aliases
+
+# Notify (or not) local biff service when new mail arrives.
+# Rarely used these days.
+biff = no
+
+# Separator between user name and address extension (user+foo@domain)
+#recipient_delimiter = +
+recipient_delimiter = +
+
+# A host to send "other" mail to
+#relayhost = $mydomain
+#relayhost = [gateway.example.com]
+#relayhost = [ip.add.re.ss]:port
+#relayhost = uucphost
+relayhost = 
+
+# Where to look for Cyrus SASL configuration files.  Upstream default is unset
+# (use compiled-in SASL library default), Debian Policy says it should be
+# /etc/postfix/sasl.
+cyrus_sasl_config_path = /etc/postfix/sasl
+
+# SMTP server RSA key and certificate in PEM format
+smtpd_tls_key_file = /etc/letsencrypt/live/mail.azzmedical.info/privkey.pem
+smtpd_tls_cert_file = /etc/letsencrypt/live/mail.azzmedical.info/fullchain.pem
+# SMTP Server security level: none|may|encrypt
+smtpd_tls_security_level = may
+
+# List of CAs for SMTP Client to trust
+# Prefer this over _CApath when smtp is running chrooted
+smtp_tls_CAfile = /etc/ssl/certs/ca-certificates.crt
+# SMTP Client TLS security level: none|may|encrypt|...
+smtp_tls_security_level = may
+# SMTP Client TLS session cache
+smtp_tls_session_cache_database = btree:${data_directory}/smtp_scache
+smtpd_relay_restrictions = permit_mynetworks permit_sasl_authenticated defer_unauth_destination
+myhostname = mail.azzmedical.info
+inet_interfaces = all
+append_dot_mydomain = no
+disable_vrfy_command = yes
+message_size_limit = 52428800
+milter_default_action = accept
+milter_protocol = 6
+mydomain = azzmedical.info
+non_smtpd_milters = inet:127.0.0.1:11332
+proxy_read_maps = $canonical_maps $lmtp_generic_maps $local_recipient_maps $mydestination $mynetworks $recipient_bcc_maps $recipient_canonical_maps $relay_domains $relay_recipient_maps $relocated_maps $sender_bcc_maps $sender_canonical_maps $smtp_generic_maps $smtpd_sender_login_maps $transport_maps $virtual_alias_domains $virtual_alias_maps $virtual_mailbox_domains $virtual_mailbox_maps $sender_dependent_relayhost_maps
+recipient_bcc_maps = proxy:mysql:/etc/postfix/mysql/recipient_bcc_maps_user.cf proxy:mysql:/etc/postfix/mysql/recipient_bcc_maps_domain.cf
+relay_domains = $mydestination proxy:mysql:/etc/postfix/mysql/relay_domains.cf
+sender_bcc_maps = proxy:mysql:/etc/postfix/mysql/sender_bcc_maps_user.cf proxy:mysql:/etc/postfix/mysql/sender_bcc_maps_domain.cf
+sender_dependent_relayhost_maps = proxy:mysql:/etc/postfix/mysql/sender_dependent_relayhost_maps.cf
+smtp_tls_protocols = >=TLSv1.2
+smtpd_data_restrictions = reject_unauth_pipelining
+smtpd_forbid_bare_newline = yes
+smtpd_helo_required = yes
+smtpd_helo_restrictions = permit_mynetworks permit_sasl_authenticated reject_non_fqdn_helo_hostname reject_invalid_helo_hostname
+smtpd_milters = inet:127.0.0.1:11332
+smtpd_recipient_restrictions = reject_non_fqdn_recipient reject_unlisted_recipient permit_mynetworks permit_sasl_authenticated reject_unauth_destination check_policy_service inet:127.0.0.1:12340
+smtpd_sasl_auth_enable = no
+smtpd_sasl_path = private/dovecot-auth
+smtpd_sasl_security_options = noanonymous
+smtpd_sasl_tls_security_options = noanonymous
+smtpd_sasl_type = dovecot
+smtpd_sender_login_maps = proxy:mysql:/etc/postfix/mysql/sender_login_maps.cf
+smtpd_sender_restrictions = reject_non_fqdn_sender reject_unknown_sender_domain permit_mynetworks reject_sender_login_mismatch permit_sasl_authenticated
+smtpd_tls_auth_only = yes
+smtpd_tls_loglevel = 0
+smtpd_tls_mandatory_protocols = >=TLSv1.2
+smtpd_tls_protocols = >=TLSv1.2
+smtputf8_enable = no
+strict_rfc821_envelopes = yes
+transport_maps = proxy:mysql:/etc/postfix/mysql/transport_maps_user.cf proxy:mysql:/etc/postfix/mysql/transport_maps_maillist.cf proxy:mysql:/etc/postfix/mysql/transport_maps_domain.cf
+virtual_alias_domains = 
+virtual_alias_maps = proxy:mysql:/etc/postfix/mysql/virtual_alias_maps.cf proxy:mysql:/etc/postfix/mysql/domain_alias_maps.cf proxy:mysql:/etc/postfix/mysql/catchall_maps.cf proxy:mysql:/etc/postfix/mysql/domain_alias_catchall_maps.cf
+virtual_gid_maps = static:2000
+virtual_mailbox_base = /var/vmail
+virtual_mailbox_domains = proxy:mysql:/etc/postfix/mysql/virtual_mailbox_domains.cf
+virtual_mailbox_limit = 0
+virtual_mailbox_maps = proxy:mysql:/etc/postfix/mysql/virtual_mailbox_maps.cf proxy:mysql:/etc/postfix/mysql/virtual_mailbox_maps_maillist.cf
+virtual_minimum_uid = 2000
+virtual_transport = lmtp:unix:private/dovecot-lmtp
+virtual_uid_maps = static:2000

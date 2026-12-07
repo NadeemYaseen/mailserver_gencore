@@ -1,0 +1,95 @@
+#!/bin/bash
+# zmail-nightly-backup — nightly snapshot of the Gen Core mail server to /var/backups/mailsnap
+# (same disk as the mail: protects against deletion/corruption, NOT disk loss - copy off-site too). Installed 2026-12-07.
+#
+# Each run makes /backup/snapshots/YYYY-MM-DD_HHMM/ containing:
+#   files/   full tree of mail + config (unchanged files hard-linked to the previous snapshot)
+#   db/all-databases.sql.zst   consistent mysqldump of every database
+# Keeps the newest $KEEP snapshots. On failure it mails an "[Mail alert]" to postmaster@,
+# which the Alerts sieve rule files into the Alerts folder ("Backups" thread).
+set -uo pipefail
+
+KEEP=7
+DEST=/var/backups/mailsnap/snapshots
+LOG=/var/log/zmail-backup.log
+ALERT_TO=postmaster@azzmedical.info
+ALERT_FROM=postmaster@azzmedical.info
+SOURCES=(/var/vmail /etc /opt /usr/local /var/www /root
+         /var/lib/zcom-mail /var/lib/email-panel /var/lib/radicale /var/lib/rspamd/dkim)
+
+exec 9>/run/zmail-backup.lock
+flock -n 9 || { echo "$(date '+%F %T') another run is active, exiting" >> "$LOG"; exit 0; }
+exec >>"$LOG" 2>&1
+
+log() { echo "$(date '+%F %T') $*"; }
+
+alert() {
+  local subject="$1" body="$2"
+  /usr/sbin/sendmail -t -f "$ALERT_FROM" <<EOF
+From: Mail server <$ALERT_FROM>
+To: $ALERT_TO
+Subject: [Mail alert] $subject
+Message-ID: <zm-backup-$(date +%s).$$@mail.azzmedical.info>
+In-Reply-To: <zm-alert-backup@mail.azzmedical.info>
+References: <zm-alert-backup@mail.azzmedical.info>
+Thread-Topic: Mail alert: Backups
+Content-Type: text/plain; charset=utf-8
+
+$body
+
+Host: $(hostname -f)   Time: $(date '+%F %T %Z')
+Log: $LOG (last lines below)
+
+$(tail -n 25 "$LOG")
+EOF
+}
+
+fail() { log "FAILED: $*"; alert "Nightly backup FAILED" "The nightly mail backup to /var/backups/mailsnap failed: $*"; exit 1; }
+
+log "=== backup start"
+mkdir -p "$DEST"
+mkdir -p "$DEST"
+
+STAMP=$(date +%Y-%m-%d_%H%M)
+NEW="$DEST/$STAMP"
+WORK="$NEW.partial"
+PREV=$(readlink -e "$DEST/latest" 2>/dev/null || true)
+rm -rf "$DEST"/*.partial
+mkdir -p "$WORK/files" "$WORK/db"
+
+# 1. database dump (consistent, no table locks for InnoDB)
+log "dumping databases"
+if ! mysqldump --all-databases --single-transaction --routines --triggers --events --hex-blob \
+     | zstd -q -T2 -o "$WORK/db/all-databases.sql.zst"; then
+  fail "mysqldump/zstd failed"
+fi
+
+# 2. files, hard-linked against the previous snapshot
+srcs=(); for s in "${SOURCES[@]}"; do [ -e "$s" ] && srcs+=("$s"); done
+link=(); [ -n "$PREV" ] && [ -d "$PREV/files" ] && link=(--link-dest="$PREV/files")
+log "rsync ${#srcs[@]} paths (link-dest: ${PREV:-none})"
+ionice -c2 -n7 nice -n 10 rsync -aHAXR --numeric-ids --delete \
+  --exclude=/root/.cache/ --exclude=/root/switch-delta/ \
+  "${link[@]}" "${srcs[@]}" "$WORK/files/"
+rc=$?
+# 24 = some files vanished during the copy (normal for a live maildir)
+if [ $rc -ne 0 ] && [ $rc -ne 24 ]; then fail "rsync exited with code $rc"; fi
+
+# 3. record message counts for restore checks, then publish the snapshot
+find "$WORK/files/var/vmail/vmail1" -type f \( -path '*/cur/*' -o -path '*/new/*' \) | wc -l > "$WORK/message-count"
+mv "$WORK" "$NEW" || fail "could not rename $WORK"
+ln -sfn "$STAMP" "$DEST/latest"
+log "snapshot $STAMP done: $(cat "$NEW/message-count") messages, db $(du -h "$NEW/db/all-databases.sql.zst" | cut -f1)"
+
+# 4. retention
+ls -1d "$DEST"/20??-??-??_???? 2>/dev/null | sort | head -n -"$KEEP" | while read -r old; do
+  log "pruning $old"; rm -rf "$old"
+done
+
+# 5. space warning
+use=$(df --output=pcent /var/backups | tail -1 | tr -dc '0-9')
+log "backup disk ${use}% used"
+if [ "$use" -ge 85 ]; then
+  alert "Backup disk ${use}% full" "The backup disk /backup (r730 RAID-10) is ${use}% full. Grow the vmdk or lower KEEP in /usr/local/sbin/zmail-nightly-backup."
+fi
+log "=== backup ok"

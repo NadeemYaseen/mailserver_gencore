@@ -1,0 +1,35 @@
+# Email Panel 2.0 at /admin/ (office only)
+location = /admin/ { return 301 /admin$is_args$args; }
+location = /admin {
+    include /etc/nginx/snippets/gencore-admin-allow.conf; allow 127.0.0.1; allow ::1; deny all;
+    include fastcgi_params;
+    fastcgi_pass unix:/run/php/php8.4-fpm.sock;
+    fastcgi_param SCRIPT_FILENAME /opt/www/email-admin/home.php;
+}
+location /admin/ {
+    include /etc/nginx/snippets/gencore-admin-allow.conf;   # office
+    allow 127.0.0.1;
+    allow ::1;
+    deny all;
+
+    alias /opt/www/email-admin/;
+    index login.php;
+
+    # never serve docs, scripts, config or dot-files
+    location ~ ^/admin/(.*/)?\. { deny all; }
+    location ~ ^/admin/.*\.(md|sh|bak|sql|log|txt)$ { deny all; }
+    location = /admin/config.php { deny all; }
+    location ~ ^/admin/(lib2|layout|functions|ext-lib|f2b-config|config|sec-lib|sec-config|ext-config|report-lib|report-cli|[a-z-]*-cli|[a-z-]*-lib)\.php$ { deny all; }
+
+    location ~ ^/admin/(.+\.php)$ {
+        alias /opt/www/email-admin/$1;
+        fastcgi_pass unix:/run/php/php8.4-fpm.sock;
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME /opt/www/email-admin/$1;
+    }
+
+    location ~ ^/admin/(.+\.(css|js|png|jpg|ico|svg))$ {
+        alias /opt/www/email-admin/$1;
+        expires 7d;
+    }
+}

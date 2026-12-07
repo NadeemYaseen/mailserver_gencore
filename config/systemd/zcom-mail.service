@@ -1,0 +1,35 @@
+[Unit]
+Description=ZCOM Mail web app backend
+After=network.target mariadb.service dovecot.service
+Wants=mariadb.service
+
+[Service]
+User=zcommail
+Group=zcommail
+WorkingDirectory=/opt/zcom-mail/server
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 -m uvicorn zcommail.main:app --host 127.0.0.1 --port 8095 --workers 1 --proxy-headers --forwarded-allow-ips 127.0.0.1 --no-server-header --log-level warning --timeout-graceful-shutdown 5
+TimeoutStopSec=8
+Restart=on-failure
+RestartSec=3
+
+# hardening
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/log/zcom-mail
+StateDirectory=zcom-mail
+StateDirectoryMode=0700
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

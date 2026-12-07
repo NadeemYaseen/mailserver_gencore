@@ -1,0 +1,5 @@
+hosts       = 127.0.0.1
+user        = vmail
+password    = __CHANGE_ME__
+dbname      = vmail
+query       = SELECT sender_bcc_domain.bcc_address FROM sender_bcc_domain, domain WHERE sender_bcc_domain.domain='%d' AND sender_bcc_domain.domain=domain.domain AND domain.active=1

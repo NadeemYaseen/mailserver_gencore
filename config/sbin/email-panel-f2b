@@ -1,0 +1,265 @@
+#!/usr/bin/python3 -I
+"""Fail2ban helper for the Email Panel (/panel/fail2ban.php).
+
+Runs as root via sudo (www-data). Every argument is validated here;
+the PHP side is not trusted.
+
+  email-panel-f2b status              -> JSON: jails, bans, whitelist, static firewall drops
+  email-panel-f2b ban <jail> <ip>     -> ban an IP in one jail
+  email-panel-f2b unban <ip>          -> unban an IP from every jail
+"""
+import ipaddress
+import json
+import os
+import re
+import subprocess
+import sys
+
+F2B = "/usr/bin/fail2ban-client"
+NFT = "/usr/sbin/nft"
+JAIL_LOCAL = "/etc/fail2ban/jail.local"
+
+# Never allow these to be banned from the GUI (office, own servers, private, CGNAT).
+PROTECTED = [ipaddress.ip_network(n) for n in (
+    "127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
+    "100.64.0.0/10", "103.151.46.0/23", "2400:3fa0:0:100::/56", "2400:3fa0:0:200::/56", "157.20.147.0/24", "125.62.90.0/24",
+)]
+
+
+def run(args):
+    r = subprocess.run(args, capture_output=True, text=True, timeout=30)
+    return r.returncode, r.stdout.strip(), r.stderr.strip()
+
+
+def out(obj, code=0):
+    print(json.dumps(obj))
+    sys.exit(code)
+
+
+def fail(msg):
+    out({"ok": False, "error": msg}, 1)
+
+
+def jails():
+    _, o, _ = run([F2B, "status"])
+    m = re.search(r"Jail list:\s*(.*)", o)
+    return [j.strip() for j in m.group(1).split(",") if j.strip()] if m else []
+
+
+def jail_status(j):
+    _, o, _ = run([F2B, "status", j])
+    d = {"currently_failed": 0, "total_failed": 0, "currently_banned": 0,
+         "total_banned": 0, "banned": [], "bantime": None}
+    for key, label in (("currently_failed", "Currently failed"), ("total_failed", "Total failed"),
+                       ("currently_banned", "Currently banned"), ("total_banned", "Total banned")):
+        m = re.search(label + r":\s*(\d+)", o)
+        if m:
+            d[key] = int(m.group(1))
+    m = re.search(r"Banned IP list:\s*(.*)", o)
+    if m:
+        d["banned"] = m.group(1).split()
+    rc, bt, _ = run([F2B, "get", j, "bantime"])
+    if rc == 0 and bt.strip().lstrip("-").isdigit():
+        d["bantime"] = int(bt.strip())
+    return d
+
+
+def ignoreip():
+    try:
+        with open(JAIL_LOCAL, encoding="utf-8") as f:
+            for line in f:
+                m = re.match(r"\s*ignoreip\s*=\s*(.*)", line)
+                if m:
+                    return m.group(1).split()
+    except OSError:
+        pass
+    return []
+
+
+def static_blocks():
+    """Manual 'ip saddr X drop' rules in inet filter input (outside fail2ban)."""
+    rc, o, _ = run([NFT, "-j", "list", "chain", "inet", "filter", "input"])
+    res = []
+    if rc != 0:
+        return res
+    try:
+        data = json.loads(o)
+    except ValueError:
+        return res
+    for item in data.get("nftables", []):
+        r = item.get("rule")
+        if not r:
+            continue
+        ip, drop, packets = None, False, 0
+        for e in r.get("expr", []):
+            if "match" in e:
+                left = e["match"].get("left", {})
+                if isinstance(left, dict) and left.get("payload", {}).get("field") == "saddr":
+                    right = e["match"].get("right")
+                    if isinstance(right, str):
+                        ip = right
+                    elif isinstance(right, dict) and "prefix" in right:
+                        ip = "%s/%s" % (right["prefix"].get("addr"), right["prefix"].get("len"))
+                    else:
+                        ip = json.dumps(right)
+            if "drop" in e:
+                drop = True
+            if "counter" in e:
+                packets = e["counter"].get("packets", 0)
+        if ip and drop:
+            res.append({"ip": ip, "comment": r.get("comment", ""), "packets": packets})
+    return res
+
+
+LOOPBACK_KEEP = {"127.0.0.1/32", "127.0.0.0/8", "::1/128"}
+
+
+def parse_net(s):
+    try:
+        n = ipaddress.ip_network(s.strip(), strict=False)
+    except ValueError:
+        fail("Not a valid IP or network: %s" % s[:60])
+    return n
+
+
+def write_ignoreip(nets):
+    """Rewrite the ignoreip line in jail.local (backup first), test config, roll back on error."""
+    import shutil
+    import time as _t
+    with open(JAIL_LOCAL, encoding="utf-8") as f:
+        lines = f.readlines()
+    new_line = "ignoreip    = " + " ".join(nets) + "\n"
+    found = False
+    for i, l in enumerate(lines):
+        if re.match(r"\s*ignoreip\s*=", l):
+            lines[i] = new_line
+            found = True
+            break
+    if not found:
+        fail("ignoreip line not found in jail.local")
+    bak = "%s.bak-panel-%s" % (JAIL_LOCAL, _t.strftime("%Y%m%d-%H%M%S"))
+    shutil.copy2(JAIL_LOCAL, bak)
+    with open(JAIL_LOCAL, "w", encoding="utf-8") as f:
+        f.writelines(lines)
+    rc, o, e = run([F2B, "-t"])
+    if rc != 0:
+        shutil.copy2(bak, JAIL_LOCAL)
+        fail("fail2ban rejected the change (restored): " + (e or o)[-200:])
+    # keep the 10 newest panel backups
+    import glob
+    for old in sorted(glob.glob(JAIL_LOCAL + ".bak-panel-*"))[:-10]:
+        os.remove(old)
+    return bak
+
+
+def ignore_change(action, raw):
+    net = parse_net(raw)
+    cidr = str(net)
+    cur = ignoreip()
+    norm = {}
+    for x in cur:
+        try:
+            norm[str(ipaddress.ip_network(x, strict=False))] = x
+        except ValueError:
+            norm[x] = x
+    if action == "ignore-add":
+        if net.version == 4 and net.prefixlen < 16 and not net.is_private:
+            fail("Too wide: %s. Whitelist at most a /16 (65,536 addresses); wide ranges let attackers guess passwords forever." % cidr)
+        if net.version == 6 and net.prefixlen < 32:
+            fail("Too wide for IPv6: use /32 or smaller.")
+        if cidr in norm:
+            fail("%s is already whitelisted." % cidr)
+        write_ignoreip(cur + [cidr])
+        for j in jails():
+            run([F2B, "set", j, "addignoreip", cidr])
+        # lift existing bans inside the new range
+        lifted = []
+        for j in jails():
+            for ip in jail_status(j)["banned"]:
+                try:
+                    if ipaddress.ip_address(ip) in net:
+                        run([F2B, "unban", ip])
+                        lifted.append(ip)
+                except ValueError:
+                    pass
+        msg = "Whitelisted %s (applied to all jails, no restart)." % cidr
+        if lifted:
+            msg += " Unbanned: " + ", ".join(sorted(set(lifted)))
+        out({"ok": True, "message": msg})
+    if action == "ignore-del":
+        if cidr in LOOPBACK_KEEP:
+            fail("%s is the server itself and must stay whitelisted." % cidr)
+        if cidr not in norm:
+            fail("%s is not in the whitelist." % cidr)
+        def normz(x):
+            try:
+                return str(ipaddress.ip_network(x, strict=False))
+            except ValueError:
+                return x
+        write_ignoreip([x for x in cur if normz(x) != cidr])
+        for j in jails():
+            run([F2B, "set", j, "delignoreip", norm[cidr]])
+        out({"ok": True, "message": "Removed %s from the whitelist (applied to all jails, no restart)." % cidr})
+
+
+def parse_ip(s):
+    try:
+        return ipaddress.ip_address(s)
+    except ValueError:
+        fail("Invalid IP address.")
+
+
+def main(argv):
+    if len(argv) < 2:
+        fail("usage: status | ban <jail> <ip> | unban <ip>")
+    action = argv[1]
+
+    if action == "status" and len(argv) == 2:
+        js = jails()
+        st = {j: jail_status(j) for j in js}
+        geo = {}
+        try:
+            sys.path.insert(0, "/usr/local/lib/email-panel")
+            import epgeo
+            for j in st.values():
+                for ip in j["banned"]:
+                    geo[ip] = epgeo.lookup(ip)["text"]
+            for n in ignoreip():
+                try:
+                    geo[n] = epgeo.lookup(str(ipaddress.ip_network(n, strict=False).network_address))["text"]
+                except ValueError:
+                    pass
+        except Exception:  # noqa: BLE001 - location is optional
+            pass
+        out({"ok": True, "jails": st, "geo": geo,
+             "ignoreip": ignoreip(), "static": static_blocks()})
+
+    if action == "ban" and len(argv) == 4:
+        jail, ip = argv[2], parse_ip(argv[3])
+        if jail not in jails():
+            fail("Unknown jail.")
+        if any(ip in n for n in PROTECTED):
+            fail("%s is in a protected range (office/own/private) and cannot be banned here." % ip)
+        rc, o, e = run([F2B, "set", jail, "banip", str(ip)])
+        if rc != 0:
+            fail("fail2ban-client: " + (e or o))
+        out({"ok": True, "message": "Banned %s in jail %s." % (ip, jail)})
+
+    if action in ("ignore-add", "ignore-del") and len(argv) == 3:
+        ignore_change(action, argv[2])
+
+    if action == "unban" and len(argv) == 3:
+        ip = parse_ip(argv[2])
+        rc, o, e = run([F2B, "unban", str(ip)])
+        if rc != 0:
+            fail("fail2ban-client: " + (e or o))
+        n = o.strip()
+        if n == "0":
+            fail("%s was not banned in any jail." % ip)
+        out({"ok": True, "message": "Unbanned %s." % ip})
+
+    fail("Invalid arguments.")
+
+
+if __name__ == "__main__":
+    main(sys.argv)

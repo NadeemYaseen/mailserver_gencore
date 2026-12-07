@@ -1,0 +1,26 @@
+# Real configs and secrets never go in git: only *.example templates
+.env
+*.env
+!.env.example
+config.php
+*-config.php
+!*.example
+*.pem
+*.key
+*.dkim.key
+.gencore-secrets
+.my.cnf*
+vapid_private*
+**/alerts.cnf
+**/config.ini
+
+# runtime
+__pycache__/
+*.pyc
+/data/
+/volumes/
+*.log
+*.bak*
+*.tgz
+node_modules/
+.DS_Store

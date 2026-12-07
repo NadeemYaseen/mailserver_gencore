@@ -1,0 +1,148 @@
+#!/bin/bash
+# ─────────────────────────────────────────────────────────────
+# mlmmj-helper.sh — filesystem operations for Email Panel
+# Called via: sudo /usr/local/sbin/email-panel-mlmmj <action> <args>
+# Sudoers:  www-data ALL=(ALL) NOPASSWD: /usr/local/sbin/email-panel-mlmmj
+# ─────────────────────────────────────────────────────────────
+
+set -euo pipefail
+
+BASEDIR="/var/vmail/mlmmj"
+ACTION="${1:-}"
+DOMAIN="${2:-}"
+LISTNAME="${3:-}"
+
+# Validate inputs — prevent path traversal
+if [[ "$DOMAIN" =~ [/\\] ]] || [[ "$LISTNAME" =~ [/\\] ]]; then
+    echo "ERROR: invalid characters in domain or list name" >&2
+    exit 1
+fi
+
+# Strict names: no empty, ".", ".." or odd characters (runs as root via sudo)
+if [[ ! "$DOMAIN" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || \
+   [[ ! "$LISTNAME" =~ ^[A-Za-z0-9]([A-Za-z0-9._+-]*[A-Za-z0-9])?$ ]] || \
+   [[ "$DOMAIN" == *..* ]] || [[ "$LISTNAME" == *..* ]]; then
+    echo "ERROR: invalid domain or list name" >&2
+    exit 1
+fi
+
+LISTDIR="$BASEDIR/$DOMAIN/$LISTNAME"
+
+case "$ACTION" in
+
+    create)
+        # Usage: create <domain> <listname> <owner_email> <subscriber1> [subscriber2 ...]
+        OWNER="${4:-}"
+        shift 4 || true
+        SUBSCRIBERS=("$@")
+
+        # Create full directory structure
+        mkdir -p "$LISTDIR"/{archive,bounce,control,incoming,moderation,queue,subconf,text,unsubconf,subscribers.d}
+
+        # Core control files
+        echo "${LISTNAME}@${DOMAIN}" > "$LISTDIR/control/listaddress"
+        echo "$OWNER" > "$LISTDIR/control/owner"
+
+        # Prevent public subscription (managed via panel only)
+        touch "$LISTDIR/control/closedlistsub"
+
+        # Add subscribers
+        for sub in "${SUBSCRIBERS[@]}"; do
+            first_char=$(echo "$sub" | head -c1 | tr '[:upper:]' '[:lower:]')
+            echo "$sub" >> "$LISTDIR/subscribers.d/$first_char"
+        done
+
+        # Fix ownership & permissions
+        chown -R mlmmj:mlmmj "$LISTDIR"
+        chmod -R 0700 "$LISTDIR"
+
+        echo "OK"
+        ;;
+
+    delete)
+        # Usage: delete <domain> <listname>
+        if [ -d "$LISTDIR" ]; then
+            rm -rf "$LISTDIR"
+            # Remove empty domain dir
+            rmdir "$BASEDIR/$DOMAIN" 2>/dev/null || true
+        fi
+        echo "OK"
+        ;;
+
+    update-subscribers)
+        # Usage: update-subscribers <domain> <listname> <sub1> [sub2 ...]
+        shift 3 || true
+        SUBSCRIBERS=("$@")
+
+        # Clear existing subscriber files
+        rm -f "$LISTDIR/subscribers.d/"*
+
+        # Write new subscriber files
+        for sub in "${SUBSCRIBERS[@]}"; do
+            first_char=$(echo "$sub" | head -c1 | tr '[:upper:]' '[:lower:]')
+            echo "$sub" >> "$LISTDIR/subscribers.d/$first_char"
+        done
+
+        chown -R mlmmj:mlmmj "$LISTDIR/subscribers.d/"
+        chmod -R 0700 "$LISTDIR/subscribers.d/"
+
+        echo "OK"
+        ;;
+
+    set-control)
+        # Usage: set-control <domain> <listname> <filename> <value>
+        # For toggle files (no value), use "touch" as value
+        FILENAME="${4:-}"
+        VALUE="${5:-}"
+
+        # Whitelist allowed control files
+        case "$FILENAME" in
+            customheaders|prefix|owner|subonlypost|moderated|closedlist|closedlistsub|maxmailsize|listaddress)
+                ;;
+            *)
+                echo "ERROR: control file '$FILENAME' not allowed" >&2
+                exit 1
+                ;;
+        esac
+
+        if [ "$VALUE" = "__DELETE__" ]; then
+            rm -f "$LISTDIR/control/$FILENAME"
+        elif [ "$VALUE" = "__TOUCH__" ]; then
+            touch "$LISTDIR/control/$FILENAME"
+            chown mlmmj:mlmmj "$LISTDIR/control/$FILENAME"
+        else
+            echo "$VALUE" > "$LISTDIR/control/$FILENAME"
+            chown mlmmj:mlmmj "$LISTDIR/control/$FILENAME"
+        fi
+
+        echo "OK"
+        ;;
+
+    list-subscribers)
+        # Usage: list-subscribers <domain> <listname>
+        if [ -d "$LISTDIR/subscribers.d" ]; then
+            cat "$LISTDIR/subscribers.d/"* 2>/dev/null | sort
+        fi
+        ;;
+
+    read-control)
+        # Usage: read-control <domain> <listname> <filename>
+        FILENAME="${4:-}"
+        case "$FILENAME" in
+            customheaders|prefix|owner|subonlypost|moderated|closedlist|closedlistsub|maxmailsize|listaddress)
+                ;;
+            *)
+                echo "ERROR: control file '$FILENAME' not allowed" >&2
+                exit 1
+                ;;
+        esac
+        if [ -f "$LISTDIR/control/$FILENAME" ]; then
+            cat "$LISTDIR/control/$FILENAME"
+        fi
+        ;;
+
+    *)
+        echo "Usage: $0 {create|delete|update-subscribers|set-control|list-subscribers} <domain> <listname> [args...]" >&2
+        exit 1
+        ;;
+esac
