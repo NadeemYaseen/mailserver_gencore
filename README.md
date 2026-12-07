@@ -9,6 +9,6 @@ A self-hosted mail platform: Postfix, Dovecot and Rspamd underneath, with a mode
 | Admin panel ("Email Panel") | `panel/` | PHP 8.4, Tabler 1.7, ApexCharts |
 | Webmail ("GenCore Mail") | `webmail/server` (API), `webmail/web` (built PWA) | Python FastAPI; compiled SPA |
 | Server configuration | `config/` | Postfix 3.10, Dovecot 2.4, Rspamd 3.12, ClamAV, MariaDB 11.8, nginx, Radicale, fail2ban, nftables |
-| Docs | `docs/` | [FEATURES](docs/FEATURES.md) · [ROADMAP](docs/ROADMAP.md) · [UI-GUIDE](docs/UI-GUIDE.md) |
+| Docs | `docs/` | [ARCHITECTURE](docs/ARCHITECTURE.md) · [FEATURES](docs/FEATURES.md) · [ROADMAP](docs/ROADMAP.md) · [UI-GUIDE](docs/UI-GUIDE.md) · [screens](docs/screens/) |
 
 Secrets are never committed: configs are stored as `*.example` with placeholders (see `config/README.md`).

@@ -1,6 +1,6 @@
 # CLAUDE.md: GenCore Mail repo
 
-The product repo for **GenCore Mail**, a self-hosted mail platform. The plan is in `docs/ROADMAP.md`, feature decisions in `docs/FEATURES.md`, and design rules in `docs/UI-GUIDE.md`. Read the UI guide before touching any screen.
+The product repo for **GenCore Mail**, a self-hosted mail platform. How it works is in `docs/ARCHITECTURE.md`, the plan in `docs/ROADMAP.md`, feature decisions in `docs/FEATURES.md`, and design rules in `docs/UI-GUIDE.md`. Read the UI guide before touching any screen.
 
 ## Where things come from
 - Imported on 2026-12-08 from the live server mail.azzmedical.info (customer #1). Ops notes for that server are in `/root/CLAUDE.md` and `/root/HANDOVER.md` on the host.
@@ -22,3 +22,8 @@ The product repo for **GenCore Mail**, a self-hosted mail platform. The plan is 
 ## Git
 - Default branch `main`. Remote to be added by the user (suggested name: `gencore-mail`).
 - End commit messages with the `Co-Authored-By` line from the session's instructions.
+
+## Demo account and reference screenshots
+- `demo@azzmedical.info` (512 MB, created 2026-12-08 for screenshots; password in `/root/.gencore-demo` on the server, root-only). Its content is fictional: `tools/seed-demo.py` fills it.
+- `tools/capture-webmail.py` captures every webmail screen (desktop + mobile, light + dark) into `docs/screens/`. It needs Playwright Chromium (install it in a throwaway venv, not system-wide). The app saves theme/layout per user in `zcommail.user_settings`, and the script resets the demo row.
+- Webmail writes need the header `X-ZM: 1` (CSRF guard in `main.py`).
