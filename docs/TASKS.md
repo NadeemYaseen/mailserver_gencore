@@ -1,0 +1,163 @@
+# GenCore Mail: task list
+
+Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box when done, and add the date and commit or PR.
+
+**Who:** **You** = owner/admin (needs your accounts, decisions or physical access) · **Dev** = development (Claude or a developer) · **Ops** = a change on the live server (Dev does it after your go-ahead).
+**Size:** S ≤ ½ day · M 1–3 days · L 1–2 weeks · XL > 2 weeks.
+
+## Done
+- [x] Server tour, `/root/CLAUDE.md` (2026-12-08)
+- [x] Admin access for 139.47.39.134 (2026-12-08)
+- [x] Git repo `gencore-mail`, code + redacted configs (a945278)
+- [x] Mailcow feature catalogue + gap analysis (`FEATURES.md`)
+- [x] Architecture, capacity and security docs (`ARCHITECTURE.md`)
+- [x] Demo mailbox + seeder; 78 webmail reference screenshots (337bcf3)
+
+---
+
+## Phase 0: Secure the live server (Dec 2026)
+| ID | Task | Who | Size | Notes |
+|---|---|---|---|---|
+| P0-01 | Add the git remote and push (`gencore-mail`) | You | S | |
+| P0-02 | Remove the installer SSH key (authorized_keys lines 5–6) | Ops | S | Check your own key works first |
+| P0-03 | SSH keys-only (`PasswordAuthentication no`) | Ops | S | `mnrnauman` needs a key first |
+| P0-04 | Remove installer networks `103.151.46.0/23`, `2400:3fa0::/32` from the admin allow list + fail2ban `ignoreip` | Ops | S | |
+| P0-05 | Rotate all DB passwords (HANDOVER §10) and change the postmaster password | Ops | M | Test sign-in, panel and webmail after each |
+| P0-06 | Ask the ISP for PTR 163.61.136.162 → mail.azzmedical.info | You | S | Biggest deliverability risk |
+| P0-07 | Verify the first nightly backup (02:30) and its alert path | Ops | S | `/var/log/zmail-backup.log` |
+| P0-08 | Off-site encrypted backup (restic to NAS/S3) + one test restore | Ops | M | You choose the target |
+| P0-09 | Fix `/etc/logrotate.d/gencore-dovecot` (multi-line) | Ops | S | |
+| P0-10 | Disable `clamav-freshclam-once.timer` | Ops | S | |
+| P0-11 | Restore `/help` + `/privacy` (copy from `web.old`) or remove the locations | Ops | S | |
+| P0-12 | Decide `/dav` exposure (public behind fail2ban, or office/VPN only) | You | S | Phones outside the office can't sync today |
+| P0-13 | Raise Dovecot process/client limits (500 → about 2,000) | Ops | S | Capacity, ARCHITECTURE §7 |
+| P0-14 | Remove GNOME, set `multi-user.target` | Ops | S | Frees about 250 MB+ |
+| P0-15 | Plan a disk increase (92 GB is the mailbox limit) | You | S | Hypervisor |
+| P0-16 | Delete the installer tarballs in `/root` (about 52 MB) once stable | Ops | S | |
+| P0-17 | File the signed hand-over / ownership document | You | S | Legal |
+
+## v0.1: Foundation (Jan 2027)
+| ID | Task | Who | Size | Depends |
+|---|---|---|---|---|
+| F-01 | GitHub: branch protection, PR template, CODEOWNERS | You | S | P0-01 |
+| F-02 | CI: `php -l`, PHPStan L3, ruff, pytest, shellcheck, gitleaks | Dev | M | P0-01 |
+| F-03 | Settings source: DB `settings` + env; remove hard-coded domain/IPs/hosts in 18 files | Dev | L | |
+| F-04 | **Sending limits enforced:** generate Rspamd ratelimit rules from `throttle` (user/domain, rcpts, size); fix the panel text | Dev | M | |
+| F-05 | Retire iRedAPD leftovers (move `throttle` into `emailpanel`; drop `iredadmin`) | Dev | M | F-04 |
+| F-06 | Security review: panel (auth, CSRF, SQL, uploads), sudo helpers, webmail API | Dev | L | |
+| F-07 | Fix review findings (high/medium) | Dev | L | F-06 |
+| F-08 | WebAuthn: audit or replace with a maintained library | Dev | M | F-06 |
+| F-09 | Password hashing SSHA512 → ARGON2ID, re-hash on login (Dovecot + panel + webmail change-password) | Dev | M | |
+| F-10 | Controller service (allow-listed actions, HMAC) replacing `email-panel-tool/-f2b/-mlmmj` | Dev | L | |
+| F-11 | Remove the mailing-list UI until mlmmj exists (or install mlmmj): decide | You | S | |
+| F-12 | Remove iRedAdmin/Roundcube wording and leftovers from the panel | Dev | S | |
+| F-13 | Rename internals `zcom-mail`/`zcommail` → `gencore-*` (code, units, paths) | Dev | M | F-03 |
+| F-14 | Brand text "Gen Core" → "GenCore" everywhere user-visible | Dev | S | |
+| F-15 | `CHANGELOG.md`, `VERSION`, release script | Dev | S | |
+| F-16 | Deploy-from-repo script for the live VM (until Docker) | Dev | M | F-03 |
+| F-17 | Licence decision (AGPL-3.0 / GPL-3.0) and `LICENSE` file | You | S | |
+
+## v0.1b: New webmail frontend (Jan–Feb 2027)
+| ID | Task | Who | Size |
+|---|---|---|---|
+| W-01 | Write the API contract (OpenAPI from FastAPI) as the frontend spec | Dev | S |
+| W-02 | Project scaffold (Vite + TS), design tokens, GenCore accent/logo | Dev | M |
+| W-03 | Mail: list, conversation, reader (safe HTML), compose/editor, attachments, drafts | Dev | XL |
+| W-04 | Snooze, schedule, search, Focused/Other, bulk actions, shortcuts | Dev | L |
+| W-05 | Calendar (day/week/month, invites) | Dev | L |
+| W-06 | People (contacts, directory) | Dev | M |
+| W-07 | Settings (9 sections), shared mailboxes, multi-account | Dev | L |
+| W-08 | PWA, push, mobile layout, dark mode follows OS, a11y pass | Dev | M |
+| W-09 | Visual parity check against `docs/screens/` (capture the new app the same way) | Dev | M |
+| W-10 | `/app-next` side-by-side rollout, 1-week staff pilot, swap | You + Ops | M |
+
+## v0.2: Docker + easy install (Feb–Mar 2027)
+| ID | Task | Who | Size |
+|---|---|---|---|
+| D-01 | Install Docker on a **separate build/test VM** (not the live server) | You/Ops | S |
+| D-02 | Images: postfix, dovecot, rspamd, redis, clamd, mariadb, web(ACME), panel, webmail, dav | Dev | XL |
+| D-03 | Config templating from `.env` (entrypoints render `config/*.example`) | Dev | L |
+| D-04 | `controller`, `guard` (nftables bans), `cron` containers | Dev | L |
+| D-05 | `./gencore install | update | backup | restore` CLI | Dev | L |
+| D-06 | DB migrations framework (idempotent, versioned) | Dev | M |
+| D-07 | **Setup wizard** with live DNS checklist (+ optional Cloudflare API) | Dev | L |
+| D-08 | Panel: Update button, Backup page (restic targets, restore) | Dev | L |
+| D-09 | Image CI + signing, `ghcr.io/<org>/gencore-*` | Dev | M |
+| D-10 | Migration rehearsal of azzmedical on a clone VM | Ops | M |
+| D-11 | Cut-over of mail.azzmedical.info to Docker (maintenance window) | You + Ops | M |
+
+## v0.3: Mailcow parity essentials (Apr–May 2027)
+| ID | Task | Who | Size |
+|---|---|---|---|
+| M-01 | Quarantine (Rspamd → DB, panel + webmail, user digest, release) | Dev | XL |
+| M-02 | Allow/block lists global/domain/user (Rspamd multimap) | Dev | M |
+| M-03 | Spam thresholds per domain/user (Rspamd settings) | Dev | M |
+| M-04 | App passwords (2nd Dovecot passdb) + user 2FA in webmail | Dev | L |
+| M-05 | Password policy | Dev | S |
+| M-06 | Domain aliases, catch-all, BCC/journal GUIs (maps exist) | Dev | M |
+| M-07 | Send-as & delegates GUI (sender-login maps) | Dev | M |
+| M-08 | DKIM manager (generate/rotate/live DNS check) | Dev | M |
+| M-09 | Migrations: imapsync jobs (Gmail, M365 OAuth2, IMAP) with progress | Dev | L |
+| M-10 | Autodiscover/autoconfig/iOS `.mobileconfig` + DNS records in wizard | Dev | M |
+| M-11 | Unbound, MTA-STS + TLS-RPT, outbound TLS policy/DANE (postfix-tlspol style) | Dev | L |
+| M-12 | Olefy macro scanning | Dev | S |
+| M-13 | Spam learning from Junk / Not junk (imapsieve → rspamc) | Dev | S |
+| M-14 | Quota notifications, forwarding hosts, branding page, templates, system mail | Dev | L |
+| M-15 | Watchdog service + alerts; `/dav` public behind guard | Dev | M |
+| M-16 | Wow: command palette (Ctrl+K), skeleton loaders | Dev | M |
+
+## v0.4: DLP & compliance (Jun–Jul 2027)
+| ID | Task | Who | Size |
+|---|---|---|---|
+| C-01 | Rspamd `gencore_dlp` plugin: detectors (card/Luhn, CNIC, IBAN, dictionaries, attachments, recipients) | Dev | XL |
+| C-02 | Rules GUI (editor, monitor mode), map sync via controller | Dev | L |
+| C-03 | "Test a message" sandbox with highlighted matches | Dev | M |
+| C-04 | Hold-for-approval queue + approver groups + audit | Dev | L |
+| C-05 | Incidents and reports | Dev | M |
+| C-06 | Disclaimers per domain + external-sender banner | Dev | M |
+| C-07 | Attachment policy | Dev | M |
+| C-08 | Archive/journal store (hash chain), search, export | Dev | XL |
+| C-09 | Retention policies + legal hold | Dev | L |
+| C-10 | Medical dictionary + rule pack for azzmedical; 2-week monitor pilot | You + Dev | M |
+| C-11 | Wow: live mail-flow ribbon on the dashboard | Dev | M |
+
+## v0.5: Identity & integrations (Aug–Sep 2027)
+| ID | Task | Who | Size |
+|---|---|---|---|
+| I-01 | LDAP/AD auth (Dovecot passdb + panel/webmail) | Dev | L |
+| I-02 | OIDC SSO (Entra ID, Google, Keycloak) for webmail and panel | Dev | L |
+| I-03 | REST API with scoped keys + OpenAPI page; webhooks | Dev | L |
+| I-04 | Mailing lists (mlmmj) or final removal (per F-11) | Dev | L |
+| I-05 | Resources (rooms) via Radicale scheduling | Dev | M |
+| I-06 | Per-user TLS enforcement | Dev | S |
+| I-07 | Wow: Security Center attack map | Dev | M |
+
+## v0.6: Scale & polish (Oct 2027)
+| ID | Task | Who | Size |
+|---|---|---|---|
+| S-01 | Multi-worker webmail (shared session state, SSE fan-out) | Dev | L |
+| S-02 | Full-text search (Dovecot Flatcurve) | Dev | M |
+| S-03 | Message trace view | Dev | M |
+| S-04 | Lookalike-domain / BEC detection | Dev | M |
+| S-05 | S/MIME + secure-message portal (DLP "require encryption") | Dev | XL |
+| S-06 | Log viewers for every service | Dev | M |
+| S-07 | i18n: English, Urdu, Arabic (RTL) | Dev | L |
+| S-08 | Tuning for 2,000–5,000 mailboxes | Dev | M |
+| S-09 | Wow: view transitions, brand theming | Dev | M |
+
+## v1.0: GA (Nov 2027)
+| ID | Task | Who | Size |
+|---|---|---|---|
+| G-01 | External pentest + fixes | You (vendor) + Dev | L |
+| G-02 | Load test: 2,000 mailboxes / 500 concurrent webmail | Dev | M |
+| G-03 | Docs site (admin + user guides, install, upgrade) | Dev | L |
+| G-04 | Upgrade matrix 0.2 → 1.0, backup/restore drill | Dev | M |
+| G-05 | Public release, website, support process | You | M |
+
+## Decisions waiting on you
+1. Git remote and GitHub org name (P0-01)
+2. Off-site backup target (P0-08)
+3. `/dav` public or office-only (P0-12)
+4. Mailing lists: build with mlmmj or drop (F-11)
+5. Licence: AGPL-3.0 or GPL-3.0 (F-17)
+6. A separate build/test VM for Docker work (D-01): **do not** develop Docker on the live mail server

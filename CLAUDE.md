@@ -1,6 +1,6 @@
 # CLAUDE.md: GenCore Mail repo
 
-The product repo for **GenCore Mail**, a self-hosted mail platform. How it works is in `docs/ARCHITECTURE.md`, the plan in `docs/ROADMAP.md`, feature decisions in `docs/FEATURES.md`, and design rules in `docs/UI-GUIDE.md`. Read the UI guide before touching any screen.
+The product repo for **GenCore Mail**, a self-hosted mail platform. How it works is in `docs/ARCHITECTURE.md`, the plan in `docs/ROADMAP.md` (tasks in `docs/TASKS.md`; tick them as you finish), feature decisions in `docs/FEATURES.md`, and design rules in `docs/UI-GUIDE.md`. Read the UI guide before touching any screen.
 
 ## Where things come from
 - Imported on 2026-12-08 from the live server mail.azzmedical.info (customer #1). Ops notes for that server are in `/root/CLAUDE.md` and `/root/HANDOVER.md` on the host.

@@ -1,116 +1,129 @@
 # GenCore Mail: roadmap
 
-Planned 2026-12-08. Feature selection and priorities come from [FEATURES.md](FEATURES.md); look and feel rules are in [UI-GUIDE.md](UI-GUIDE.md).
+Updated **2026-12-08** after the full server tour, architecture study, mailcow comparison, capacity and security review.
+Sources: [ARCHITECTURE.md](ARCHITECTURE.md) (how it works today) · [FEATURES.md](FEATURES.md) (what to build and why) · [UI-GUIDE.md](UI-GUIDE.md) (look and feel) · [screens/](screens/) (webmail reference) · the task list is [TASKS.md](TASKS.md).
 
-**Principles**
-- **GUI first:** every feature ships with its panel (admin) or webmail (user) screen. A feature without a GUI is not done.
-- **Same look, more wow:** see UI-GUIDE.
-- **Docker is the product; the current VM is customer #1.** azzmedical.info migrates to the Docker build at v0.2.
-- Release only from tags. Each release has a CHANGELOG entry, an upgrade path from the previous release, and a tested restore.
-- Versioning: SemVer `0.x` until 1.0. Images: `ghcr.io/<org>/gencore-<service>:<version>`.
+## Principles
+- **GUI first:** every feature ships with its panel (admin) or webmail (user) screen. Without a GUI it is not done.
+- **Same look, more wow:** reuse the panel's Tabler shell and the webmail tokens; add polish, never a new design language.
+- **Engines stay standard:** Postfix, Dovecot, Rspamd, ClamAV, MariaDB, Redis, nginx and Radicale are configured, never forked. Our code is the panel, webmail, controller and glue.
+- **Docker is the product; mail.azzmedical.info is customer #1.** It moves onto the Docker build at v0.2.
+- **Security gates every release:** no release with open high findings; secrets never in git; every admin action audited.
+- Release only from tags, with a CHANGELOG, an upgrade path from the previous release and a tested restore. SemVer `0.x` until 1.0.
+
+## Where we start (baseline, 2026-12-08)
+- **Mailcow parity:** of 59 worthwhile features, 18 done (31 %), 15 partial (25 %), 26 missing (44 %). Five of the done ones are GenCore-only.
+- **Capacity:** about 150–250 mailboxes, about 100–150 users online at once (Dovecot process limit 500, disk 92 GB).
+- **Security:** good webmail design; weak spots are SSHA512 hashes, sudo helpers, self-written WebAuthn, no user 2FA, open hand-over items.
+- **Known bugs:** sending limits only partly enforced; logrotate failing; `/help` and `/privacy` 404; `/dav` office-only.
+- **Webmail frontend:** compiled Preact bundle with no source, so it gets rebuilt from the API + 78 reference screenshots.
+
+## Timeline at a glance
+Target dates assume about 2 developers (or 1 developer + Claude). Total effort is about 40–55 developer-weeks.
+
+| Release | Theme | Target | Parity after | Capacity target |
+|---|---|---|---|---|
+| **Phase 0** | Secure and stabilise the live server | Dec 2026 (1–2 wk) | 31 % | 500+ mailboxes |
+| **v0.1** | Foundation: own the code, fix core bugs, security review | Jan 2027 (3–4 wk) | 35 % | — |
+| **v0.1b** | New webmail frontend (parallel) | Jan–Feb 2027 (5–7 wk) | — | — |
+| **v0.2** | Docker + browser setup wizard + update/backup | Feb–Mar 2027 (5–6 wk) | 40 % | 1,000 |
+| **v0.3** | Mailcow parity essentials | Apr–May 2027 (7–8 wk) | 80 % | — |
+| **v0.4** | DLP and compliance (medical differentiator) | Jun–Jul 2027 (7–8 wk) | 80 % + extras | — |
+| **v0.5** | Identity and integrations | Aug–Sep 2027 (5–6 wk) | 95 % | — |
+| **v0.6** | Scale and polish | Oct 2027 (4–5 wk) | 100 % of planned | 2,000–5,000 |
+| **v1.0** | GA: pentest, load test, docs, licence | Nov 2027 | — | proven 2,000+ |
 
 ---
 
-## v0.1 "Foundation" (2–3 weeks)
+## Phase 0: "Secure the live server" (Dec 2026)
+Goal: close the hand-over, fix what is broken, and buy capacity on the existing VM. These are operations, not product work.
+- Hand-over checklist: installer SSH key and networks removed, SSH keys-only, all DB passwords rotated, postmaster password changed.
+- **PTR record** (ISP), off-site encrypted backup, first nightly backup verified.
+- Fix logrotate, the freshclam timer and `/help` + `/privacy`; decide `/dav` exposure.
+- Quick capacity wins: raise Dovecot process limits, remove GNOME (about 250 MB RAM), plan a disk increase.
+- **Exit:** `systemctl --failed` empty, PTR resolves, an off-site backup restored once, checklist closed.
 
-Goal: the code is owned, reproducible and safe to change.
+## v0.1 "Foundation" (Jan 2027)
+Goal: the code is ours, reproducible, safe to change, and its core promises are true.
+- Repo + redacted configs ✅ (2026-12-08). Remote on GitHub, branch protection, CI (lint, static analysis, secret scan).
+- **One settings source:** remove hard-coded site values (18 files: domain, office IPs, WebAuthn host, report sender).
+- **Fix sending limits:** generate Rspamd ratelimit rules from the DB (per user and domain, recipients, size). Retire the iRedAPD leftovers.
+- **Security review** of panel, helpers and webmail API; fix highs/mediums. Replace or audit the self-written WebAuthn.
+- **Password hashing → ARGON2ID** (re-hash on login).
+- **Controller service** replaces the 3 sudo helpers (fixed allow-list, HMAC). Prerequisite for Docker.
+- Clean up iRedMail/Roundcube leftovers in the UI (mailing-list page without mlmmj, iRedAdmin log, Roundcube wording).
+- Rename internal `zcom-mail`/`zcommail`/`Email Panel` → `gencore-*` (code and services; DB names at the v0.2 migration).
+- **Exit:** CI green, no open high findings, limits enforced as shown in the panel, zero hard-coded site values.
 
-- [x] Git repo, code imported, configs as redacted `.example` templates (2026-12-08)
-- [x] ~~Get webmail frontend source~~: **not obtainable (decided 2026-12-08)**. Rebuild the webmail frontend as new GenCore code (see v0.1b)
-- [ ] Keep the signed handover/ownership papers with the repo owner (see *Legal*)
-- [ ] Remove hard-coded site values (18 files mention `azzmedical.info`, office IPs in `lib2.php` `OFFICE_NETS`, `WA_HOSTS`, `RPT_FROM`…) and move them into one settings source (DB `settings` table + env)
-- [ ] Rename internal `zcom-mail`/`zcommail`/`Email Panel` → `gencore-*` in code (keep DB names until the migration in v0.2)
-- [ ] Replace the panel's **sudo helpers** (`email-panel-tool`, `-f2b`, `-mlmmj`…) with one **controller API** (see architecture). This is a prerequisite for Docker.
-- [ ] CI (GitHub Actions): `php -l`, PHPStan level 3, `ruff` + `pytest` (webmail), shellcheck, secret scan (gitleaks), image builds
-- [ ] Fix known live issues: logrotate file, freshclam timer, `/help` & `/privacy` 404, `/dav` exposure decision
-- [ ] Security review of the custom code (panel incl. self-written WebAuthn, sudo helpers, webmail API); fix findings
-- [ ] Password hashing SSHA512 → ARGON2ID (re-hash on login); raise Dovecot process limits (capacity, ARCHITECTURE §7)
-- [ ] `CHANGELOG.md`, `VERSION`, branch rules: `main` protected, PRs only
+## v0.1b "New webmail frontend" (Jan–Feb 2027, parallel)
+- Spec = the FastAPI API (about 50 endpoints) + `docs/screens/` (78 shots) + webmail tokens (UI-GUIDE §2).
+- Written from scratch (Vite + TypeScript; Preact or React), with GenCore's own accent, icons and logo; no Google look-alikes.
+- Runs side by side: `/app` (old) and `/app-next` (new) until feature parity, then swap.
+- Fixes on the way: dark mode follows the OS by default; HTML mail readable in dark mode; accessibility (keyboard, screen reader).
+- **Exit:** every reference screen reproduced (desktop + mobile, light + dark), staff pilot of 1 week, old bundle retired.
 
-## v0.1b "New webmail frontend" (parallel to v0.1, 4–6 weeks)
-- Spec = the **FastAPI backend** (`webmail/server/zcommail/main.py`: every endpoint the UI uses) + screenshots/recordings of every screen of the current build + the design tokens in UI-GUIDE §2.
-- Written from scratch (Vite + React/TypeScript or similar). Do not copy code out of the minified bundle; rebuild the behaviour and our own look.
-- Use the same API, so the backend stays unchanged and both frontends can run side by side (`/app` old, `/app-next` new) until parity.
+## v0.2 "Docker + easy install" (Feb–Mar 2027)
+Goal: a working server in 10 minutes, **finished in the browser**.
 
-## v0.2 "Docker + easy install" (4–6 weeks)
-
-Goal: `curl … | sh` or `git clone && ./gencore install` → working server in 10 minutes, **finished in the browser**.
-
-### Containers (Debian trixie-slim base, same versions as today)
-| Service | Contents | Notes |
+| Container | Contents | Notes |
 |---|---|---|
-| `postfix` | Postfix 3.10 + MySQL maps | ports 25/465/587 |
-| `dovecot` | Dovecot 2.4 + Pigeonhole + quota-status | 993/995/143/110; `/var/vmail` volume |
-| `rspamd` | Rspamd 3.12 | DKIM keys volume; controller only on the internal network |
-| `redis` | Redis | |
-| `clamd` | ClamAV + freshclam | optional (`GENCORE_CLAMAV=0` for small RAM) |
-| `olefy` | Office macro scan | v0.3 |
-| `mariadb` | MariaDB 11.8 | volume, healthcheck |
-| `unbound` | DNSSEC resolver for Postfix/Rspamd | v0.3 |
-| `web` | nginx + ACME client (lego or certbot) | 80/443; certificates for every domain's `mail.`, `autodiscover.`, `autoconfig.`, `mta-sts.` |
-| `panel` | PHP-FPM 8.4 admin panel | no docker socket, talks to `controller` |
-| `webmail` | FastAPI webmail + push + snoozer | |
+| `postfix` | Postfix 3.10 + SQL maps | 25/465/587 |
+| `dovecot` | Dovecot 2.4 + Pigeonhole + quota-status | 993/995/143/110; mail volume |
+| `rspamd` + `redis` | Rspamd 3.12 | DKIM volume; UI internal only |
+| `clamd` | ClamAV | optional for small RAM |
+| `mariadb` | MariaDB 11.8 | volume + healthcheck |
+| `web` | nginx + ACME | certificates for `mail.`, `autodiscover.`, `autoconfig.`, `mta-sts.` per domain |
+| `panel` | PHP-FPM 8.4 | talks to `controller`, no Docker socket |
+| `webmail` | FastAPI + push + snoozer | |
 | `dav` | Radicale | |
-| `controller` | small Python service: restart a service, queue ops, ban/unban, run backup, apply config, read logs | **the only container with the Docker socket**, with a fixed allow-list of actions and an HMAC token |
-| `guard` | fail2ban-equivalent: reads auth events, bans via nftables | `network_mode: host`, `cap_add: NET_ADMIN` |
-| `cron` | supercronic: alerts, indexer, ratelimit sync, reports, usage, backups | |
+| `controller` | allow-listed root/service actions | the only container with the Docker socket |
+| `guard` | fail2ban-equivalent, nftables | host network, NET_ADMIN |
+| `cron` | supercronic: alerts, indexer, limits, reports, usage, backup | |
 
-### Install experience
-1. `./gencore install` asks only the **hostname** and **admin email**, checks ports 25/80/443, RAM and DNS, writes `.env` and generates all secrets (nothing is ever shown to the user or committed), then runs `docker compose up -d`.
-2. It prints one URL: `https://<host>/setup` with a one-time token.
-3. The **setup wizard** in the browser (sign-in page style) has these steps: admin password + 2FA → first domain → **DNS checklist with live green ticks** (A, MX, SPF, DKIM, DMARC, PTR, MTA-STS, autodiscover), with copy buttons and optional Cloudflare API auto-create → certificate issued → send a test mail → done.
-4. `./gencore update` pulls and migrates the DB (idempotent migrations), with automatic rollback on a failed health check. The panel shows "Update available" with a changelog and an update button (via the controller).
-5. `./gencore backup|restore` uses the same snapshot format as today, plus restic targets (S3, SFTP, NAS).
+- `./gencore install` asks only for the hostname and admin email, checks ports/RAM/DNS, generates secrets and starts the stack.
+- **Setup wizard** (sign-in page style): admin + 2FA → domain → **live DNS checklist** (A, MX, SPF, DKIM, DMARC, PTR, MTA-STS, autodiscover; optional Cloudflare auto-create) → certificate → test mail.
+- `./gencore update` (migrations + rollback on failed health check) with an **Update button** in the panel; `./gencore backup|restore` with restic targets (S3/SFTP/NAS) and a backup page in the panel.
+- **Migrate mail.azzmedical.info** to Docker: rehearsal on a clone VM, then cut over (same IP).
+- **Exit:** a fresh VM gets to a working mail server through the wizard in ≤ 15 minutes; azzmedical runs on Docker; restore tested.
 
-### Migration of the live VM
-- Export `vmail`, `emailpanel`, `zcommail`, `fail2ban` and `iredapd` (throttle tables), plus Maildirs, DKIM keys and Radicale collections, then import into volumes. Dry-run on a clone VM first. Cut over within a short maintenance window (same IP, so no DNS change).
+## v0.3 "Mailcow parity essentials" (Apr–May 2027)
+- **Mail flow ›** Quarantine (release, delete, allow sender; per-domain policy; user digest with one-click release).
+- **Security ›** Allow/block lists (global/domain/user), spam thresholds per domain/user, TLS policy + MTA-STS/DANE status, password policy, forwarding hosts.
+- **Domains ›** domain aliases, catch-all, send-as & delegates, DKIM manager (generate/rotate/live DNS check), BCC/journal.
+- **Administration ›** Migrations (imapsync: Gmail, Microsoft 365 OAuth2, IMAP), Branding (logo, colour, name), quota notifications, mailbox templates, system announcement.
+- **Webmail Settings:** two-step sign-in, app passwords, my spam lists, my quarantine, "bring my old mailbox".
+- **Platform:** Unbound, Olefy, MTA-STS + TLS-RPT, autodiscover/autoconfig/iOS profile, spam learning from Junk/Not junk, watchdog, `/dav` public behind the guard.
+- **Exit:** about 80 % parity; a mailbox can be migrated from Gmail/365 by an admin without CLI.
 
-## v0.3 "Mailcow parity: essentials" (6–8 weeks)
+## v0.4 "DLP & compliance" (Jun–Jul 2027)
+- **DLP engine:** an Rspamd Lua plugin on outbound mail. Rules go GUI → DB → map files (controller sync).
+  - Detectors: card + Luhn, CNIC, IBAN, passport, phone, bulk addresses, custom regex, weighted medical dictionaries (patient, diagnosis, lab result, MRN), attachment type by magic bytes, encrypted archives, recipient conditions.
+  - Actions: log · warning banner · **hold for approval** · reject with an explanation · copy to compliance · notify manager.
+  - Monitor-only mode.
+- **GUI:** Security › Data protection: rules (Enforcing/Monitor/Off), rule editor, **"Test a message" sandbox** with highlighted matches, incidents, approvals queue, reports.
+- **Compliance pack:** domain disclaimers, external-sender banner, attachment policy, journaling/archive (hash-chained, search, export), retention + legal hold, audit export, signed compliance report.
+- **Exit:** a pilot at azzmedical in monitor mode for 2 weeks, then enforcing; false-positive rate tracked.
 
-Admin panel (new sidebar items stay in the existing groups):
-- **Mail flow ›** Quarantine (list, preview, release, delete, allow sender; per-domain policy; daily digest email to users with one-click release)
-- **Security ›** Allow & block lists (global/domain/user), Spam settings (thresholds per domain), TLS policy (outbound per destination; MTA-STS/DANE status), Password policy
-- **Domains ›** a domain gets the tabs *Domain aliases*, *Catch-all*, *Send-as & delegates*, *DKIM* (generate, rotate, show the DNS record with live check), *Autodiscover*
-- **Administration ›** Migrations (imapsync jobs with progress bars; presets for Gmail, Microsoft 365 with OAuth2, and generic IMAP), Forwarding hosts, Branding (logo, primary colour, name, login text)
-- Mailbox › Quota notifications, App passwords (admin view)
+## v0.5 "Identity & integrations" (Aug–Sep 2027)
+LDAP/AD and OIDC (Entra ID, Google, Keycloak) for webmail and panel; REST API with scoped keys + OpenAPI page; webhooks; real mailing lists (mlmmj: subscribe, moderation, archive) or removal of the list feature; resources (rooms); per-user TLS enforcement.
 
-Webmail **Settings**: two-step sign-in, App passwords, Spam (my allow/block list, my quarantine), Migrate my old mailbox.
+## v0.6 "Scale & polish" (Oct 2027)
+Multi-worker webmail (shared session state); full-text search (Flatcurve); message trace; lookalike/BEC detection; S/MIME + secure-message portal; log viewers for every service; i18n (English, Urdu, Arabic RTL); performance tuning for 2,000–5,000 mailboxes.
 
-Platform: Unbound, Olefy, MTA-STS + TLS-RPT hosting, autodiscover/autoconfig/iOS `.mobileconfig`, spam learning (imapsieve → `rspamc learn_*`), watchdog service with alerts, `/dav` public behind the guard.
+## v1.0 GA (Nov 2027)
+External pentest + fixes; load test at 2,000 mailboxes / 500 concurrent webmail users; docs site; upgrade test matrix 0.2→1.0; backup/restore drill; licence finalised; public release.
 
-## v0.4 "DLP & compliance" (6–8 weeks), the medical differentiator
-
-### DLP engine design
-- **Where:** a Rspamd Lua plugin `gencore_dlp` running on **outbound** (authenticated) and optionally internal mail.
-- **Rules from GUI → DB → map files** synced by the controller every minute, the same pattern as today's ratelimit sync.
-- **Detectors:** built-in patterns with validation (credit card + Luhn, Pakistan CNIC `#####-#######-#`, IBAN with checksum, passport, phone, email lists > N), custom regex, keyword dictionaries with weights (e.g. "diagnosis", "lab result", "patient", MRN format), attachment detectors (file type by magic bytes, encrypted ZIP/PDF, password-protected Office, size), and recipient conditions (external only, domain list, count).
-- **Actions:** allow + log · add warning banner · **hold for approval** (quarantine with an approver group) · reject with a friendly bounce explaining why · redirect a copy to the compliance mailbox · require encryption (v0.6) · notify the sender's manager.
-- **Scope:** per domain, group or mailbox; *monitor-only* mode to tune rules before enforcing.
-- **GUI:** Security › **Data protection**, with a rule list (pills: Enforcing / Monitor / Off), a rule editor (when → detect → do), a **"Test a message" sandbox** (paste text or upload `.eml`, see which rules fire with highlighted matches), incidents (timeline, who, what matched, decision), approvals queue (approve/deny with comment, audited), and a reports tab (incidents per week, top rules, top senders).
-
-### Compliance pack
-- Domain **disclaimers/footers** (HTML + text, inbound/outbound, internal skip), **external-sender banner**
-- **Attachment policy** (block lists by type; quarantine executables and macros)
-- **Journaling/archive:** BCC journal to an archive store (separate volume, WORM-like with hash chain), search, export to `.mbox`/`.eml` ZIP
-- **Retention policies** (per folder/domain) + **legal hold**
-- Audit log export (CSV/JSON), signed weekly compliance report
-
-## v0.5 "Identity & integrations"
-LDAP/AD and OIDC (Entra ID, Google, Keycloak) for webmail + panel; REST API with scoped keys + OpenAPI page; webhooks (new mailbox, DLP incident, ban); real mailing lists (mlmmj: subscribe, moderation, archive); resources (rooms) via Radicale scheduling; mailbox/domain templates; system announcement mail.
-
-## v0.6 "Scale & polish"
-Multi-worker webmail (shared session state); Full-text search (Dovecot FTS Flatcurve); message trace view; lookalike-domain/BEC detection; per-user TLS enforcement; S/MIME + secure-message portal (DLP "require encryption"); log viewers for every service; multi-language UI (English, Urdu, Arabic: RTL-ready in Tabler).
-
-## v1.0 GA
-External security review/pentest, load test (500 mailboxes), docs site, upgrade test matrix 0.2→1.0, backup/restore drill, licence finalised, public release.
+## Later (not scheduled)
+Multi-server/HA design (Dovecot proxy with per-user backend mapping, replicated storage, MariaDB cluster, second MX) for 10,000+ mailboxes; ActiveSync (only if customers demand it).
 
 ---
 
-## Cross-cutting: the "wow" track (every release)
-Ship 1–2 items from UI-GUIDE §3 per release: v0.2 setup wizard · v0.3 command palette + skeletons · v0.4 live mail-flow ribbon + DLP sandbox highlighting · v0.5 attack map · v0.6 view transitions + brand theming.
+## Cross-cutting tracks
+- **Wow track** (UI-GUIDE §3), one or two per release: v0.2 setup wizard · v0.3 command palette + skeletons · v0.4 live mail-flow ribbon + DLP sandbox · v0.5 attack map · v0.6 view transitions + brand theming.
+- **Security track:** every release runs a secret scan, dependency audit and review of new root/controller actions. v1.0 adds an external pentest.
+- **Docs track:** admin guide and user guide grow with each feature; screenshots are refreshed by `tools/capture-webmail.py`.
 
 ## Legal (before any public release)
-- Ownership of the custom code was taken over at handover (owner's statement 2026-12-08). Keep the signed handover/assignment document on file; it is what proves the right to relicense and distribute.
-- Third-party parts keep their own licences regardless of ownership (see below).
-- The SQL schema and Postfix/Dovecot queries are derived from iRedMail (GPL-3.0). Decide the GenCore licence accordingly (AGPL-3.0 or GPL-3.0 is the simplest compliant choice), or rewrite the schema.
-- Vendored: Tabler (MIT), ApexCharts 3.54.1 (MIT). Keep `LICENSE` files and pin versions.
+- Custom code ownership was taken over at hand-over (owner's statement 2026-12-08); keep the signed document on file.
+- The schema and queries derive from iRedMail (GPL-3.0). Choose AGPL-3.0/GPL-3.0 for GenCore, or rewrite the schema.
+- Vendored Tabler and ApexCharts (MIT): keep licence files. The new webmail must not reuse code from the compiled bundle.
