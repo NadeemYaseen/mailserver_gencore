@@ -16,13 +16,19 @@ Planned 2026-12-08. Feature selection and priorities come from [FEATURES.md](FEA
 Goal: the code is owned, reproducible and safe to change.
 
 - [x] Git repo, code imported, configs as redacted `.example` templates (2026-12-08)
-- [ ] Get the **webmail frontend source** (Vite/React project) from the original vendor, along with written confirmation of IP/licence rights to redistribute (see *Legal* below)
+- [x] ~~Get webmail frontend source~~: **not obtainable (decided 2026-12-08)**. Rebuild the webmail frontend as new GenCore code (see v0.1b)
+- [ ] Keep the signed handover/ownership papers with the repo owner (see *Legal*)
 - [ ] Remove hard-coded site values (18 files mention `azzmedical.info`, office IPs in `lib2.php` `OFFICE_NETS`, `WA_HOSTS`, `RPT_FROM`…) and move them into one settings source (DB `settings` table + env)
 - [ ] Rename internal `zcom-mail`/`zcommail`/`Email Panel` → `gencore-*` in code (keep DB names until the migration in v0.2)
 - [ ] Replace the panel's **sudo helpers** (`email-panel-tool`, `-f2b`, `-mlmmj`…) with one **controller API** (see architecture). This is a prerequisite for Docker.
 - [ ] CI (GitHub Actions): `php -l`, PHPStan level 3, `ruff` + `pytest` (webmail), shellcheck, secret scan (gitleaks), image builds
 - [ ] Fix known live issues: logrotate file, freshclam timer, `/help` & `/privacy` 404, `/dav` exposure decision
 - [ ] `CHANGELOG.md`, `VERSION`, branch rules: `main` protected, PRs only
+
+## v0.1b "New webmail frontend" (parallel to v0.1, 4–6 weeks)
+- Spec = the **FastAPI backend** (`webmail/server/zcommail/main.py`: every endpoint the UI uses) + screenshots/recordings of every screen of the current build + the design tokens in UI-GUIDE §2.
+- Written from scratch (Vite + React/TypeScript or similar). Do not copy code out of the minified bundle; rebuild the behaviour and our own look.
+- Use the same API, so the backend stays unchanged and both frontends can run side by side (`/app` old, `/app-next` new) until parity.
 
 ## v0.2 "Docker + easy install" (4–6 weeks)
 
@@ -102,6 +108,7 @@ External security review/pentest, load test (500 mailboxes), docs site, upgrade 
 Ship 1–2 items from UI-GUIDE §3 per release: v0.2 setup wizard · v0.3 command palette + skeletons · v0.4 live mail-flow ribbon + DLP sandbox highlighting · v0.5 attack map · v0.6 view transitions + brand theming.
 
 ## Legal (before any public release)
-- The handover says the server is ours to change and rebrand. Get **written** permission from the installer to **redistribute** the panel and webmail code (and the frontend source), or rewrite the affected parts.
+- Ownership of the custom code was taken over at handover (owner's statement 2026-12-08). Keep the signed handover/assignment document on file; it is what proves the right to relicense and distribute.
+- Third-party parts keep their own licences regardless of ownership (see below).
 - The SQL schema and Postfix/Dovecot queries are derived from iRedMail (GPL-3.0). Decide the GenCore licence accordingly (AGPL-3.0 or GPL-3.0 is the simplest compliant choice), or rewrite the schema.
 - Vendored: Tabler (MIT), ApexCharts 3.54.1 (MIT). Keep `LICENSE` files and pin versions.

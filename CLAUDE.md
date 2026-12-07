@@ -4,7 +4,7 @@ The product repo for **GenCore Mail**, a self-hosted mail platform. The plan is 
 
 ## Where things come from
 - Imported on 2026-12-08 from the live server mail.azzmedical.info (customer #1). Ops notes for that server are in `/root/CLAUDE.md` and `/root/HANDOVER.md` on the host.
-- `panel/` = `/opt/www/email-admin` · `webmail/server/zcommail` = `/opt/zcom-mail/server/zcommail` · `webmail/web` = `/opt/zcom-mail/web` (compiled build; **no frontend source yet**) · `config/` = `/etc/...` snapshot.
+- `panel/` = `/opt/www/email-admin` · `webmail/server/zcommail` = `/opt/zcom-mail/server/zcommail` · `webmail/web` = `/opt/zcom-mail/web` (compiled build; source not obtainable, to be rebuilt: roadmap v0.1b) · `config/` = `/etc/...` snapshot.
 - **The live server does not deploy from this repo yet.** Until v0.2, a change made here must also be applied on the server by hand (with a backup and the check commands), or the reverse. Don't let them drift.
 
 ## Hard rules
