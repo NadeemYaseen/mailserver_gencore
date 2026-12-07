@@ -180,3 +180,39 @@ DB users are separated by purpose: `vmail` (read-only, Postfix), `vmailadmin` (D
 4. Root actions via sudo scripts: these need careful input validation (there is some) and are the main redesign point for Docker.
 5. No tests and no frontend source (see the roadmap).
 6. Ops issues on the live server (logrotate, freshclam timer, `/help` 404, PTR, off-site backup): see `/root/CLAUDE.md`.
+
+---
+
+## 7. Capacity (measured 2026-12-08, estimates beyond that)
+
+**Today's VM:** 8 vCPU, 7.7 GB RAM, 92 GB disk. Resident memory: ClamAV about 1 GB, Rspamd about 850 MB, GNOME about 250 MB, MariaDB about 180 MB, webmail about 140 MB.
+
+| Limit today | Value | Effect |
+|---|---|---|
+| Dovecot `default_process_limit` (imap `client_limit = 1`) | 500 | About 500 open IMAP connections in total. With phone + PC + webmail IDLE connections that is about **100–150 users online at once** |
+| Disk | 92 GB, default quota 2 GB | About 40 mailboxes if everyone fills their quota; about 150–250 at a typical 300–500 MB per mailbox |
+| Webmail | 1 uvicorn worker, in-memory IMAP pool + one watcher thread per open window | About 150–300 concurrent web users. More workers need sticky sessions or shared state (refactor) |
+| Rspamd + ClamAV | 8 cores | About 20–50 messages/s scanned, which is far above clinic volumes |
+
+| Stage | Mailboxes (rough) | Needs |
+|---|---|---|
+| Today, as configured | 150–250 | — |
+| Same VM, tuned | 500–1,000 | Raise Dovecot limits, remove GNOME, grow the disk, keep ClamAV |
+| Fully developed, single Docker server (16 vCPU, 32 GB, NVMe 2–4 TB) | 2,000–5,000 | Multi-worker webmail, FTS index, Argon2 hashing, monitoring |
+| Larger / HA | 10,000+ | Scale-out design: Dovecot 2.4 CE has no director/replication, so use a proxy with per-user backend mapping in SQL, storage-level replication, a MariaDB cluster and several MX |
+
+## 8. Security posture
+
+**Good design already in place:**
+- AES-GCM session-encrypted credentials in the webmail (a DB dump reveals no passwords)
+- CSRF header + SameSite=Strict cookies; nh3 HTML sanitiser; remote images blocked; strict CSP
+- separate least-privilege DB users
+- admin TOTP + passkeys, admin IP allow list
+- fail2ban with DB history; Postfix sender-login enforcement; TLS ≥ 1.2
+
+**Weak points to fix:**
+- Mailbox passwords use **SSHA512** (a fast hash). Move to ARGON2ID or BLF-CRYPT, re-hashing at each user's next login.
+- `www-data` can run 3 root helper scripts via sudo. Their input validation hasn't been audited; they get replaced by the allow-listed controller.
+- The WebAuthn (passkey) code is **self-written crypto**. Audit it or replace it with a maintained library.
+- No user 2FA or app passwords yet, no quarantine, no tests, no security review of the custom code yet.
+- Ops (see `/root/CLAUDE.md`): SSH password login on, installer key and networks still present, DB passwords known to the installer, GNOME on a server, no off-site backup.

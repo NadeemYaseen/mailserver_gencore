@@ -23,6 +23,8 @@ Goal: the code is owned, reproducible and safe to change.
 - [ ] Replace the panel's **sudo helpers** (`email-panel-tool`, `-f2b`, `-mlmmj`…) with one **controller API** (see architecture). This is a prerequisite for Docker.
 - [ ] CI (GitHub Actions): `php -l`, PHPStan level 3, `ruff` + `pytest` (webmail), shellcheck, secret scan (gitleaks), image builds
 - [ ] Fix known live issues: logrotate file, freshclam timer, `/help` & `/privacy` 404, `/dav` exposure decision
+- [ ] Security review of the custom code (panel incl. self-written WebAuthn, sudo helpers, webmail API); fix findings
+- [ ] Password hashing SSHA512 → ARGON2ID (re-hash on login); raise Dovecot process limits (capacity, ARCHITECTURE §7)
 - [ ] `CHANGELOG.md`, `VERSION`, branch rules: `main` protected, PRs only
 
 ## v0.1b "New webmail frontend" (parallel to v0.1, 4–6 weeks)
@@ -97,7 +99,7 @@ Platform: Unbound, Olefy, MTA-STS + TLS-RPT hosting, autodiscover/autoconfig/iOS
 LDAP/AD and OIDC (Entra ID, Google, Keycloak) for webmail + panel; REST API with scoped keys + OpenAPI page; webhooks (new mailbox, DLP incident, ban); real mailing lists (mlmmj: subscribe, moderation, archive); resources (rooms) via Radicale scheduling; mailbox/domain templates; system announcement mail.
 
 ## v0.6 "Scale & polish"
-Full-text search (Dovecot FTS Flatcurve); message trace view; lookalike-domain/BEC detection; per-user TLS enforcement; S/MIME + secure-message portal (DLP "require encryption"); log viewers for every service; multi-language UI (English, Urdu, Arabic: RTL-ready in Tabler).
+Multi-worker webmail (shared session state); Full-text search (Dovecot FTS Flatcurve); message trace view; lookalike-domain/BEC detection; per-user TLS enforcement; S/MIME + secure-message portal (DLP "require encryption"); log viewers for every service; multi-language UI (English, Urdu, Arabic: RTL-ready in Tabler).
 
 ## v1.0 GA
 External security review/pentest, load test (500 mailboxes), docs site, upgrade test matrix 0.2→1.0, backup/restore drill, licence finalised, public release.
