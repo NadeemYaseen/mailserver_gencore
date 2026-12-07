@@ -7,7 +7,7 @@ Sources: [ARCHITECTURE.md](ARCHITECTURE.md) (how it works today) · [FEATURES.md
 - **GUI first:** every feature ships with its panel (admin) or webmail (user) screen. Without a GUI it is not done.
 - **Same look, more wow:** reuse the panel's Tabler shell and the webmail tokens; add polish, never a new design language.
 - **Engines stay standard:** Postfix, Dovecot, Rspamd, ClamAV, MariaDB, Redis, nginx and Radicale are configured, never forked. Our code is the panel, webmail, controller and glue.
-- **Docker is the product; mail.azzmedical.info is customer #1.** It moves onto the Docker build at v0.2.
+- **Docker is the product.** mail.azzmedical.info is the **dev server** (live, used for testing). When the Docker build is ready, its bare-metal setup is removed and it is re-installed with the Docker installer. Docker installs are also verified on a separate clean machine.
 - **Security gates every release:** no release with open high findings; secrets never in git; every admin action audited.
 - Release only from tags, with a CHANGELOG, an upgrade path from the previous release and a tested restore. SemVer `0.x` until 1.0.
 
@@ -83,8 +83,14 @@ Goal: a working server in 10 minutes, **finished in the browser**.
 - `./gencore install` asks only for the hostname and admin email, checks ports/RAM/DNS, generates secrets and starts the stack.
 - **Setup wizard** (sign-in page style): admin + 2FA → domain → **live DNS checklist** (A, MX, SPF, DKIM, DMARC, PTR, MTA-STS, autodiscover; optional Cloudflare auto-create) → certificate → test mail.
 - `./gencore update` (migrations + rollback on failed health check) with an **Update button** in the panel; `./gencore backup|restore` with restic targets (S3/SFTP/NAS) and a backup page in the panel.
-- **Migrate mail.azzmedical.info** to Docker: rehearsal on a clone VM, then cut over (same IP).
-- **Exit:** a fresh VM gets to a working mail server through the wizard in ≤ 15 minutes; azzmedical runs on Docker; restore tested.
+- **Backup and restore (decided 2026-12-08):**
+  - `gencore backup` makes one consistent **portable archive**: a `.tar.zst` with mail, DBs, DKIM keys, configs and a manifest, **encrypted** with the owner's passphrase/key.
+  - The user decides where it goes: download it from the panel, or send it with a chosen destination (local/USB/NAS path, SFTP, S3-compatible, SMB, Google Drive/OneDrive via rclone).
+  - Optional nightly **incremental** mode (restic, deduplicated, encrypted) for large servers.
+  - `gencore restore <file>` on the command line, or **"Restore from backup"** as the first choice in the setup wizard.
+  - Retention, a test-restore button and alert on failure in the panel.
+- **Convert the dev server:** take a final backup archive of the bare-metal install, remove it, run `./gencore install` with "Restore from backup" (this also proves the restore path).
+- **Exit:** a clean machine gets to a working mail server through the wizard in ≤ 15 minutes; the dev server runs on Docker, restored from its own archive.
 
 ## v0.3 "Mailcow parity essentials" (Apr–May 2027)
 - **Mail flow ›** Quarantine (release, delete, allow sender; per-domain policy; user digest with one-click release).
@@ -105,7 +111,14 @@ Goal: a working server in 10 minutes, **finished in the browser**.
 - **Exit:** a pilot at azzmedical in monitor mode for 2 weeks, then enforcing; false-positive rate tracked.
 
 ## v0.5 "Identity & integrations" (Aug–Sep 2027)
-LDAP/AD and OIDC (Entra ID, Google, Keycloak) for webmail and panel; REST API with scoped keys + OpenAPI page; webhooks; real mailing lists (mlmmj: subscribe, moderation, archive) or removal of the list feature; resources (rooms); per-user TLS enforcement.
+LDAP/AD and OIDC (Entra ID, Google, Keycloak) for webmail and panel; REST API with scoped keys + OpenAPI page; webhooks; resources (rooms); per-user TLS enforcement.
+
+**Mailing lists (decided 2026-12-08): mlmmj + our GUI.** It is fast (C, no daemon), proven (iRedMail's default), and its tables, transport and helper already exist. It is managed only from the panel/webmail and must meet today's industry rules:
+- RFC 2369 List-* headers and **RFC 8058 one-click unsubscribe** (required by Gmail/Yahoo for bulk senders since 2024)
+- **DMARC-safe** From rewriting ("Name via List") for senders whose domain has `p=quarantine/reject`, plus DKIM signing of list mail
+- double opt-in subscribe; default posting = members only; optional moderation queue in the panel
+- per-list rate limit, size limit and attachment policy; DLP applies to list mail
+- archive (members-only, optional); bounce processing that auto-disables dead addresses
 
 ## v0.6 "Scale & polish" (Oct 2027)
 Multi-worker webmail (shared session state); full-text search (Flatcurve); message trace; lookalike/BEC detection; S/MIME + secure-message portal; log viewers for every service; i18n (English, Urdu, Arabic RTL); performance tuning for 2,000–5,000 mailboxes.
@@ -125,5 +138,5 @@ Multi-server/HA design (Dovecot proxy with per-user backend mapping, replicated 
 
 ## Legal (before any public release)
 - Custom code ownership was taken over at hand-over (owner's statement 2026-12-08); keep the signed document on file.
-- The schema and queries derive from iRedMail (GPL-3.0). Choose AGPL-3.0/GPL-3.0 for GenCore, or rewrite the schema.
+- **Licence: GPL-3.0** (decided 2026-12-08, `LICENSE` in the repo). It is compatible with the iRedMail-derived schema and the vendored MIT parts. Anyone who receives GenCore gets the source; running it as a hosted service does not require publishing changes (that would be AGPL).
 - Vendored Tabler and ApexCharts (MIT): keep licence files. The new webmail must not reuse code from the compiled bundle.

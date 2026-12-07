@@ -18,7 +18,7 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 ## Phase 0: Secure the live server (Dec 2026)
 | ID | Task | Who | Size | Notes |
 |---|---|---|---|---|
-| P0-01 | Add the git remote and push (`gencore-mail`) | You | S | |
+| P0-01 | ~~Git remote~~ ✅ `NadeemYaseen/mailserver_gencore` | You | S | done 2026-12-08 |
 | P0-02 | Remove the installer SSH key (authorized_keys lines 5–6) | Ops | S | Check your own key works first |
 | P0-03 | SSH keys-only (`PasswordAuthentication no`) | Ops | S | `mnrnauman` needs a key first |
 | P0-04 | Remove installer networks `103.151.46.0/23`, `2400:3fa0::/32` from the admin allow list + fail2ban `ignoreip` | Ops | S | |
@@ -29,7 +29,7 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 | P0-09 | Fix `/etc/logrotate.d/gencore-dovecot` (multi-line) | Ops | S | |
 | P0-10 | Disable `clamav-freshclam-once.timer` | Ops | S | |
 | P0-11 | Restore `/help` + `/privacy` (copy from `web.old`) or remove the locations | Ops | S | |
-| P0-12 | Decide `/dav` exposure (public behind fail2ban, or office/VPN only) | You | S | Phones outside the office can't sync today |
+| P0-12 | Open `/dav` to the internet (industry standard) **after** adding a Radicale fail2ban jail + login rate limit | Ops | S | Decided 2026-12-08 pending your go |
 | P0-13 | Raise Dovecot process/client limits (500 → about 2,000) | Ops | S | Capacity, ARCHITECTURE §7 |
 | P0-14 | Remove GNOME, set `multi-user.target` | Ops | S | Frees about 250 MB+ |
 | P0-15 | Plan a disk increase (92 GB is the mailbox limit) | You | S | Hypervisor |
@@ -49,13 +49,13 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 | F-08 | WebAuthn: audit or replace with a maintained library | Dev | M | F-06 |
 | F-09 | Password hashing SSHA512 → ARGON2ID, re-hash on login (Dovecot + panel + webmail change-password) | Dev | M | |
 | F-10 | Controller service (allow-listed actions, HMAC) replacing `email-panel-tool/-f2b/-mlmmj` | Dev | L | |
-| F-11 | Remove the mailing-list UI until mlmmj exists (or install mlmmj): decide | You | S | |
+| F-11 | Hide the mailing-list UI until v0.5 (decided: mlmmj) | Dev | S | |
 | F-12 | Remove iRedAdmin/Roundcube wording and leftovers from the panel | Dev | S | |
 | F-13 | Rename internals `zcom-mail`/`zcommail` → `gencore-*` (code, units, paths) | Dev | M | F-03 |
 | F-14 | Brand text "Gen Core" → "GenCore" everywhere user-visible | Dev | S | |
 | F-15 | `CHANGELOG.md`, `VERSION`, release script | Dev | S | |
 | F-16 | Deploy-from-repo script for the live VM (until Docker) | Dev | M | F-03 |
-| F-17 | Licence decision (AGPL-3.0 / GPL-3.0) and `LICENSE` file | You | S | |
+| F-17 | ~~Licence~~ ✅ GPL-3.0, `LICENSE` added; add SPDX headers to source files | Dev | S | |
 
 ## v0.1b: New webmail frontend (Jan–Feb 2027)
 | ID | Task | Who | Size |
@@ -74,17 +74,19 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 ## v0.2: Docker + easy install (Feb–Mar 2027)
 | ID | Task | Who | Size |
 |---|---|---|---|
-| D-01 | Install Docker on a **separate build/test VM** (not the live server) | You/Ops | S |
+| D-01 | Docker on a separate clean machine for install tests (you); dev server converts at D-11 | You | S |
 | D-02 | Images: postfix, dovecot, rspamd, redis, clamd, mariadb, web(ACME), panel, webmail, dav | Dev | XL |
 | D-03 | Config templating from `.env` (entrypoints render `config/*.example`) | Dev | L |
 | D-04 | `controller`, `guard` (nftables bans), `cron` containers | Dev | L |
 | D-05 | `./gencore install | update | backup | restore` CLI | Dev | L |
 | D-06 | DB migrations framework (idempotent, versioned) | Dev | M |
 | D-07 | **Setup wizard** with live DNS checklist (+ optional Cloudflare API) | Dev | L |
-| D-08 | Panel: Update button, Backup page (restic targets, restore) | Dev | L |
+| D-08 | Panel: Update button; Backup page (download archive, destinations via rclone/SFTP/S3/path, schedule, retention, test restore, alerts) | Dev | L |
+| D-08b | `gencore backup` → encrypted portable `.tar.zst` + manifest; `gencore restore`; optional restic incremental | Dev | L |
+| D-08c | Setup wizard: "Restore from backup" as first choice | Dev | M |
 | D-09 | Image CI + signing, `ghcr.io/<org>/gencore-*` | Dev | M |
-| D-10 | Migration rehearsal of azzmedical on a clone VM | Ops | M |
-| D-11 | Cut-over of mail.azzmedical.info to Docker (maintenance window) | You + Ops | M |
+| D-10 | Full install + restore test on the separate clean machine | You + Dev | M |
+| D-11 | Convert the dev server: final archive → remove bare-metal setup → `./gencore install` → restore | You + Ops | M |
 
 ## v0.3: Mailcow parity essentials (Apr–May 2027)
 | ID | Task | Who | Size |
@@ -127,7 +129,7 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 | I-01 | LDAP/AD auth (Dovecot passdb + panel/webmail) | Dev | L |
 | I-02 | OIDC SSO (Entra ID, Google, Keycloak) for webmail and panel | Dev | L |
 | I-03 | REST API with scoped keys + OpenAPI page; webhooks | Dev | L |
-| I-04 | Mailing lists (mlmmj) or final removal (per F-11) | Dev | L |
+| I-04 | Mailing lists on mlmmj: GUI, RFC 8058 one-click unsubscribe, DMARC-safe From rewrite, DKIM, double opt-in, members-only posting, moderation queue, bounces, archive | Dev | L |
 | I-05 | Resources (rooms) via Radicale scheduling | Dev | M |
 | I-06 | Per-user TLS enforcement | Dev | S |
 | I-07 | Wow: Security Center attack map | Dev | M |
@@ -155,9 +157,8 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 | G-05 | Public release, website, support process | You | M |
 
 ## Decisions waiting on you
-1. Git remote and GitHub org name (P0-01)
-2. Off-site backup target (P0-08)
-3. `/dav` public or office-only (P0-12)
-4. Mailing lists: build with mlmmj or drop (F-11)
-5. Licence: AGPL-3.0 or GPL-3.0 (F-17)
-6. A separate build/test VM for Docker work (D-01): **do not** develop Docker on the live mail server
+Decided 2026-12-08: GitHub remote ✅ · GPL-3.0 ✅ · this server is the **dev** server and converts to Docker at D-11 ✅ · mailing lists = mlmmj to industry rules ✅ · backup = portable encrypted archive, destination chosen by the user ✅.
+
+Still open:
+1. Go-ahead for opening `/dav` publicly (P0-12) and the other Phase 0 Ops tasks
+2. Where the dev server's own off-site copy goes for now (P0-08)
