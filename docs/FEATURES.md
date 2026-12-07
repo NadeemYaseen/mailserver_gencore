@@ -140,3 +140,25 @@ These are not in mailcow, but customers (medical first) need them.
 - **P2:** archiving, retention, legal hold; LDAP/OIDC; per-user spam settings; FTS; REST API; message trace; forwarding hosts; TLS enforcement per user; BCC/journal GUI; real mailing lists; log viewers; lookalike detection; DNS auto-fix.
 - **P3:** templates, resources, recipient maps, spam aliases, system mails, S/MIME/portal, Rspamd knobs.
 - **Not doing:** SOGo, ActiveSync (for now), Yubikey OTP, Pushover, OAuth2 IdP, memcached/dockerapi/ofelia.
+
+---
+
+## G. Gap count and how each gap gets built (2026-12-08)
+
+Comparable mailcow features catalogued: **65**. We deliberately skip 6 (SOGo, ActiveSync, Yubikey OTP, Pushover, OAuth2 IdP, memcached/dockerapi/ofelia). Of the remaining **59**:
+
+| Status | Count | Share |
+|---|---|---|
+| ✅ Have (5 of these are GenCore-only extras mailcow lacks) | 18 | 31 % |
+| 🟡 Partial (backend exists, GUI or enforcement missing) | 15 | 25 % |
+| ❌ Missing | 26 | 44 % |
+
+The architecture blocks none of them: mailcow runs the **same engines** (Postfix, Dovecot, Rspamd, ClamAV, MariaDB, Redis). Every gap is configuration, GUI or a service we write.
+
+| Build type | Features | Rough effort |
+|---|---|---|
+| **1. Turn on in existing engines** (config + small glue) | Unbound resolver, MTA-STS/TLS-RPT, outbound TLS policy/DANE, Olefy, spam learning (imapsieve), quota warnings, full-text search (Dovecot Flatcurve), autoconfig/autodiscover, multi-name certificates | 2–3 weeks |
+| **2. GUI on data/maps that already exist** | Domain aliases, catch-all, BCC/journal, send-as delegates (sender-login map), DKIM manager, allow/block lists (Rspamd multimap), per-domain/user spam thresholds (Rspamd settings), forwarding hosts, password policy, branding, templates, system mails, log viewers | 4–6 weeks |
+| **3. New service + GUI** | Quarantine (Rspamd → DB → panel/webmail + digest), app passwords (2nd Dovecot passdb), user 2FA, imapsync migrations, REST API keys, watchdog, update button, off-site backup, LDAP/OIDC, resources, real mailing lists (mlmmj) | 12–16 weeks |
+| **4. Replace what is there** | Sending-limit enforcement (Rspamd rules from DB, replacing the iRedAPD leftovers), sudo helpers → controller service, bare-metal → Docker + setup wizard, webmail frontend rebuild | 10–14 weeks |
+| **5. Beyond mailcow** (section F) | DLP, attachment policy, approvals, disclaimers, external banner, archiving, retention/legal hold, message trace, lookalike detection, DNS auto-fix, S/MIME | 10–14 weeks |
