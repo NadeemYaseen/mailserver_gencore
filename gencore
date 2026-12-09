@@ -1,0 +1,302 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# GenCore Mail command line (roadmap D-05, D-08b). Run from the repository folder.
+#
+#   ./gencore install [--hostname mail.example.com] [--email you@example.com] [--domain example.com] [--yes]
+#   ./gencore up | down | status | logs [service]
+#   ./gencore update                   new images (git pull first if you use git), migrations, health check, rollback
+#   ./gencore dns                      the DNS records to publish
+#   ./gencore backup  [--out DIR] [--passphrase-file FILE]
+#   ./gencore restore FILE [--passphrase-file FILE] [--yes]
+#
+# Backups are one encrypted file (tar + zstd + GPG AES-256): databases, mail, DKIM keys, calendars and contacts,
+# webmail data, push keys, certificates and settings, with a manifest. The same command on a bare-metal GenCore
+# server (no Docker) makes the same kind of archive, so `restore` can move such a server onto Docker.
+# Passphrase: --passphrase-file, else GENCORE_BACKUP_PASSPHRASE, else docker/backup.passphrase (created by install;
+# keep a copy somewhere else: without it a backup cannot be opened).
+set -euo pipefail
+ROOT=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
+D=$ROOT/docker
+ENV=$D/.env
+PROJECT=${GENCORE_PROJECT:-gencore}
+DC=(docker compose -f "$D/compose.yml" --project-directory "$D" -p "$PROJECT")
+VOLUMES=(vmail rspamd dav webmail-data vapid certs letsencrypt controller-key guard-conf maps)
+
+say() { printf '%s\n' "$*"; }
+die() { printf 'gencore: %s\n' "$*" >&2; exit 1; }
+need() { command -v "$1" >/dev/null 2>&1 || die "$1 is required ($2)"; }
+envval() { grep -m1 "^$1=" "$ENV" 2>/dev/null | cut -d= -f2-; }
+rnd() { openssl rand -hex 16; }
+version() { cat "$ROOT/VERSION" 2>/dev/null || echo dev; }
+docker_mode() { command -v docker >/dev/null 2>&1 && [ -f "$ENV" ]; }
+
+passfile() {   # prints a passphrase file path (a temp copy when it comes from the environment)
+  if [ -n "${PASSFILE:-}" ]; then [ -s "$PASSFILE" ] || die "passphrase file $PASSFILE is empty"; echo "$PASSFILE"; return; fi
+  if [ -n "${GENCORE_BACKUP_PASSPHRASE:-}" ]; then
+    local t; t=$(mktemp); chmod 600 "$t"; printf '%s' "$GENCORE_BACKUP_PASSPHRASE" > "$t"; echo "$t"; return
+  fi
+  [ -s "$D/backup.passphrase" ] && { echo "$D/backup.passphrase"; return; }
+  die "no backup passphrase: use --passphrase-file or GENCORE_BACKUP_PASSPHRASE"
+}
+
+wait_ready() {   # every long-running service running (and healthy where it has a check)
+  local _ bad
+  for _ in $(seq "${1:-90}"); do
+    bad=$("${DC[@]}" ps --format '{{.Service}} {{.State}} {{.Health}}' | awk '$2 != "running" || ($3 != "" && $3 != "healthy")' | grep -v '^init ' || true)
+    [ -z "$bad" ] && return 0
+    sleep 5
+  done
+  say "not ready: $bad" >&2; return 1
+}
+
+# ── install ─────────────────────────────────────────────────────────────────────────────────────────────────────
+cmd_install() {
+  local host="" email="" domain="" yes=0
+  while [ $# -gt 0 ]; do case "$1" in
+    --hostname) host=$2; shift 2;; --email) email=$2; shift 2;; --domain) domain=$2; shift 2;; --yes|-y) yes=1; shift;;
+    *) die "unknown option $1";; esac; done
+  need docker "https://docs.docker.com/engine/install/"
+  docker compose version >/dev/null 2>&1 || die "Docker Compose v2 is required (docker compose)"
+  need openssl "apt install openssl"
+  [ ! -f "$ENV" ] || die "already installed ($ENV exists). Use ./gencore update, or remove it to start over."
+
+  [ -n "$host" ] || { [ $yes = 1 ] && die "--hostname is required with --yes"; read -rp "Mail server name (e.g. mail.example.com): " host; }
+  [[ "$host" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] || die "not a host name: $host"
+  [ -n "$domain" ] || domain=${host#*.}
+  [ -n "$email" ] || { [ $yes = 1 ] && email="postmaster@$domain" || read -rp "Admin email [postmaster@$domain]: " email; }
+  email=${email:-postmaster@$domain}
+
+  # checks: memory, ports
+  local mem; mem=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 0)
+  [ "$mem" -ge 1800 ] || say "warning: ${mem} MB RAM; 2 GB is the minimum (4 GB with virus scanning)"
+  local p busy=()
+  for p in 25 80 110 143 443 465 587 993 995; do
+    if (exec 3<>"/dev/tcp/127.0.0.1/$p") 2>/dev/null; then busy+=("$p"); fi
+  done
+  [ ${#busy[@]} -eq 0 ] || { say "ports already in use: ${busy[*]} (another mail or web server?)"; [ $yes = 1 ] || { read -rp "Continue anyway? [y/N] " a; [ "$a" = y ] || exit 1; }; }
+
+  umask 077
+  sed -e "s#^MAIL_HOSTNAME=.*#MAIL_HOSTNAME=$host#" -e "s#^PRIMARY_DOMAIN=.*#PRIMARY_DOMAIN=$domain#" \
+      -e "s#^ADMIN_EMAIL=.*#ADMIN_EMAIL=$email#" -e "s#^MAIL_DOMAINS=.*#MAIL_DOMAINS=$domain#" \
+      -e "s#^GENCORE_VERSION=.*#GENCORE_VERSION=$(version)#" "$D/.env.example" > "$ENV.new"
+  local k
+  for k in DB_ROOT_PASSWORD DB_PASS_VMAIL DB_PASS_VMAILADMIN DB_PASS_ZCOMMAIL DB_PASS_PANEL DB_PASS_EXT DB_PASS_F2B \
+           DB_PASS_ALERT DB_PASS_MAINT RSPAMD_UI_PASSWORD; do
+    sed -i "s#^$k=.*#$k=$(rnd)#" "$ENV.new"
+  done
+  ! grep -q '=__[A-Z_]*__$' "$ENV.new" || die "internal: a secret was not filled"
+  mv "$ENV.new" "$ENV"
+  [ -s "$D/backup.passphrase" ] || openssl rand -base64 33 > "$D/backup.passphrase"
+  umask 022
+  say "settings written to docker/.env; backup passphrase in docker/backup.passphrase (keep a copy elsewhere)"
+
+  "${DC[@]}" up -d --build
+  wait_ready || { "${DC[@]}" ps; die "the stack did not start; see ./gencore logs"; }
+  say ""; say "GenCore Mail is running: https://$host/  (admin: https://$host/admin)"
+  cmd_dns
+}
+
+cmd_dns() {
+  local host dom ip dkim
+  host=$(envval MAIL_HOSTNAME); dom=$(envval PRIMARY_DOMAIN)
+  ip=$(envval PUBLIC_IPS | cut -d, -f1); ip=${ip:-<this server\'s public IP>}
+  dkim=$("${DC[@]}" exec -T rspamd cat "/var/lib/rspamd/dkim/$dom.dkim.txt" 2>/dev/null | sed -n 's/.*IN TXT "\(.*\)"/\1/p' || true)
+  cat <<EOF
+DNS records for $dom:
+  $host.                 A     $ip
+  $dom.                  MX    10 $host.
+  $dom.                  TXT   "v=spf1 mx -all"
+  dkim._domainkey.$dom.  TXT   "${dkim:-(run again once the stack is up)}"
+  _dmarc.$dom.           TXT   "v=DMARC1; p=none; rua=mailto:postmaster@$dom"
+  Reverse DNS (PTR) of $ip -> $host  (ask your hosting provider)
+Then set ACME=yes in docker/.env and run ./gencore up for a Let's Encrypt certificate.
+EOF
+}
+
+# ── update ──────────────────────────────────────────────────────────────────────────────────────────────────────
+cmd_update() {
+  docker_mode || die "not installed here"
+  local img svc ver; ver=$(envval GENCORE_VERSION)
+  local services=(init postfix dovecot rspamd dav webmail panel web controller guard)
+  say "keeping the current images as :previous"
+  for svc in "${services[@]}"; do
+    img="$(envval GENCORE_IMAGE_PREFIX)/$svc:$ver"
+    docker image inspect "$img" >/dev/null 2>&1 && docker tag "$img" "${img%:*}:previous"
+  done
+  if [ -d "$ROOT/.git" ] && [ "${GENCORE_NO_PULL:-0}" != 1 ]; then git -C "$ROOT" pull --ff-only; fi
+  "${DC[@]}" build && "${DC[@]}" up -d      # init runs the database migrations before the services start
+  if wait_ready 60; then say "updated to $(version)"; return; fi
+  say "health check failed: rolling back to the previous images" >&2
+  for svc in "${services[@]}"; do
+    img="$(envval GENCORE_IMAGE_PREFIX)/$svc"
+    docker image inspect "$img:previous" >/dev/null 2>&1 && docker tag "$img:previous" "$img:$ver"
+  done
+  "${DC[@]}" up -d --no-build
+  wait_ready 60 && die "rolled back; the update did not start (database migrations are kept: they only add)"
+  die "rollback did not start either: ./gencore logs"
+}
+
+# ── backup ──────────────────────────────────────────────────────────────────────────────────────────────────────
+manifest() {   # manifest SOURCE HOST
+  printf '{"format": 1, "product": "GenCore Mail", "version": "%s", "source": "%s", "hostname": "%s", "created": "%s"}\n' \
+    "$(version)" "$1" "$2" "$(date -u +%FT%TZ)"
+}
+
+cmd_backup() {
+  local out="$ROOT/backups"
+  while [ $# -gt 0 ]; do case "$1" in
+    --out) out=$2; shift 2;; --passphrase-file) PASSFILE=$2; shift 2;; *) die "unknown option $1";; esac; done
+  mkdir -p "$out"; out=$(cd "$out" && pwd)
+  local pf; pf=$(passfile)
+  STAGE=$(mktemp -d); chmod 700 "$STAGE"; local stage=$STAGE
+  trap 'rm -rf "$STAGE"' EXIT
+  mkdir -p "$stage/db" "$stage/vol"
+  local name dbs=(vmail emailpanel zcommail fail2ban)
+  if docker_mode; then
+    local host; host=$(envval MAIL_HOSTNAME)
+    name="gencore-backup-$host-$(date +%Y%m%d-%H%M%S).tar.zst.gpg"
+    say "databases"
+    local d
+    for d in "${dbs[@]}"; do
+      "${DC[@]}" exec -T mariadb sh -c 'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" exec mariadb-dump -u root --single-transaction --routines --triggers --databases "$1"' _ "$d" > "$stage/db/$d.sql"
+    done
+    cp "$ENV" "$stage/settings.env"
+    manifest docker "$host" > "$stage/manifest.json"
+    say "mail and data volumes -> $out/$name"
+    local mounts=() v
+    for v in "${VOLUMES[@]}"; do mounts+=(-v "${PROJECT}_$v:/vol/$v:ro"); done
+    docker run --rm --entrypoint /bin/bash "${mounts[@]}" -v "$stage:/stage:ro" -v "$out:/out" -v "$pf:/pass:ro" \
+      "$(envval GENCORE_IMAGE_PREFIX)/init:$(envval GENCORE_VERSION)" -c '
+        set -euo pipefail
+        tar -C /stage -cf - manifest.json settings.env db -C / vol | zstd -q -T0 -10 \
+          | gpg --batch --yes --pinentry-mode loopback --passphrase-file /pass --symmetric --cipher-algo AES256 -o "/out/$1"' _ "$name"
+  else
+    backup_server "$stage" "$out" "$pf"; return
+  fi
+  chmod 600 "$out/$name"
+  say "backup: $out/$name ($(du -h "$out/$name" | cut -f1))"
+}
+
+# A bare-metal GenCore server (before Docker): the same archive layout from the host paths.
+backup_server() {
+  local stage=$1 out=$2 pf=$3
+  [ "$(id -u)" = 0 ] || die "run as root"
+  need mariadb-dump "MariaDB client"; need zstd "apt install zstd"; need gpg "apt install gnupg"
+  # shellcheck disable=SC1091
+  . /etc/gencore/site.conf 2>/dev/null || true
+  local host=${HOSTNAME:-$(hostname -f)} dom=${PRIMARY_DOMAIN:-}
+  dom=${dom:-${host#*.}}
+  local name d
+  name="gencore-backup-$host-$(date +%Y%m%d-%H%M%S).tar.zst.gpg"
+  say "databases"
+  for d in vmail emailpanel zcommail fail2ban; do
+    mariadb-dump --single-transaction --routines --triggers --databases "$d" > "$stage/db/$d.sql"
+  done
+  local domains; domains=$(sed -n 's/^domains *= *//p' /etc/zcom-mail/config.ini 2>/dev/null | head -1)
+  { echo "MAIL_HOSTNAME=$host"; echo "PRIMARY_DOMAIN=$dom"; echo "ADMIN_EMAIL=${ADMIN_EMAIL:-postmaster@$dom}"
+    echo "MAIL_DOMAINS=${domains:-$dom}"; echo "TIMEZONE=${TIMEZONE:-UTC}"; echo "PUBLIC_IPS=${PUBLIC_IPS:-}"; } > "$stage/settings.env"
+  manifest server "$host" > "$stage/manifest.json"
+  mkdir -p "$stage/vol/certs" "$stage/vol/vapid"
+  if [ -s "/etc/letsencrypt/live/$host/fullchain.pem" ]; then
+    cp -L "/etc/letsencrypt/live/$host/fullchain.pem" "$stage/vol/certs/fullchain.pem"
+    cp -L "/etc/letsencrypt/live/$host/privkey.pem" "$stage/vol/certs/privkey.pem"
+  fi
+  cp -p /etc/zcom-mail/vapid_private.pem /etc/zcom-mail/vapid_public.txt "$stage/vol/vapid/" 2>/dev/null || true
+  say "mail and data -> $out/$name"
+  local parts=()
+  [ -d /var/vmail ] && parts+=(var/vmail)
+  [ -d /var/lib/rspamd/dkim ] && parts+=(var/lib/rspamd/dkim)
+  [ -d /var/lib/radicale ] && parts+=(var/lib/radicale)
+  [ -d /var/lib/zcom-mail ] && parts+=(var/lib/zcom-mail)
+  tar -C "$stage" -cf - manifest.json settings.env db vol \
+      -C / --transform='s,^var/vmail,vol/vmail,;s,^var/lib/rspamd/dkim,vol/rspamd/dkim,;s,^var/lib/radicale,vol/dav,;s,^var/lib/zcom-mail,vol/webmail-data,' \
+      "${parts[@]}" \
+    | zstd -q -T0 -10 | gpg --batch --yes --pinentry-mode loopback --passphrase-file "$pf" --symmetric --cipher-algo AES256 -o "$out/$name"
+  chmod 600 "$out/$name"
+  say "backup: $out/$name ($(du -h "$out/$name" | cut -f1))"
+}
+
+# ── restore ─────────────────────────────────────────────────────────────────────────────────────────────────────
+cmd_restore() {
+  local file="" yes=0
+  while [ $# -gt 0 ]; do case "$1" in
+    --passphrase-file) PASSFILE=$2; shift 2;; --yes|-y) yes=1; shift;; -*) die "unknown option $1";; *) file=$1; shift;; esac; done
+  [ -s "$file" ] || die "usage: ./gencore restore FILE"
+  file=$(readlink -f "$file")
+  need docker "restore goes onto the Docker stack"
+  local pf; pf=$(passfile)
+  if [ $yes != 1 ]; then
+    read -rp "This replaces ALL mail, settings and databases of this server with the backup. Type RESTORE: " a
+    [ "$a" = RESTORE ] || exit 1
+  fi
+  STAGE=$(mktemp -d); chmod 700 "$STAGE"; local stage=$STAGE
+  trap 'rm -rf "$STAGE"' EXIT
+
+  # the images must exist to unpack with them
+  if [ ! -f "$ENV" ]; then
+    umask 077; cp "$D/.env.example" "$ENV"
+    local k; for k in DB_ROOT_PASSWORD DB_PASS_VMAIL DB_PASS_VMAILADMIN DB_PASS_ZCOMMAIL DB_PASS_PANEL DB_PASS_EXT \
+      DB_PASS_F2B DB_PASS_ALERT DB_PASS_MAINT RSPAMD_UI_PASSWORD; do sed -i "s#^$k=.*#$k=$(rnd)#" "$ENV"; done; umask 022
+  fi
+  local img; img="$(envval GENCORE_IMAGE_PREFIX)/init:$(envval GENCORE_VERSION)"
+  docker image inspect "$img" >/dev/null 2>&1 || "${DC[@]}" build init
+
+  # 1. open the archive first (passphrase, integrity, manifest): nothing is touched if this fails
+  say "checking the backup"
+  docker run --rm --entrypoint /bin/bash -v "$stage:/stage" -v "$file:/in:ro" -v "$pf:/pass:ro" "$img" -c '
+    set -euo pipefail
+    gpg --batch --quiet --pinentry-mode loopback --passphrase-file /pass -d /in | zstd -q -d | tar -C /stage -xf - manifest.json settings.env db' \
+    || die "cannot open the backup (wrong passphrase or damaged file); nothing was changed"
+  [ -s "$stage/manifest.json" ] || die "not a GenCore backup (no manifest); nothing was changed"
+
+  # 2. replace the data
+  say "stopping the stack and clearing its data"
+  "${DC[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
+  local mounts=() v
+  for v in "${VOLUMES[@]}"; do mounts+=(-v "${PROJECT}_$v:/vol/$v"); done
+  say "unpacking mail and data"
+  docker run --rm --entrypoint /bin/bash "${mounts[@]}" -v "$file:/in:ro" -v "$pf:/pass:ro" "$img" -c '
+    set -euo pipefail
+    gpg --batch --quiet --pinentry-mode loopback --passphrase-file /pass -d /in | zstd -q -d | tar -C / -xpf - --numeric-owner --wildcards "vol/*"'
+  [ -s "$stage/manifest.json" ] || die "not a GenCore backup (no manifest)"
+  local src; src=$(sed -n 's/.*"source": "\([a-z]*\)".*/\1/p' "$stage/manifest.json")
+  say "backup of $(sed -n 's/.*"hostname": "\([^"]*\)".*/\1/p' "$stage/manifest.json") ($src, $(sed -n 's/.*"created": "\([^"]*\)".*/\1/p' "$stage/manifest.json"))"
+
+  # settings: a Docker backup brings its whole .env; a server backup brings names and domains (new secrets kept)
+  if [ "$src" = docker ]; then
+    umask 077; cp "$stage/settings.env" "$ENV"; umask 022
+  else
+    local k val
+    for k in MAIL_HOSTNAME PRIMARY_DOMAIN ADMIN_EMAIL MAIL_DOMAINS TIMEZONE PUBLIC_IPS; do
+      val=$(grep -m1 "^$k=" "$stage/settings.env" | cut -d= -f2- || true)
+      [ -n "$val" ] && sed -i "s#^$k=.*#$k=$val#" "$ENV"
+    done
+    # a server's certificate is under certs/ already (fullchain.pem, privkey.pem)
+  fi
+
+  say "databases"
+  "${DC[@]}" up -d mariadb
+  local _; for _ in $(seq 60); do "${DC[@]}" exec -T mariadb healthcheck.sh --connect >/dev/null 2>&1 && break; sleep 2; done
+  local d
+  for d in "$stage"/db/*.sql; do
+    "${DC[@]}" exec -T mariadb sh -c 'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" exec mariadb -u root' < "$d"
+  done
+  say "starting (init updates the schema and resets the database users from .env)"
+  "${DC[@]}" up -d
+  wait_ready || die "the stack did not start after the restore: ./gencore logs"
+  say "restore complete"
+}
+
+cmd="${1:-help}"; shift || true
+case "$cmd" in
+  install) cmd_install "$@";;
+  up) "${DC[@]}" up -d "$@";;
+  down) "${DC[@]}" down "$@";;
+  status) "${DC[@]}" ps "$@";;
+  logs) "${DC[@]}" logs --tail 200 -f "$@";;
+  update) cmd_update "$@";;
+  dns) cmd_dns;;
+  backup) cmd_backup "$@";;
+  restore) cmd_restore "$@";;
+  *) sed -n '3,17p' "$0"; exit 2;;
+esac

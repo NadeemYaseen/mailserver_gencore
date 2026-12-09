@@ -6,6 +6,8 @@ render zcom-mail/config.ini.example /etc/zcom-mail/config.ini 0640
 chgrp zcommail /etc/zcom-mail/config.ini
 install -d -o zcommail -g zcommail /var/lib/zcom-mail /var/lib/zcom-mail/uploads /var/lib/zcom-mail/icons \
   /var/lib/zcom-mail/scheduled /var/log/zcom-mail
+chown -R zcommail:zcommail /var/lib/zcom-mail /var/log/zcom-mail     # restored data may come with other owners
+[ ! -f "${GENCORE_VAPID_DIR:-/x}/vapid_public.txt" ] || chmod 0644 "$GENCORE_VAPID_DIR/vapid_public.txt"
 trust_local_cert
 wait_for mariadb 3306
 cd /opt/gencore/webmail

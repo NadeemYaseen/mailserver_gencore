@@ -12,38 +12,14 @@ DC=(docker compose -p gencore-smoke)
 DOMAIN=gencore.test HOST=mail.gencore.test USER1=alice@gencore.test USER2=bob@gencore.test
 PASS=$(openssl rand -hex 12)
 fail() { echo "FAIL: $*" >&2; "${DC[@]}" ps -a >&2 || true; "${DC[@]}" logs --tail 80 >&2 || true; exit 1; }
-cleanup() { [ "${KEEP:-0}" = 1 ] || "${DC[@]}" down -v --remove-orphans >/dev/null 2>&1 || true; rm -f .env; }
+cleanup() { [ "${KEEP:-0}" = 1 ] || { "${DC[@]}" down -v --remove-orphans >/dev/null 2>&1 || true; rm -f .env backup.passphrase; rm -rf "${BK:-/nonexistent}"; }; }
 trap cleanup EXIT
 
-rnd() { openssl rand -hex 16; }
-cat > .env <<EOF
-MAIL_HOSTNAME=$HOST
-PRIMARY_DOMAIN=$DOMAIN
-ADMIN_EMAIL=postmaster@$DOMAIN
-MAIL_DOMAINS=$DOMAIN
-TIMEZONE=UTC
-PUBLIC_IPS=
-ADMIN_ALLOW=10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 127.0.0.1
-CLAMAV=no
-DB_ROOT_PASSWORD=$(rnd)
-DB_PASS_VMAIL=$(rnd)
-DB_PASS_VMAILADMIN=$(rnd)
-DB_PASS_ZCOMMAIL=$(rnd)
-DB_PASS_PANEL=$(rnd)
-DB_PASS_EXT=$(rnd)
-DB_PASS_F2B=$(rnd)
-DB_PASS_ALERT=$(rnd)
-DB_PASS_MAINT=$(rnd)
-RSPAMD_UI_PASSWORD=$(rnd)
-GENCORE_IMAGE_PREFIX=gencore
-GENCORE_VERSION=smoke
-EOF
-chmod 600 .env
-
-echo "== build"
-"${DC[@]}" build ${BUILD_ARGS:-}
-echo "== start"
-"${DC[@]}" up -d || fail "compose up"
+export GENCORE_PROJECT=gencore-smoke GENCORE_BACKUP_PASSPHRASE
+GENCORE_BACKUP_PASSPHRASE=$(openssl rand -hex 24)
+rm -f .env
+echo "== install (./gencore install)"
+../gencore install --yes --hostname "$HOST" --domain "$DOMAIN" || fail "gencore install"
 
 # every long-running service up (and healthy where it has a check)
 for i in $(seq 90); do
@@ -130,4 +106,17 @@ sleep 2
 [ "$(sql_q "SELECT COUNT(*) FROM fail2ban.banned WHERE ip='203.0.113.9'")" = 1 ] || fail "ban not recorded in the database"
 "${DC[@]}" exec -T guard fail2ban-client set dovecot unbanip 203.0.113.9 >/dev/null
 echo "guard ok"
+
+echo "== backup, wipe, restore (./gencore backup / restore)"
+dkim_before=$("${DC[@]}" exec -T rspamd cat "/var/lib/rspamd/dkim/$DOMAIN.dkim.txt")
+BK=$(mktemp -d)
+../gencore backup --out "$BK" || fail "gencore backup"
+f=$(ls "$BK"/*.tar.zst.gpg)
+GENCORE_BACKUP_PASSPHRASE=wrong ../gencore restore "$f" --yes >/dev/null 2>&1 && fail "restore accepted a wrong passphrase"
+../gencore restore "$f" --yes || fail "gencore restore"
+[ "$("${DC[@]}" exec -T rspamd cat "/var/lib/rspamd/dkim/$DOMAIN.dkim.txt")" = "$dkim_before" ] || fail "DKIM key changed by the restore"
+n=$("${DC[@]}" exec -T dovecot doveadm -f flow mailbox status -u "$USER2" messages INBOX | sed 's/.*messages=//')
+[ "${n:-0}" -ge 1 ] || fail "mail lost in the restore (INBOX messages: $n)"
+[ "$(code -X POST -H 'X-ZM: 1' -H 'Content-Type: application/json' -d "{\"email\":\"$USER1\",\"password\":\"$PASS\",\"remember\":false}" "https://$HOST/app/api/login")" = 200 ] || fail "webmail sign-in after restore"
+echo "restore ok"
 echo "ALL CHECKS PASSED"

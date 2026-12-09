@@ -99,7 +99,7 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=30s CMD nginx -t -q || ex
 
 # ── init: one-shot setup (database schema and users, first certificate, DKIM key) ────────────────────────────
 FROM base AS init
-RUN apt-get update && apt-get install -y --no-install-recommends mariadb-client && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends mariadb-client zstd gnupg && rm -rf /var/lib/apt/lists/*
 COPY config/sbin/gencore-migrate /usr/local/sbin/gencore-migrate
 COPY config/sql /usr/share/gencore/sql
 COPY docker/images/init/entrypoint.sh /entrypoint.sh

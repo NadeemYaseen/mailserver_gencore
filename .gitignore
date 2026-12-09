@@ -29,3 +29,5 @@ docker/.env
 # render defaults hold no secrets (passwords only ever come from .env)
 !docker/defaults.env
 !config/gencore/render-defaults.server.env
+docker/backup.passphrase
+backups/
