@@ -1,0 +1,286 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Mail: folder navigation, message list and reading pane.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { api, ApiError, type Folder, type ListItem, type ListPage } from '../api';
+import { folderIcon, Icon } from '../icons';
+import { href, useApp, type Route } from '../state';
+import { cx } from '../util';
+import { MessageList } from './MessageList';
+import { Reader } from './Reader';
+import { Menu, MenuItem } from './Menu';
+import { snoozeChoices } from './snooze';
+
+const PAGE = 50;
+
+export interface Sel { folder: string; uid: number; thread?: number[] }
+
+export function MailView({ route, acct }: { route: Route; acct: string }) {
+  const { me, settings, setSetting, toast } = useApp();
+  const [folders, setFolders] = useState<Folder[] | null>(null);
+  const folder = route.folder || 'INBOX';
+  const q = route.q || '';
+  const focusedOn = settings.focused !== false;
+  const [tab, setTab] = useState<'focused' | 'other'>('focused');
+  const [filter, setFilter] = useState('all');
+  const [page, setPage] = useState(0);
+  const [list, setList] = useState<ListPage | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [open, setOpen] = useState<Sel | null>(null);
+  const [checked, setChecked] = useState<Set<number>>(new Set());
+  const reqId = useRef(0);
+  const pane = settings.readingPane !== 'off';
+  const curFolder = folders?.find((f) => f.name === folder);
+  const isInbox = (curFolder?.role || (folder === 'INBOX' ? 'inbox' : '')) === 'inbox' && !q;
+
+  const loadFolders = useCallback(() => {
+    api.folders(acct).then((r) => setFolders(r.folders)).catch((e) => toast(e instanceof ApiError ? e.message : 'Could not load folders'));
+  }, [acct, toast]);
+
+  const loadList = useCallback(async (quiet = false) => {
+    const id = ++reqId.current;
+    if (!quiet) setLoading(true);
+    setError('');
+    try {
+      const r = q
+        ? await api.search(acct, q, page, filter)
+        : await api.messages(acct, { folder, page, filter, tab: isInbox && focusedOn ? tab : 'all', threads: 1 });
+      if (id === reqId.current) setList(r);
+    } catch (e) {
+      if (id === reqId.current) setError(e instanceof ApiError ? e.message : 'Could not load messages');
+    } finally {
+      if (id === reqId.current) setLoading(false);
+    }
+  }, [acct, folder, q, page, filter, tab, isInbox, focusedOn]);
+
+  useEffect(() => { setFolders(null); loadFolders(); }, [loadFolders]);
+  useEffect(() => { setPage(0); setChecked(new Set()); setOpen(null); }, [acct, folder, q, tab, filter]);
+  useEffect(() => { loadList(); }, [loadList]);
+
+  // quiet refresh every minute and when the window gets focus again
+  useEffect(() => {
+    const tick = () => { if (document.visibilityState === 'visible') { loadList(true); loadFolders(); } };
+    const t = setInterval(tick, 60000);
+    addEventListener('focus', tick);
+    return () => { clearInterval(t); removeEventListener('focus', tick); };
+  }, [loadList, loadFolders]);
+
+  const items = list?.items || [];
+  const patch = (uids: number[], p: Partial<ListItem>) =>
+    setList((l) => (l ? { ...l, items: l.items.map((i) => (uids.includes(i.uid) ? { ...i, ...p } : i)) } : l));
+  const drop = (uids: number[]) => {
+    setList((l) => (l ? { ...l, total: Math.max(0, l.total - uids.length), items: l.items.filter((i) => !uids.includes(i.uid)) } : l));
+    setChecked(new Set());
+    if (open && uids.includes(open.uid)) setOpen(null);
+  };
+  const bumpUnread = (n: number) => setFolders((fs) => fs && fs.map((f) => (f.name === folder ? { ...f, unread: Math.max(0, f.unread + n) } : f)));
+
+  /** All uids a row stands for (a conversation row covers the whole thread in this folder). */
+  const rowUids = (uid: number) => {
+    const it = items.find((i) => i.uid === uid);
+    return it?.thread?.length ? it.thread : [uid];
+  };
+  const target = (uids?: number[]) => (uids && uids.length ? uids : [...checked].flatMap(rowUids));
+  const itemFolder = (uid: number) => items.find((i) => i.uid === uid)?.folder || folder;
+
+  const act = {
+    seen: async (uids: number[], seen: boolean) => {
+      const before = items.filter((i) => uids.includes(i.uid) && i.seen !== seen).length;
+      patch(uids, { seen, unread: seen ? 0 : undefined });
+      bumpUnread(seen ? -before : before);
+      try { await api.flags(acct, itemFolder(uids[0]), uids, { seen }); } catch (e) { toast(errText(e)); loadList(true); }
+    },
+    flag: async (uids: number[], flagged: boolean) => {
+      patch(uids, { flagged });
+      try { await api.flags(acct, itemFolder(uids[0]), uids, { flagged }); } catch (e) { toast(errText(e)); loadList(true); }
+    },
+    move: async (uids: number[], dest: { to?: string; role?: 'archive' | 'junk' | 'inbox' }, done: string) => {
+      const from = itemFolder(uids[0]);
+      drop(uids);
+      try {
+        const r = await api.move(acct, from, uids, dest);
+        toast(done.replace('{to}', labelOf(folders, r.to)));
+        loadFolders();
+      } catch (e) { toast(errText(e)); loadList(true); }
+    },
+    del: async (uids: number[]) => {
+      const from = itemFolder(uids[0]);
+      const role = folders?.find((f) => f.name === from)?.role;
+      drop(uids);
+      try {
+        await api.del(acct, from, uids);
+        toast(role === 'trash' || role === 'junk' ? 'Deleted for good' : 'Moved to Trash');
+        loadFolders();
+      } catch (e) { toast(errText(e)); loadList(true); }
+    },
+    snooze: async (uids: number[], until: number, label: string) => {
+      const from = itemFolder(uids[0]);
+      drop(uids);
+      try { await api.snooze(acct, from, uids, until); toast('Snoozed until ' + label); loadFolders(); } catch (e) { toast(errText(e)); loadList(true); }
+    },
+  };
+
+  const openRow = (it: ListItem) => {
+    const thread = it.thread && it.thread.length > 1 ? it.thread : (it.count || 1) > 1 ? [it.uid] : undefined;
+    setOpen({ folder: it.folder || folder, uid: it.uid, thread });
+    if (!it.seen) { patch([it.uid], { seen: true, unread: 0 }); bumpUnread(-(it.unread || 1)); }
+  };
+
+  const total = list?.total || 0;
+  const from = total ? page * PAGE + 1 : 0;
+  const to = Math.min(total, (page + 1) * PAGE);
+  const anyChecked = checked.size > 0;
+  const allChecked = anyChecked && items.every((i) => checked.has(i.uid));
+  const sel = target();
+  const selItems = items.filter((i) => checked.has(i.uid));
+  const role = curFolder?.role;
+
+  return (
+    <>
+      <FolderNav acct={acct} folders={folders} current={q ? '' : folder} />
+      <main id="main" class={cx('main mail', pane ? 'with-pane' : 'no-pane', open && 'reading')}>
+        <div class="list-col" aria-label="Messages">
+          <div class="toolbar">
+            <label class="tb-check" title={allChecked ? 'Clear selection' : 'Select all'}>
+              <input type="checkbox" checked={allChecked} ref={(el) => { if (el) el.indeterminate = anyChecked && !allChecked; }}
+                onChange={() => setChecked(allChecked ? new Set() : new Set(items.map((i) => i.uid)))} aria-label="Select all" />
+            </label>
+            {!anyChecked ? (
+              <>
+                <button class="icon-btn" title="Refresh" aria-label="Refresh" onClick={() => { loadList(); loadFolders(); }}><Icon name="refresh" /></button>
+                {!q && <button class="icon-btn" title="Mark all as read" aria-label="Mark all as read" onClick={async () => {
+                  try { await api.markRead(acct, folder); setList((l) => l && { ...l, items: l.items.map((i) => ({ ...i, seen: true, unread: 0 })) }); loadFolders(); toast('All marked as read'); } catch (e) { toast(errText(e)); }
+                }}><Icon name="checkAll" /></button>}
+                {(role === 'trash' || role === 'junk') && total > 0 && (
+                  <button class="btn sm ghost" onClick={async () => {
+                    if (!confirm('Delete every message in ' + (curFolder?.label || folder) + ' for good?')) return;
+                    try { await api.empty(acct, folder); setList((l) => l && { ...l, items: [], total: 0 }); loadFolders(); toast('Folder emptied'); } catch (e) { toast(errText(e)); }
+                  }}>Empty {curFolder?.label}</button>
+                )}
+              </>
+            ) : (
+              <>
+                <span class="tb-count">{checked.size} selected</span>
+                <span class="tb-sep" />
+                {role !== 'archive' && <button class="icon-btn" title="Archive" aria-label="Archive" onClick={() => act.move(sel, { role: 'archive' }, 'Archived')}><Icon name="archive" /></button>}
+                {role === 'junk'
+                  ? <button class="icon-btn" title="Not junk" aria-label="Not junk" onClick={() => act.move(sel, { role: 'inbox' }, 'Moved to Inbox')}><Icon name="inbox" /></button>
+                  : <button class="icon-btn" title="Report junk" aria-label="Report junk" onClick={() => act.move(sel, { role: 'junk' }, 'Moved to Junk')}><Icon name="junk" /></button>}
+                <button class="icon-btn" title="Delete" aria-label="Delete" onClick={() => act.del(sel)}><Icon name="trash" /></button>
+                <span class="tb-sep" />
+                {selItems.some((i) => !i.seen)
+                  ? <button class="icon-btn" title="Mark as read" aria-label="Mark as read" onClick={() => act.seen(sel, true)}><Icon name="envelopeOpen" /></button>
+                  : <button class="icon-btn" title="Mark as unread" aria-label="Mark as unread" onClick={() => act.seen(sel, false)}><Icon name="envelope" /></button>}
+                <button class="icon-btn" title={selItems.every((i) => i.flagged) ? 'Remove star' : 'Star'} aria-label="Star"
+                  onClick={() => act.flag(sel, !selItems.every((i) => i.flagged))}><Icon name={selItems.every((i) => i.flagged) ? 'star-fill' : 'star'} /></button>
+                <Menu label="Snooze" icon="snooze">
+                  {snoozeChoices().map((c) => <MenuItem key={c.label} onClick={() => act.snooze(sel, c.until, c.when)}>{c.label}<span class="muted">{c.when}</span></MenuItem>)}
+                </Menu>
+                <Menu label="Move to" icon="folder">
+                  {(folders || []).filter((f) => f.name !== folder && f.role !== 'drafts' && f.role !== 'scheduled' && f.role !== 'snoozed').map((f) => (
+                    <MenuItem key={f.name} onClick={() => act.move(sel, { to: f.name }, 'Moved to {to}')}><Icon name={folderIcon(f.role)} />{f.label}</MenuItem>
+                  ))}
+                </Menu>
+              </>
+            )}
+            <span class="grow" />
+            {!anyChecked && !q && (
+              <select class="select sm" aria-label="Show" value={filter} onChange={(e) => setFilter((e.target as HTMLSelectElement).value)}>
+                <option value="all">All mail</option>
+                <option value="unread">Unread</option>
+                <option value="flagged">Starred</option>
+                <option value="attach">With attachments</option>
+              </select>
+            )}
+            <span class="tb-range">{total ? `${from}–${to} of ${total}` : ''}</span>
+            {total > PAGE && (
+              <>
+                <button class="icon-btn sm" aria-label="Newer" disabled={page === 0} onClick={() => setPage(page - 1)}><Icon name="chevronLeft" /></button>
+                <button class="icon-btn sm" aria-label="Older" disabled={to >= total} onClick={() => setPage(page + 1)}><Icon name="chevronRight" /></button>
+              </>
+            )}
+            <button class="icon-btn" title={pane ? 'Hide reading pane' : 'Show reading pane'} aria-label="Reading pane"
+              onClick={() => setSetting('readingPane', pane ? 'off' : 'right')}><Icon name={pane ? 'panel' : 'panelOff'} /></button>
+          </div>
+          {isInbox && focusedOn && (
+            <div class="tabs" role="tablist">
+              <button role="tab" aria-selected={tab === 'focused'} class={cx('tab', tab === 'focused' && 'on')} onClick={() => setTab('focused')}><Icon name="inbox" size={18} />Focused</button>
+              <button role="tab" aria-selected={tab === 'other'} class={cx('tab', tab === 'other' && 'on')} onClick={() => setTab('other')}><Icon name="tag" size={18} />Other</button>
+            </div>
+          )}
+          {q && <div class="search-head">Results for <strong>“{q}”</strong> in all folders <a href={href({ view: 'mail', acct, folder: route.folder })}>Clear</a></div>}
+          <MessageList items={items} loading={loading && !list} error={error} openUid={open?.uid ?? null} checked={checked}
+            setChecked={setChecked} onOpen={openRow} act={act} rowUids={rowUids} folderRole={role} grouped={!q}
+            emptyText={q ? 'No messages match your search.' : filter !== 'all' ? 'Nothing here with this filter.' : tab === 'other' && isInbox ? 'No other mail.' : 'This folder is empty.'}
+            me={me.accounts.map((a) => a.email)} />
+        </div>
+        {(pane || open) && (
+          <section class="read-col" aria-label="Reading pane">
+            {open ? (
+              <Reader key={open.folder + ':' + open.uid} acct={acct} sel={open} folders={folders || []} onClose={() => setOpen(null)}
+                onMoved={(uids) => drop(uids)} act={act} />
+            ) : (
+              <div class="empty"><Icon name="mail" size={40} /><p class="muted">Select a message to read it</p></div>
+            )}
+          </section>
+        )}
+      </main>
+    </>
+  );
+}
+
+export type Actions = {
+  seen: (uids: number[], seen: boolean) => Promise<void>;
+  flag: (uids: number[], flagged: boolean) => Promise<void>;
+  move: (uids: number[], dest: { to?: string; role?: 'archive' | 'junk' | 'inbox' }, done: string) => Promise<void>;
+  del: (uids: number[]) => Promise<void>;
+  snooze: (uids: number[], until: number, label: string) => Promise<void>;
+};
+
+const errText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong');
+const labelOf = (fs: Folder[] | null, name: string) => fs?.find((f) => f.name === name)?.label || name;
+
+function FolderNav({ acct, folders, current }: { acct: string; folders: Folder[] | null; current: string }) {
+  const { me } = useApp();
+  const order = ['inbox', 'drafts', 'scheduled', 'snoozed', 'sent', 'archive', 'junk', 'trash'];
+  const sorted = useMemo(() => {
+    if (!folders) return [];
+    const own = folders.filter((f) => !f.shared);
+    const sys = own.filter((f) => f.role && order.includes(f.role)).sort((a, b) => order.indexOf(a.role!) - order.indexOf(b.role!));
+    const rest = own.filter((f) => !f.role || !order.includes(f.role));
+    return [...sys, ...rest];
+  }, [folders]);
+  const shared = (folders || []).filter((f) => f.shared);
+  const other = me.accounts.filter((a) => a.email !== acct);
+
+  return (
+    <nav class="folders" aria-label="Folders">
+      <a class="compose-btn" href={'#compose'} onClick={(e) => { e.preventDefault(); dispatchEvent(new CustomEvent('gc-compose', { detail: { acct } })); }}>
+        <Icon name="pencil" /><span>Compose</span>
+      </a>
+      <div class="folder-list">
+        {me.accounts.length > 1 && <div class="folder-acct">{acct}</div>}
+        {!folders && [0, 1, 2, 3, 4].map((i) => <div class="folder skel" key={i} />)}
+        {sorted.map((f) => <FolderLink key={f.name} acct={acct} f={f} on={f.name === current} />)}
+        {shared.length > 0 && <div class="folder-group">Shared with you</div>}
+        {shared.map((f) => <FolderLink key={f.name} acct={acct} f={f} on={f.name === current} />)}
+        {other.map((a) => (
+          <a key={a.email} class="folder other-acct" href={href({ view: 'mail', acct: a.email })}><Icon name="user" /><span class="f-l">{a.email}</span></a>
+        ))}
+        <a class="folder add-acct" href="#/settings/accounts"><Icon name="plus" /><span class="f-l">Add account</span></a>
+      </div>
+    </nav>
+  );
+}
+
+function FolderLink({ acct, f, on }: { acct: string; f: Folder; on: boolean }) {
+  const count = f.role === 'drafts' || f.role === 'scheduled' ? f.total : f.role === 'sent' || f.role === 'trash' ? 0 : f.unread;
+  return (
+    <a class={cx('folder', on && 'on', f.unread > 0 && f.role !== 'sent' && 'has-unread')} href={href({ view: 'mail', acct, folder: f.name })}
+      style={{ paddingLeft: 24 + Math.min(f.depth, 4) * 16 + 'px' }} aria-current={on ? 'page' : undefined}>
+      <Icon name={folderIcon(f.role)} />
+      <span class="f-l">{f.label}</span>
+      {count > 0 && <span class="f-n">{count}</span>}
+    </a>
+  );
+}

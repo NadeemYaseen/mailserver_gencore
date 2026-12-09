@@ -61,8 +61,8 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 | ID | Task | Who | Size |
 |---|---|---|---|
 | W-01 | ~~API contract~~ ✅ `docs/api/webmail-openapi.json` + `WEBMAIL-API.md` (46 paths / 50 operations) from `tools/export-openapi.py`; response bodies are untyped in the code, so W-03+ also record real responses | Dev | S |
-| W-02 | Project scaffold (Vite + TS), design tokens, GenCore accent/logo | Dev | M |
-| W-03 | Mail: list, conversation, reader (safe HTML), compose/editor, attachments, drafts | Dev | XL |
+| W-02 | ~~Project scaffold~~ ✅ `webmail/next` (Preact + TS + Vite, base `/app-next/`), GenCore tokens (accent #0054a6, same token names), own logo + icon set, sign-in, shell (top bar, rail, folders), theme follows OS; CI builds it | Dev | M |
+| W-03 | Mail: list, conversation, reader (safe HTML), compose/editor, attachments, drafts | Dev | XL | *In progress: list (groups, threads, hover actions, selection, Focused/Other, filters, paging, keys), reader (sandboxed frame + CSP, pictures blocked, conversation, attachments) done; compose next* |
 | W-04 | Snooze, schedule, search, Focused/Other, bulk actions, shortcuts | Dev | L |
 | W-05 | Calendar (day/week/month, invites) | Dev | L |
 | W-06 | People (contacts, directory) | Dev | M |

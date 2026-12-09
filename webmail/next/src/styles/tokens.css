@@ -1,0 +1,78 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * GenCore Mail design tokens. Same token names as the first webmail (UI-GUIDE §2), GenCore's own palette:
+ * the accent is the GenCore/admin-panel blue (#0054a6), so both products read as one brand.
+ * Every screen uses only these variables. */
+:root {
+  --accent: #0054a6;
+  --accent-text: #0054a6;
+  --on-accent: #ffffff;
+  --bg: #f5f7fb;
+  --panel: #ffffff;
+  --pane: #f5f7fb;
+  --input: #e8edf5;
+  --text: #1b1f24;
+  --muted: #5b6370;
+  --border: #e1e5eb;
+  --sel: #d9e7f7;
+  --sel-text: #062a4f;
+  --hover: #eaeef4;
+  --rail: #f5f7fb;
+  --rail-text: #3f4650;
+  --row-read: #f3f6fa;
+  --row-hover-shadow: 0 1px 2px rgba(23, 36, 51, .22), 0 1px 3px 1px rgba(23, 36, 51, .1);
+  --compose-bg: #cfe3fa;
+  --compose-text: #062a4f;
+  --compose-head: #f1f4f9;
+  --notice: #edf3fb;
+  --ok-bg: #e5f4ea;
+  --ok-text: #136c33;
+  --warn-bg: #fdf5df;
+  --warn-text: #7a4a00;
+  --danger: #b3261e;
+  --flag: #d96c00;
+  --star: #e8a700;
+
+  --radius: 12px;
+  --radius-sm: 8px;
+  --pill: 999px;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", Ubuntu, Cantarell, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  --accent: #2f7fd6;
+  --accent-text: #9cc7f5;
+  --on-accent: #ffffff;
+  --bg: #111316;
+  --panel: #1d2025;
+  --pane: #111316;
+  --input: #292d34;
+  --text: #e4e6e9;
+  --muted: #a7adb6;
+  --border: #33373e;
+  --sel: #173b60;
+  --sel-text: #d6e8fb;
+  --hover: #292d34;
+  --rail: #111316;
+  --rail-text: #c5c9cf;
+  --row-read: #191c20;
+  --row-hover-shadow: 0 1px 3px rgba(0, 0, 0, .6);
+  --compose-bg: #173b60;
+  --compose-text: #cfe3fa;
+  --compose-head: #292d34;
+  --notice: #1c2838;
+  --ok-bg: #12301f;
+  --ok-text: #80d4a3;
+  --warn-bg: #3a2a10;
+  --warn-text: #f5c879;
+  --danger: #ffb4ab;
+  --flag: #fdd663;
+  --star: #fdd663;
+  color-scheme: dark;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}

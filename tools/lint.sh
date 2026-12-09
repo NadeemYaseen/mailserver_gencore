@@ -38,6 +38,12 @@ else
   for f in "${SH[@]}"; do bash -n "$f" || fail=1; done; echo "shellcheck not installed, ran bash -n"
 fi
 
+note "New webmail (webmail/next): TypeScript"
+if [ -d webmail/next/node_modules ]; then
+  (cd webmail/next && npx --no-install tsc --noEmit) || fail=1
+  echo ok
+else echo "node_modules missing (cd webmail/next && npm ci), skipped"; fi
+
 note "Leftover redaction markers"
 if git grep -nE '__CHANGE_ME__"|password=__' -- ':!*.example' ':!tools/lint.sh'; then fail=1; else echo ok; fi
 
