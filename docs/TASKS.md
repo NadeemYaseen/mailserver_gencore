@@ -62,8 +62,8 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 |---|---|---|---|
 | W-01 | ~~API contract~~ ✅ `docs/api/webmail-openapi.json` + `WEBMAIL-API.md` (46 paths / 50 operations) from `tools/export-openapi.py`; response bodies are untyped in the code, so W-03+ also record real responses | Dev | S |
 | W-02 | ~~Project scaffold~~ ✅ `webmail/next` (Preact + TS + Vite, base `/app-next/`), GenCore tokens (accent #0054a6, same token names), own logo + icon set, sign-in, shell (top bar, rail, folders), theme follows OS; CI builds it | Dev | M |
-| W-03 | Mail: list, conversation, reader (safe HTML), compose/editor, attachments, drafts | Dev | XL | *In progress:* list, reader, **compose** (chips + suggestions from recent/contacts/directory, rich editor, inline pictures, uploads with progress, autosave drafts, open drafts, reply/reply all/forward with quote and attachments, send-as, high importance, send later, 5 s undo, attachment reminder) done; remaining: W-04+ |
-| W-04 | Snooze, schedule, search, Focused/Other, bulk actions, shortcuts | Dev | L |
+| W-03 | Mail: list, conversation, reader (safe HTML), compose/editor, attachments, drafts | Dev | XL | *In progress:* list, reader, **compose** (chips + suggestions from recent/contacts/directory, rich editor, inline pictures, uploads with progress, autosave drafts, open drafts, reply/reply all/forward with quote and attachments, send-as, high importance, send later, 5 s undo, attachment reminder) done; remaining: none for W-03 |
+| W-04 | ~~Snooze, schedule, search, Focused/Other, bulk actions, shortcuts~~ ✅ snooze presets + Snoozed folder + unsnooze, Scheduled view (send now / cancel and edit), search across folders, Focused/Other, selection toolbar, shortcuts (c / j k o u r a f e # s x, g i/s/d, ? help) | Dev | L |
 | W-05 | Calendar (day/week/month, invites) | Dev | L |
 | W-06 | People (contacts, directory) | Dev | M |
 | W-07 | Settings (9 sections), shared mailboxes, multi-account | Dev | L |

@@ -9,6 +9,9 @@ import { MessageList } from './MessageList';
 import { Reader } from './Reader';
 import { Menu, MenuItem } from './Menu';
 import { snoozeChoices } from './snooze';
+import { ScheduledList } from './Scheduled';
+
+export const SCHEDULED = '__scheduled';
 
 const PAGE = 50;
 
@@ -56,7 +59,20 @@ export function MailView({ route, acct }: { route: Route; acct: string }) {
 
   useEffect(() => { setFolders(null); loadFolders(); }, [loadFolders]);
   useEffect(() => { setPage(0); setChecked(new Set()); setOpen(null); }, [acct, folder, q, tab, filter]);
-  useEffect(() => { loadList(); }, [loadList]);
+  useEffect(() => { if (folder !== SCHEDULED) loadList(); }, [loadList]);
+
+  // r / a / f / u on the open message
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (!open || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable || e.ctrlKey || e.metaKey || e.altKey) return;
+      const mode = ({ r: 'reply', a: 'replyAll', f: 'forward' } as Record<string, string>)[e.key];
+      if (mode) { e.preventDefault(); dispatchEvent(new CustomEvent('gc-compose', { detail: { acct, mode, folder: open.folder, uid: open.uid } })); }
+      if (e.key === 'u') { e.preventDefault(); setOpen(null); }
+    };
+    addEventListener('keydown', on);
+    return () => removeEventListener('keydown', on);
+  }, [open, acct]);
 
   // after sending, Sent and Drafts change
   useEffect(() => {
@@ -175,6 +191,10 @@ export function MailView({ route, acct }: { route: Route; acct: string }) {
                   ? <button class="icon-btn" title="Not junk" aria-label="Not junk" onClick={() => act.move(sel, { role: 'inbox' }, 'Moved to Inbox')}><Icon name="inbox" /></button>
                   : <button class="icon-btn" title="Report junk" aria-label="Report junk" onClick={() => act.move(sel, { role: 'junk' }, 'Moved to Junk')}><Icon name="junk" /></button>}
                 <button class="icon-btn" title="Delete" aria-label="Delete" onClick={() => act.del(sel)}><Icon name="trash" /></button>
+                {role === 'snoozed' && <button class="btn sm ghost" onClick={async () => {
+                  const u = sel; drop(u);
+                  try { await api.unsnooze(acct, u); toast('Back in Inbox'); loadFolders(); } catch (e) { toast(errText(e)); loadList(true); }
+                }}>Unsnooze</button>}
                 <span class="tb-sep" />
                 {selItems.some((i) => !i.seen)
                   ? <button class="icon-btn" title="Mark as read" aria-label="Mark as read" onClick={() => act.seen(sel, true)}><Icon name="envelopeOpen" /></button>
@@ -217,10 +237,10 @@ export function MailView({ route, acct }: { route: Route; acct: string }) {
             </div>
           )}
           {q && <div class="search-head">Results for <strong>“{q}”</strong> in all folders <a href={href({ view: 'mail', acct, folder: route.folder })}>Clear</a></div>}
-          <MessageList items={items} loading={loading && !list} error={error} openUid={open?.uid ?? null} checked={checked}
-            setChecked={setChecked} onOpen={openRow} act={act} rowUids={rowUids} folderRole={role} grouped={!q}
+          {folder === SCHEDULED ? <ScheduledList /> : <MessageList items={items} loading={loading && !list} error={error} openUid={open?.uid ?? null} checked={checked}
+            setChecked={setChecked} onOpen={openRow} act={act} rowUids={rowUids} folderRole={role} grouped={!q && role !== 'snoozed'}
             emptyText={q ? 'No messages match your search.' : filter !== 'all' ? 'Nothing here with this filter.' : tab === 'other' && isInbox ? 'No other mail.' : 'This folder is empty.'}
-            me={me.accounts.map((a) => a.email)} />
+            me={me.accounts.map((a) => a.email)} />}
         </div>
         {(pane || open) && (
           <section class="read-col" aria-label="Reading pane">
@@ -259,6 +279,13 @@ function FolderNav({ acct, folders, current }: { acct: string; folders: Folder[]
     return [...sys, ...rest];
   }, [folders]);
   const shared = (folders || []).filter((f) => f.shared);
+  const [sched, setSched] = useState(0);
+  useEffect(() => {
+    const load = () => api.scheduled().then((r) => setSched(r.items.filter((x) => x.acct === acct).length)).catch(() => {});
+    load();
+    addEventListener('gc-sent', load);
+    return () => removeEventListener('gc-sent', load);
+  }, [acct, current]);
   const other = me.accounts.filter((a) => a.email !== acct);
 
   return (
@@ -270,6 +297,7 @@ function FolderNav({ acct, folders, current }: { acct: string; folders: Folder[]
         {me.accounts.length > 1 && <div class="folder-acct">{acct}</div>}
         {!folders && [0, 1, 2, 3, 4].map((i) => <div class="folder skel" key={i} />)}
         {sorted.map((f) => <FolderLink key={f.name} acct={acct} f={f} on={f.name === current} />)}
+        {(sched > 0 || current === SCHEDULED) && <FolderLink acct={acct} f={{ name: SCHEDULED, label: 'Scheduled', depth: 0, role: 'scheduled', total: sched, unread: 0 }} on={current === SCHEDULED} />}
         {shared.length > 0 && <div class="folder-group">Shared with you</div>}
         {shared.map((f) => <FolderLink key={f.name} acct={acct} f={f} on={f.name === current} />)}
         {other.map((a) => (
@@ -284,7 +312,7 @@ function FolderNav({ acct, folders, current }: { acct: string; folders: Folder[]
 function FolderLink({ acct, f, on }: { acct: string; f: Folder; on: boolean }) {
   const count = f.role === 'drafts' || f.role === 'scheduled' ? f.total : f.role === 'sent' || f.role === 'trash' ? 0 : f.unread;
   return (
-    <a class={cx('folder', on && 'on', f.unread > 0 && f.role !== 'sent' && 'has-unread')} href={href({ view: 'mail', acct, folder: f.name })}
+    <a class={cx('folder', on && 'on', f.unread > 0 && f.role !== 'sent' && f.role !== 'trash' && 'has-unread')} href={href({ view: 'mail', acct, folder: f.name })}
       style={{ paddingLeft: 24 + Math.min(f.depth, 4) * 16 + 'px' }} aria-current={on ? 'page' : undefined}>
       <Icon name={folderIcon(f.role)} />
       <span class="f-l">{f.label}</span>

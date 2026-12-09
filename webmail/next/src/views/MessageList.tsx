@@ -102,7 +102,7 @@ function Row({ it, p, open, checked, toggle, now }: { it: ListItem; p: Props; op
             {it.high && <Icon name="alert" size={15} class="high" title="High importance" />}
             {it.attach && <Icon name="paperclip" size={15} title="Has attachments" />}
             {it.answered && <Icon name="reply" size={15} title="Replied" />}
-            <time dateTime={it.date}>{it.snoozeUntil ? listDate(new Date(it.snoozeUntil * 1000).toISOString(), now) : listDate(it.date, now)}</time>
+            <time dateTime={it.date} title={it.snoozeUntil ? 'Comes back then' : undefined}>{it.snoozeUntil ? 'Until ' +  listDate(new Date(it.snoozeUntil * 1000).toISOString(), now) : listDate(it.date, now)}</time>
           </span>
           <span class="row-actions">
             <button class="icon-btn sm" title={unread ? 'Mark as read' : 'Mark as unread'} aria-label={unread ? 'Mark as read' : 'Mark as unread'}

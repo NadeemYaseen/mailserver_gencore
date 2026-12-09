@@ -116,6 +116,9 @@ export const api = {
   discard: (acct: string, draftUid?: number | null) => post(acctPath(acct) + '/discard', { draftUid: draftUid ?? null }),
   send: (acct: string, body: OutMail) => post<{ ok: boolean; refused: Record<string, unknown> }>(acctPath(acct) + '/send', body),
   schedule: (acct: string, body: OutMail & { sendAt: number }) => post<{ ok: boolean; id: number; sendAt: number }>(acctPath(acct) + '/schedule', body),
+  scheduled: () => get<{ items: import('./views/Scheduled').ScheduledRow[] }>('/scheduled'),
+  cancelScheduled: (id: number) => post<{ ok: boolean; acct: string; draftUid: number | null }>('/scheduled/' + id + '/cancel'),
+  sendScheduledNow: (id: number) => post('/scheduled/' + id + '/send-now'),
   contacts: () => get<{ items: Contact[] }>('/contacts'),
   directory: () => get<{ items: Account[] }>('/directory'),
   /** Upload one file (raw body). Progress through XHR, which fetch cannot report. */

@@ -8,6 +8,7 @@ import { SignIn } from './views/SignIn';
 import { MailView } from './views/Mail';
 import { Placeholder } from './views/Placeholder';
 import { Compose, type ComposeReq } from './views/Compose';
+import { Shortcuts } from './views/Shortcuts';
 
 export function App() {
   const [me, setMe] = useState<Me | null>(null);
@@ -84,6 +85,27 @@ function Shell({ brand }: { brand: Brand | null }) {
     return () => removeEventListener('gc-compose', on);
   }, []);
 
+  // global keys: c new message, ? shortcuts, g then i/s/d go to a folder
+  const [keysHelp, setKeysHelp] = useState(false);
+  useEffect(() => {
+    let g = 0;
+    const on = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (document.querySelector('.compose:not(.min)')) return;
+      if (Date.now() - g < 1200 && 'isd'.includes(e.key)) {
+        const role = ({ i: 'INBOX', s: 'Sent', d: 'Drafts' } as Record<string, string>)[e.key];
+        location.hash = href({ view: 'mail', acct: route.acct || me.primary, folder: role });
+        g = 0; e.preventDefault(); return;
+      }
+      if (e.key === 'g') { g = Date.now(); return; }
+      if (e.key === 'c') { e.preventDefault(); dispatchEvent(new CustomEvent('gc-compose', { detail: { acct: route.acct || me.primary } })); }
+      if (e.key === '?') { e.preventDefault(); setKeysHelp(true); }
+    };
+    addEventListener('keydown', on);
+    return () => removeEventListener('keydown', on);
+  }, [route.acct]);
+
   const toggleNav = () => (matchMedia('(max-width: 760px)').matches ? setMobileNav(!mobileNav) : setSetting('navCollapsed', !collapsed));
 
   return (
@@ -100,6 +122,7 @@ function Shell({ brand }: { brand: Brand | null }) {
       {route.view === 'calendar' && <Placeholder title="Calendar" icon="calendar" />}
       {route.view === 'people' && <Placeholder title="People" icon="people" />}
       {route.view === 'settings' && <Placeholder title="Settings" icon="settings" />}
+      {keysHelp && <Shortcuts onClose={() => setKeysHelp(false)} />}
       {compose && <Compose key={composeKey} req={compose} onClose={() => setCompose(null)} />}
     </div>
   );

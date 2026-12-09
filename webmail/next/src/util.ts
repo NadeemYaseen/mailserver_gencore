@@ -32,7 +32,8 @@ export function listDate(iso: string, now = new Date()): string {
   const d = new Date(iso);
   if (isNaN(+d)) return '';
   const days = Math.round((startOfDay(now) - startOfDay(d)) / 86400000);
-  if (days <= 0) return d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  if (days < 0) return d.toLocaleString(undefined, days > -7 ? { weekday: 'short', hour: '2-digit', minute: '2-digit' } : { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  if (days === 0) return d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
   if (days < 7) return d.toLocaleDateString(undefined, { weekday: 'short' });
   if (d.getFullYear() === now.getFullYear()) return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
   return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
