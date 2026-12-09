@@ -14,7 +14,7 @@ const PREAUTH_TTL   = 300;   // seconds to finish the 2FA step
 function ep_db(): PDO {
     static $pdo = null;
     if ($pdo === null) {
-        $pdo = new PDO('mysql:host=127.0.0.1;port=3306;dbname=emailpanel;charset=utf8mb4', EP_DB_USER, EP_DB_PASS, [
+        $pdo = new PDO('mysql:host=' . (defined('DB_HOST') ? DB_HOST : '127.0.0.1') . ';port=' . (defined('DB_PORT') ? DB_PORT : 3306) . ';dbname=emailpanel;charset=utf8mb4', EP_DB_USER, EP_DB_PASS, [
             PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
             PDO::ATTR_EMULATE_PREPARES   => false,

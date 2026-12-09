@@ -12,27 +12,36 @@ def get(section, key, default=None):
     return _c.get(section, key, fallback=default)
 
 
-DB = {
-    "unix_socket": get("db", "socket", "/run/mysqld/mysqld.sock"),
+# [db] host (and port) for a database on another host or container; otherwise the local socket
+DB = {"host": get("db", "host"), "port": int(get("db", "port", "3306"))} if get("db", "host") else {
+    "unix_socket": get("db", "socket", "/run/mysqld/mysqld.sock")}
+DB.update({
     "user": get("db", "user", "zcommail"),
     "password": get("db", "password", ""),
     "database": get("db", "name", "zcommail"),
-}
+})
 
 IMAP_HOST = get("mail", "imap_host", "127.0.0.1")
 IMAP_PORT = int(get("mail", "imap_port", "993"))
 SMTP_HOST = get("mail", "smtp_host", "127.0.0.1")
 SMTP_PORT = int(get("mail", "smtp_port", "587"))
+# scheduled mail is handed to Postfix unauthenticated from a trusted network (mynetworks)
+RELAY_HOST = get("mail", "relay_host", "127.0.0.1")
+RELAY_PORT = int(get("mail", "relay_port", "25"))
+SIEVE_HOST = get("mail", "sieve_host", "127.0.0.1")
+SIEVE_PORT = int(get("mail", "sieve_port", "4190"))
+DAV_HOST = get("dav", "host", "127.0.0.1")
+DAV_PORT = int(get("dav", "port", "5232"))
 # Only mailboxes on these domains may sign in (they all live on this server).
 DOMAINS = [d.strip().lower() for d in get("mail", "domains", "").split() if d.strip()]
 
 # Branding ([brand] in config.ini). Defaults are ours; a client server sets its own so none of ours shows.
 BRAND = {
-    "app": get("brand", "app_name", "ZMail"),
-    "org": get("brand", "org_name", "Z COM, GIS Network and EarthLink"),
-    "support": get("brand", "support_email", "noc@zcomnetworks.com.pk"),
+    "app": get("brand", "app_name", "GenCore Mail"),
+    "org": get("brand", "org_name", "GenCore"),
+    "support": get("brand", "support_email", "postmaster@" + DOMAINS[0] if DOMAINS else ""),
     "domains": DOMAINS,
-    "windowsApp": get("brand", "windows_app", "yes").lower() in ("yes", "true", "1"),
+    "windowsApp": get("brand", "windows_app", "no").lower() in ("yes", "true", "1"),
     "windowsDownload": get("brand", "windows_download", "/app/download/ZMail-Setup.exe"),
     "fullGuide": get("brand", "full_guide", "yes").lower() in ("yes", "true", "1"),
 }

@@ -5,6 +5,16 @@ Release with `tools/release.sh <version>` (it reads the section for that version
 
 ## [Unreleased]
 
+### Added
+- New webmail (`webmail/next`) served for a staff pilot at `/app-next/` (W-08…W-10).
+- Database baseline schema and migration runner `gencore-migrate` (D-06).
+- Config renderer `gencore-render`; every config template uses named placeholders (D-03).
+
+### Changed
+- Scripts, panel and webmail read where the database, Sieve, CalDAV and the SMTP relay are from settings
+  (defaults unchanged), in preparation for containers.
+- Webmail brand defaults are GenCore's (they were the original vendor's).
+
 ### Fixed
 - Webmail: editing or deleting a calendar event failed with "That event is not in your calendar" (Radicale's encoded links were compared with plain ones).
 

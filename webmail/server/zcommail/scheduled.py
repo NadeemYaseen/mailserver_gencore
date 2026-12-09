@@ -15,6 +15,7 @@ import threading
 import time
 
 from . import db
+from . import config
 
 DIR = "/var/lib/zcom-mail/scheduled"
 _HDR_END = re.compile(rb"\r?\n\r?\n")
@@ -118,7 +119,7 @@ def _deliver(r):
     with open(_path(r["id"]), "wb") as f:     # the Sent copy should carry the real send time
         f.write(raw)
     rcpts = [x for x in (r["rcpts"] or "").split("\n") if x]
-    with smtplib.SMTP("127.0.0.1", 25, timeout=60) as s:
+    with smtplib.SMTP(config.RELAY_HOST, config.RELAY_PORT, timeout=60) as s:
         s.ehlo("localhost")
         refused = s.sendmail(r["acct"], rcpts, _strip_bcc(raw))
     return refused

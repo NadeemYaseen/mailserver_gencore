@@ -1,4 +1,4 @@
 <?php
 define('F2B_DB_USER', 'emailpanel_f2b');
-define('F2B_DB_PASS', '__EP_F2B__');
+define('F2B_DB_PASS', '__DB_PASS_F2B__');
 define('F2B_HELPER', '/usr/local/sbin/email-panel-f2b');

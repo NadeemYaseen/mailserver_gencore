@@ -1,5 +1,5 @@
-hosts       = 127.0.0.1
+hosts       = __DB_HOST__
 user        = vmail
-password    = __CHANGE_ME__
+password    = __DB_PASS_VMAIL__
 dbname      = vmail
 query       = SELECT transport FROM domain WHERE domain='%s' AND active=1 LIMIT 1

@@ -1,4 +1,4 @@
-# GenCore mail server (azzmedical.info) - Dovecot 2.4, built 2026-12-07 from the ZCOM config
+# GenCore Mail - Dovecot 2.4 (template: placeholders are filled by gencore-render)
 dovecot_config_version = 2.4.0
 dovecot_storage_version = 2.4.0
 default_client_limit = 10240
@@ -27,19 +27,19 @@ mail_path = %{userdb:mail_path | default("~/Maildir")}
 mail_max_userip_connections = 30
 ssl = required
 ssl_min_protocol = TLSv1.2
-ssl_server_cert_file = /etc/letsencrypt/live/mail.azzmedical.info/fullchain.pem
-ssl_server_key_file = /etc/letsencrypt/live/mail.azzmedical.info/privkey.pem
+ssl_server_cert_file = __TLS_CERT__
+ssl_server_key_file = __TLS_KEY__
 ssl_server_prefer_ciphers = server
 ssl_cipher_list = EECDH+CHACHA20:EECDH+AESGCM:EDH+AESGCM:AES256+EECDH
 mailbox_list_index = yes
 mailbox_list_index_very_dirty_syncs = yes
 imap_max_line_length = 2m
 sql_driver = mysql
-mysql 127.0.0.1 {
+mysql __DB_HOST__ {
     port = 3306
     dbname = vmail
     user = vmailadmin
-    password = __CHANGE_ME__
+    password = __DB_PASS_VMAILADMIN__
 }
 dict_server {
     dict quota_clone {
@@ -266,6 +266,11 @@ service auth {
         group = vmail
         mode = 0666
     }
+    # SMTP AUTH for Postfix in another container (inet:dovecot:12345); loopback only on a single server
+    inet_listener auth-postfix {
+        listen = __INTERNAL_LISTEN__
+        port = 12345
+    }
     unix_listener auth-master {
         user = vmail
         group = vmail
@@ -314,13 +319,13 @@ service lmtp {
         mode = 0666
     }
     inet_listener lmtp {
-        listen = 127.0.0.1
+        listen = __INTERNAL_LISTEN__
         port = 24
     }
 }
 service managesieve-login {
     inet_listener sieve {
-        listen = 127.0.0.1
+        listen = __INTERNAL_LISTEN__
         port = 4190
     }
 }
@@ -341,7 +346,7 @@ quota_status_overquota = "552 5.2.2 Mailbox is full"
 service quota-status {
     executable = quota-status -p postfix
     inet_listener quota-status {
-        listen = 127.0.0.1
+        listen = __INTERNAL_LISTEN__
         port = 12340
     }
     client_limit = 1

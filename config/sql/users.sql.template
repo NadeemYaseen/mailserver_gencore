@@ -1,0 +1,51 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- GenCore Mail database users: least privilege per component. Rendered by gencore-render (passwords from .env)
+-- and applied by the installer after gencore-migrate. Safe to run again: it also resets the passwords.
+-- __DB_CLIENT_HOST__: 'localhost' on a single server, the container network ('172.30.0.%') in Docker.
+
+-- Postfix and Dovecot lookups (read only)
+CREATE USER IF NOT EXISTS 'vmail'@'__DB_CLIENT_HOST__';
+ALTER USER 'vmail'@'__DB_CLIENT_HOST__' IDENTIFIED BY '__DB_PASS_VMAIL__';
+GRANT SELECT ON `vmail`.* TO 'vmail'@'__DB_CLIENT_HOST__';
+
+-- admin panel and Dovecot quota/last-login writes
+CREATE USER IF NOT EXISTS 'vmailadmin'@'__DB_CLIENT_HOST__';
+ALTER USER 'vmailadmin'@'__DB_CLIENT_HOST__' IDENTIFIED BY '__DB_PASS_VMAILADMIN__';
+GRANT SELECT, INSERT, UPDATE, DELETE ON `vmail`.* TO 'vmailadmin'@'__DB_CLIENT_HOST__';
+GRANT SELECT, INSERT, UPDATE ON `zcommail`.`user_settings` TO 'vmailadmin'@'__DB_CLIENT_HOST__';
+
+-- webmail: its own database, and only the mailbox columns it needs
+CREATE USER IF NOT EXISTS 'zcommail'@'__DB_CLIENT_HOST__';
+ALTER USER 'zcommail'@'__DB_CLIENT_HOST__' IDENTIFIED BY '__DB_PASS_ZCOMMAIL__';
+GRANT SELECT, INSERT, UPDATE, DELETE ON `zcommail`.* TO 'zcommail'@'__DB_CLIENT_HOST__';
+GRANT SELECT (`active`, `username`, `name`), UPDATE (`modified`, `password`, `passwordlastchange`) ON `vmail`.`mailbox` TO 'zcommail'@'__DB_CLIENT_HOST__';
+GRANT SELECT ON `vmail`.`zcom_shared_access` TO 'zcommail'@'__DB_CLIENT_HOST__';
+GRANT SELECT ON `vmail`.`mailbox_pw_scheme` TO 'zcommail'@'__DB_CLIENT_HOST__';
+
+-- panel: 2FA, audit, settings; sending limits; fail2ban history
+CREATE USER IF NOT EXISTS 'emailpanel_app'@'__DB_CLIENT_HOST__';
+ALTER USER 'emailpanel_app'@'__DB_CLIENT_HOST__' IDENTIFIED BY '__DB_PASS_PANEL__';
+GRANT SELECT, INSERT, UPDATE, DELETE ON `emailpanel`.* TO 'emailpanel_app'@'__DB_CLIENT_HOST__';
+CREATE USER IF NOT EXISTS 'emailpanel_ext'@'__DB_CLIENT_HOST__';
+ALTER USER 'emailpanel_ext'@'__DB_CLIENT_HOST__' IDENTIFIED BY '__DB_PASS_EXT__';
+GRANT SELECT, INSERT, UPDATE, DELETE ON `emailpanel`.`throttle` TO 'emailpanel_ext'@'__DB_CLIENT_HOST__';
+GRANT SELECT, INSERT, UPDATE, DELETE ON `emailpanel`.`throttle_tracking` TO 'emailpanel_ext'@'__DB_CLIENT_HOST__';
+CREATE USER IF NOT EXISTS 'emailpanel_f2b'@'__DB_CLIENT_HOST__';
+ALTER USER 'emailpanel_f2b'@'__DB_CLIENT_HOST__' IDENTIFIED BY '__DB_PASS_F2B__';
+GRANT SELECT, INSERT, UPDATE, DELETE ON `fail2ban`.* TO 'emailpanel_f2b'@'__DB_CLIENT_HOST__';
+
+-- alerts, indexer and DMARC import
+CREATE USER IF NOT EXISTS 'emailpanel_alert'@'__DB_CLIENT_HOST__';
+ALTER USER 'emailpanel_alert'@'__DB_CLIENT_HOST__' IDENTIFIED BY '__DB_PASS_ALERT__';
+GRANT SELECT ON `vmail`.* TO 'emailpanel_alert'@'__DB_CLIENT_HOST__';
+GRANT SELECT, INSERT, UPDATE, DELETE ON `emailpanel`.* TO 'emailpanel_alert'@'__DB_CLIENT_HOST__';
+
+-- maintenance jobs that run as root over the socket on a single server (rate-limit sync, purge, DMARC lookups):
+-- in Docker they use this user instead (GENCORE_DB_USER)
+CREATE USER IF NOT EXISTS 'gencore_maint'@'__DB_CLIENT_HOST__';
+ALTER USER 'gencore_maint'@'__DB_CLIENT_HOST__' IDENTIFIED BY '__DB_PASS_MAINT__';
+GRANT SELECT, INSERT, UPDATE, DELETE ON `vmail`.* TO 'gencore_maint'@'__DB_CLIENT_HOST__';
+GRANT SELECT, INSERT, UPDATE, DELETE ON `emailpanel`.* TO 'gencore_maint'@'__DB_CLIENT_HOST__';
+GRANT SELECT, INSERT, UPDATE, DELETE ON `zcommail`.* TO 'gencore_maint'@'__DB_CLIENT_HOST__';
+GRANT SELECT, INSERT, UPDATE, DELETE ON `fail2ban`.* TO 'gencore_maint'@'__DB_CLIENT_HOST__';
+FLUSH PRIVILEGES;

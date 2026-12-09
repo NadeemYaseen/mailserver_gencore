@@ -17,7 +17,7 @@ function f2b_helper(array $args): array {
 
 function f2b_db(): ?PDO {
     try {
-        $dsn = 'mysql:host=127.0.0.1;port=3306;dbname=fail2ban;charset=utf8mb4';
+        $dsn = 'mysql:host=' . (defined('DB_HOST') ? DB_HOST : '127.0.0.1') . ';port=' . (defined('DB_PORT') ? DB_PORT : 3306) . ';dbname=fail2ban;charset=utf8mb4';
         return new PDO($dsn, F2B_DB_USER, F2B_DB_PASS, [
             PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,

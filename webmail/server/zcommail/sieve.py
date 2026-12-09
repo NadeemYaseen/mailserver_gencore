@@ -34,7 +34,7 @@ class SieveError(Exception):
 
 class Client:
     def __init__(self, user, password):
-        self.sock = socket.create_connection(("127.0.0.1", 4190), timeout=20)
+        self.sock = socket.create_connection((config.SIEVE_HOST, config.SIEVE_PORT), timeout=20)
         self.f = self.sock.makefile("rb")
         self._response()
         self._cmd("STARTTLS")

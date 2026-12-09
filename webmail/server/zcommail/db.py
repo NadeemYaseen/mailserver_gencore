@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Tiny MariaDB helper (one short-lived connection per call over the local socket)."""
+"""Tiny MariaDB helper (one short-lived connection per call; local socket or [db] host)."""
 import contextlib
 
 import pymysql

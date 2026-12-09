@@ -1,1 +1,1 @@
-password = __CHANGE_ME__
+password = "__RSPAMD_UI_PASSWORD_HASH__"

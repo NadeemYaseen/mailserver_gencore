@@ -1,3 +1,3 @@
 [db]
 user = emailpanel_alert
-password = __CHANGE_ME__
+password = __DB_PASS_ALERT__

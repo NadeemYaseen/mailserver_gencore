@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""CalDAV / CardDAV access to the local Radicale (127.0.0.1:5232), always as the signed-in user (owner_only rights).
+"""CalDAV / CardDAV access to Radicale ([dav] host/port, default 127.0.0.1:5232), always as the signed-in user (owner_only rights).
 
 Radicale creates each user's "calendar" and "contacts" collections on first access (predefined_collections).
 """
@@ -8,6 +8,7 @@ import http.client
 import re
 import urllib.parse
 import xml.etree.ElementTree as ET
+from . import config
 
 NS = {"d": "DAV:", "c": "urn:ietf:params:xml:ns:caldav", "card": "urn:ietf:params:xml:ns:carddav",
       "ical": "http://apple.com/ns/ical/", "cs": "http://calendarserver.org/ns/"}
@@ -31,7 +32,7 @@ def request(user, password, method, path, body=None, headers=None, depth=None):
     if body is not None and isinstance(body, str):
         body = body.encode()
     h.update(headers or {})
-    conn = http.client.HTTPConnection("127.0.0.1", 5232, timeout=30)
+    conn = http.client.HTTPConnection(config.DAV_HOST, config.DAV_PORT, timeout=30)
     try:
         conn.request(method, path, body=body, headers=h)
         r = conn.getresponse()

@@ -12,6 +12,10 @@ Every key has a default derived from the host, so a fresh install works without 
   TIMEZONE        IANA zone for reports and times       default: system zone
 
 Installed to /usr/local/lib/python3/dist-packages so `python3 -I` scripts can import it.
+
+Database connections (db_connect): on a single server, root over the local socket (or the given user on
+127.0.0.1). In Docker the environment names the server instead: GENCORE_DB_HOST, GENCORE_DB_PORT, and for
+maintenance jobs GENCORE_DB_USER / GENCORE_DB_PASSWORD.
 """
 import ipaddress
 import os
@@ -64,3 +68,17 @@ def load(path=PATH):
 
 
 SITE = load()
+
+
+def db_connect(database, user=None, password=None, **kw):
+    """pymysql connection to `database`; see the module notes for where it goes."""
+    import pymysql  # only scripts that use the database need it
+    kw.setdefault("charset", "utf8mb4")
+    host = os.environ.get("GENCORE_DB_HOST")
+    if host:
+        return pymysql.connect(host=host, port=int(os.environ.get("GENCORE_DB_PORT", "3306")), database=database,
+                               user=user or os.environ.get("GENCORE_DB_USER", "gencore_maint"),
+                               password=password if user else os.environ.get("GENCORE_DB_PASSWORD", ""), **kw)
+    if user:
+        return pymysql.connect(host="127.0.0.1", port=3306, user=user, password=password or "", database=database, **kw)
+    return pymysql.connect(unix_socket="/run/mysqld/mysqld.sock", user="root", database=database, **kw)

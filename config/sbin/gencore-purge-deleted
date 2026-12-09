@@ -16,14 +16,14 @@ import os
 import shutil
 import sys
 
-import pymysql
+import pymysql  # noqa: F401  (driver used through gencore_site.db_connect)
+from gencore_site import db_connect
 
 ROOT = "/var/vmail/vmail1/"
 
 
 def connect(db):
-    return pymysql.connect(unix_socket="/run/mysqld/mysqld.sock", user="root", database=db,
-                           autocommit=True, charset="utf8mb4")
+    return db_connect(db, autocommit=True)
 
 
 def norm(p):

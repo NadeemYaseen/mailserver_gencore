@@ -1,8 +1,8 @@
 <?php
-define('DB_HOST', '127.0.0.1');
+define('DB_HOST', '__DB_HOST__');
 define('DB_NAME', 'vmail');
 define('DB_USER', 'vmailadmin');
-define('DB_PASS', '__CHANGE_ME__');
+define('DB_PASS', '__DB_PASS_VMAILADMIN__');
 define('PANEL_NAME', 'GenCore Admin');
 define('PANEL_BRAND', 'GenCore');
 define('DEFAULT_TRANSPORT', 'lmtp:unix:private/dovecot-lmtp');

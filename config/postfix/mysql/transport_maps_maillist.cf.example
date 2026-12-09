@@ -1,5 +1,5 @@
-hosts       = 127.0.0.1
+hosts       = __DB_HOST__
 user        = vmail
-password    = __CHANGE_ME__
+password    = __DB_PASS_VMAIL__
 dbname      = vmail
 query       = SELECT maillists.transport FROM maillists,domain WHERE maillists.address='%s' AND maillists.active=1 AND maillists.domain = domain.domain AND domain.active=1

@@ -1,10 +1,10 @@
 [server]
-hosts = 127.0.0.1:5232
+hosts = __DAV_BIND__
 max_content_length = 50000000
 timeout = 30
 [auth]
 type = imap
-imap_host = mail.azzmedical.info:993
+imap_host = __HOSTNAME__:993
 imap_security = tls
 lc_username = True
 cache_logins = True

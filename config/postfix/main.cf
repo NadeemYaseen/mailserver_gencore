@@ -25,7 +25,7 @@ inet_protocols = ipv4
 #mynetworks_style = subnet
 mynetworks_style = host
 #
-mynetworks = 127.0.0.0/8 [::1]/128
+mynetworks = __MYNETWORKS__
 
 # Uncomment the next line to generate "delayed mail" warnings
 #delay_warning_time = 4h
@@ -71,8 +71,8 @@ relayhost =
 cyrus_sasl_config_path = /etc/postfix/sasl
 
 # SMTP server RSA key and certificate in PEM format
-smtpd_tls_key_file = /etc/letsencrypt/live/mail.azzmedical.info/privkey.pem
-smtpd_tls_cert_file = /etc/letsencrypt/live/mail.azzmedical.info/fullchain.pem
+smtpd_tls_key_file = __TLS_KEY__
+smtpd_tls_cert_file = __TLS_CERT__
 # SMTP Server security level: none|may|encrypt
 smtpd_tls_security_level = may
 
@@ -84,15 +84,15 @@ smtp_tls_security_level = may
 # SMTP Client TLS session cache
 smtp_tls_session_cache_database = btree:${data_directory}/smtp_scache
 smtpd_relay_restrictions = permit_mynetworks permit_sasl_authenticated defer_unauth_destination
-myhostname = mail.azzmedical.info
+myhostname = __HOSTNAME__
 inet_interfaces = all
 append_dot_mydomain = no
 disable_vrfy_command = yes
 message_size_limit = 52428800
 milter_default_action = accept
 milter_protocol = 6
-mydomain = azzmedical.info
-non_smtpd_milters = inet:127.0.0.1:11332
+mydomain = __PRIMARY_DOMAIN__
+non_smtpd_milters = __MILTER__
 proxy_read_maps = $canonical_maps $lmtp_generic_maps $local_recipient_maps $mydestination $mynetworks $recipient_bcc_maps $recipient_canonical_maps $relay_domains $relay_recipient_maps $relocated_maps $sender_bcc_maps $sender_canonical_maps $smtp_generic_maps $smtpd_sender_login_maps $transport_maps $virtual_alias_domains $virtual_alias_maps $virtual_mailbox_domains $virtual_mailbox_maps $sender_dependent_relayhost_maps
 recipient_bcc_maps = proxy:mysql:/etc/postfix/mysql/recipient_bcc_maps_user.cf proxy:mysql:/etc/postfix/mysql/recipient_bcc_maps_domain.cf
 relay_domains = $mydestination proxy:mysql:/etc/postfix/mysql/relay_domains.cf
@@ -103,10 +103,10 @@ smtpd_data_restrictions = reject_unauth_pipelining
 smtpd_forbid_bare_newline = yes
 smtpd_helo_required = yes
 smtpd_helo_restrictions = permit_mynetworks permit_sasl_authenticated reject_non_fqdn_helo_hostname reject_invalid_helo_hostname
-smtpd_milters = inet:127.0.0.1:11332
-smtpd_recipient_restrictions = reject_non_fqdn_recipient reject_unlisted_recipient permit_mynetworks permit_sasl_authenticated reject_unauth_destination check_policy_service inet:127.0.0.1:12340
+smtpd_milters = __MILTER__
+smtpd_recipient_restrictions = reject_non_fqdn_recipient reject_unlisted_recipient permit_mynetworks permit_sasl_authenticated reject_unauth_destination check_policy_service __QUOTA_STATUS__
 smtpd_sasl_auth_enable = no
-smtpd_sasl_path = private/dovecot-auth
+smtpd_sasl_path = __SASL_PATH__
 smtpd_sasl_security_options = noanonymous
 smtpd_sasl_tls_security_options = noanonymous
 smtpd_sasl_type = dovecot
@@ -127,5 +127,5 @@ virtual_mailbox_domains = proxy:mysql:/etc/postfix/mysql/virtual_mailbox_domains
 virtual_mailbox_limit = 0
 virtual_mailbox_maps = proxy:mysql:/etc/postfix/mysql/virtual_mailbox_maps.cf proxy:mysql:/etc/postfix/mysql/virtual_mailbox_maps_maillist.cf
 virtual_minimum_uid = 2000
-virtual_transport = lmtp:unix:private/dovecot-lmtp
+virtual_transport = __LMTP_TRANSPORT__
 virtual_uid_maps = static:2000

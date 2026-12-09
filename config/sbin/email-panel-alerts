@@ -11,7 +11,7 @@ events by email (local sendmail) and optionally Telegram.
 """
 import configparser
 
-from gencore_site import SITE  # /etc/gencore/site.conf (F-03)
+from gencore_site import SITE, db_connect  # /etc/gencore/site.conf (F-03)
 import fcntl
 import ipaddress
 import json
@@ -215,8 +215,7 @@ def main():
 
     cfg = configparser.ConfigParser()
     cfg.read(CONF)
-    db = pymysql.connect(host="127.0.0.1", user=cfg["db"]["user"], password=cfg["db"]["password"],
-                         database="emailpanel", charset="utf8mb4", autocommit=True)
+    db = db_connect("emailpanel", cfg["db"]["user"], cfg["db"]["password"], autocommit=True)
     cur = db.cursor()
     if "--seed-lastip" in sys.argv:
         print(json.dumps({"ok": True, "message": "seeded last IP for %d mailboxes" % seed_lastip(cur)}))

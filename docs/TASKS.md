@@ -76,10 +76,10 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 |---|---|---|---|
 | D-01 | Docker on a separate clean machine for install tests (you); dev server converts at D-11 | You | S |
 | D-02 | Images: postfix, dovecot, rspamd, redis, clamd, mariadb, web(ACME), panel, webmail, dav | Dev | XL |
-| D-03 | Config templating from `.env` (entrypoints render `config/*.example`) | Dev | L |
+| D-03 | Config templating from `.env` (entrypoints render `config/*.example`) — 🟡 renderer `gencore-render`, all templates use named placeholders (round-trip identical to live), single-server defaults, DB users template, every service endpoint configurable in code; Docker defaults come with D-02 | Dev | L |
 | D-04 | `controller`, `guard` (nftables bans), `cron` containers | Dev | L |
 | D-05 | `./gencore install | update | backup | restore` CLI | Dev | L |
-| D-06 | DB migrations framework (idempotent, versioned) | Dev | M |
+| D-06 | ~~DB migrations framework~~ ✅ `config/sql/schema/0000-baseline.sql` (checked column-for-column against live) + `config/sbin/gencore-migrate` (checksums, adopts existing installs); tested fresh / re-run / new / edited / adopt | Dev | M |
 | D-07 | **Setup wizard** with live DNS checklist (+ optional Cloudflare API) | Dev | L |
 | D-08 | Panel: Update button; Backup page (download archive, destinations via rclone/SFTP/S3/path, schedule, retention, test restore, alerts) | Dev | L |
 | D-08b | `gencore backup` → encrypted portable `.tar.zst` + manifest; `gencore restore`; optional restic incremental | Dev | L |

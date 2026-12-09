@@ -1,0 +1,75 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# GenCore Mail database migrations (roadmap D-06): versioned, recorded, each applied once.
+#   gencore-migrate             apply what is missing (baseline on an empty server, then migrations/NNNN-*.sql in order)
+#   gencore-migrate --status    list migrations and whether they are applied (changes nothing)
+# Applied versions are recorded in emailpanel.schema_migrations with a SHA-256 of the file. A recorded file that has
+# changed since is reported and stops the run: write a new migration instead of editing an applied one.
+# A server that already has the GenCore tables but no record (installed before D-06) adopts the baseline without
+# running it. Environment: GENCORE_SQL_DIR (default /usr/share/gencore/sql), MARIADB (client command, default
+# "mariadb"; e.g. "mariadb -h db -u root" in Docker, with the password in MYSQL_PWD or a defaults file).
+set -euo pipefail
+
+SQL_DIR=${GENCORE_SQL_DIR:-/usr/share/gencore/sql}
+read -r -a DB <<<"${MARIADB:-mariadb}"
+MODE=${1:-apply}
+case "$MODE" in apply|--status) ;; *) sed -n '3,10p' "$0"; exit 2;; esac
+[ -f "$SQL_DIR/schema/0000-baseline.sql" ] || { echo "no baseline in $SQL_DIR/schema" >&2; exit 1; }
+
+q() { "${DB[@]}" -N -B -e "$1"; }
+sha() { sha256sum "$1" | cut -d' ' -f1; }
+record() { q "INSERT INTO emailpanel.schema_migrations (version, checksum) VALUES ('$1', '$2')"; }
+
+q "SELECT 1" >/dev/null || { echo "cannot reach the database" >&2; exit 1; }
+has_tables=$(q "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'vmail' AND table_name = 'mailbox'")
+has_record=$(q "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'emailpanel' AND table_name = 'schema_migrations'")
+
+create_record_table() {
+  q "CREATE DATABASE IF NOT EXISTS emailpanel CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+     CREATE TABLE IF NOT EXISTS emailpanel.schema_migrations (
+       version varchar(100) NOT NULL PRIMARY KEY,
+       checksum char(64) NOT NULL,
+       applied_at datetime NOT NULL DEFAULT current_timestamp()
+     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+}
+
+# every version in order: the baseline first, then migrations by number
+versions() {
+  echo "schema/0000-baseline.sql"
+  if [ -d "$SQL_DIR/migrations" ]; then
+    find "$SQL_DIR/migrations" -maxdepth 1 -name '[0-9][0-9][0-9][0-9]-*.sql' -printf 'migrations/%f\n' | sort
+  fi
+}
+name() { basename "$1" .sql; }
+
+if [ "$MODE" = --status ]; then
+  for v in $(versions); do
+    st="pending"
+    if [ "$has_record" = 1 ]; then
+      c=$(q "SELECT checksum FROM emailpanel.schema_migrations WHERE version = '$(name "$v")'")
+      if [ -n "$c" ]; then st="applied"; [ "$c" = "$(sha "$SQL_DIR/$v")" ] || st="applied, FILE CHANGED SINCE"; fi
+    elif [ "$has_tables" = 1 ] && [ "$v" = schema/0000-baseline.sql ]; then st="present (will be adopted)"; fi
+    printf '%-50s %s\n' "$(name "$v")" "$st"
+  done
+  exit 0
+fi
+
+n=0
+create_record_table
+if [ "$has_record" = 0 ] && [ "$has_tables" = 1 ]; then
+  record 0000-baseline "$(sha "$SQL_DIR/schema/0000-baseline.sql")"
+  echo "adopted existing schema as 0000-baseline"
+fi
+for v in $(versions); do
+  id=$(name "$v"); f="$SQL_DIR/$v"
+  c=$(q "SELECT checksum FROM emailpanel.schema_migrations WHERE version = '$id'")
+  if [ -n "$c" ]; then
+    [ "$c" = "$(sha "$f")" ] || { echo "$id was applied but its file has changed: add a new migration instead" >&2; exit 1; }
+    continue
+  fi
+  echo "applying $id"
+  "${DB[@]}" < "$f"
+  record "$id" "$(sha "$f")"
+  n=$((n + 1))
+done
+echo "database up to date ($n applied)"

@@ -2,9 +2,17 @@
 
 A snapshot of the live server's configuration (mail.azzmedical.info, Debian 13), taken on 2026-12-08.
 
-- Files ending in **`.example` had every credential replaced** with a placeholder: `__VMAIL_RO__`, `__VMAIL_ADMIN__`, `__ZCOMMAIL__`, `__EP_*__` (named after the keys in `/root/.gencore-secrets` on the server) or `__CHANGE_ME__`.
+- **These files are templates (D-03).** Every credential and every host-specific value is a named placeholder
+  `__NAME__`, filled by `sbin/gencore-render` from the environment (the installer's `.env`) and a defaults file:
+  `gencore/render-defaults.server.env` for a single server, the Docker defaults for containers. Rendering with the
+  single-server defaults reproduces the dev server's live files (checked 2026-12-09). A placeholder with no value
+  stops the render, so a half-filled file never goes live. `gencore-render --list config` shows every name.
+- Passwords: `DB_PASS_VMAIL` (Postfix/Dovecot lookups), `DB_PASS_VMAILADMIN` (panel, Dovecot writes),
+  `DB_PASS_ZCOMMAIL` (webmail), `DB_PASS_PANEL`, `DB_PASS_EXT`, `DB_PASS_F2B`, `DB_PASS_ALERT`, `DB_PASS_MAINT`,
+  `RSPAMD_UI_PASSWORD_HASH`. DB users and grants: `sql/users.sql.template`; schema: `sql/` (see its README).
 - Not included on purpose: DKIM private keys, the VAPID private key, TLS keys, `/root/.gencore-secrets`, and the real admin IP allow list.
-- These files document the current bare-metal install. In v0.2 they become templates rendered by the containers' entrypoints from `.env` (see `docs/ROADMAP.md`).
+- Code finds other services through settings with single-server defaults: `GENCORE_DB_HOST` (scripts, via
+  `gencore_site.db_connect`), `DB_HOST` (panel), `[db] host`, `[mail] relay_host/sieve_host`, `[dav] host` (webmail).
 
 | Folder | Live path |
 |---|---|

@@ -1,10 +1,10 @@
 # GenCore site settings: /etc/gencore/site.conf (KEY=value; read by the panel, the webmail and the root scripts).
 # Every key is optional: the defaults come from the host name and system settings.
-HOSTNAME=mail.example.com
-PRIMARY_DOMAIN=example.com
-ADMIN_EMAIL=postmaster@example.com
+HOSTNAME=__HOSTNAME__
+PRIMARY_DOMAIN=__PRIMARY_DOMAIN__
+ADMIN_EMAIL=__ADMIN_EMAIL__
 # This server's public IP(s), for blacklist/reputation checks
-PUBLIC_IPS=__PUBLIC_IP__
+PUBLIC_IPS=__PUBLIC_IPS__
 # Networks shown as "office" in the panel and offered for mailbox IP locks
 OFFICE_NETS=192.168.0.0/16
-TIMEZONE=UTC
+TIMEZONE=__TIMEZONE__

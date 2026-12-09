@@ -15,7 +15,7 @@ Retention: 90 days.
 """
 import configparser
 
-from gencore_site import SITE  # /etc/gencore/site.conf (F-03)
+from gencore_site import SITE, db_connect  # /etc/gencore/site.conf (F-03)
 import fcntl
 import glob
 import gzip
@@ -456,8 +456,7 @@ def main():
         return
     cfg = configparser.ConfigParser()
     cfg.read(CONF)
-    db = pymysql.connect(host="127.0.0.1", user=cfg["db"]["user"], password=cfg["db"]["password"],
-                         database="emailpanel", charset="utf8mb4", autocommit=False)
+    db = db_connect("emailpanel", cfg["db"]["user"], cfg["db"]["password"], autocommit=False)
     cur = db.cursor()
     try:
         with open(STATE) as f:

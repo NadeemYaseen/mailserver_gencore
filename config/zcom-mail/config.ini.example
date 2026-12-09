@@ -1,15 +1,17 @@
 [db]
-socket = /run/mysqld/mysqld.sock
+host = __DB_HOST__
 user = zcommail
-password = __CHANGE_ME__
+password = __DB_PASS_ZCOMMAIL__
 name = zcommail
 
 [mail]
-imap_host = 127.0.0.1
+imap_host = __IMAP_HOST__
 imap_port = 993
-smtp_host = 127.0.0.1
+smtp_host = __SMTP_HOST__
 smtp_port = 587
-domains = azzmedical.info
+domains = __MAIL_DOMAINS__
+relay_host = __RELAY_HOST__
+sieve_host = __SIEVE_HOST__
 
 [app]
 session_hours = 12
@@ -19,6 +21,10 @@ auth_log = /var/log/zcom-mail/auth.log
 [brand]
 app_name = GenCore Mail
 org_name = GenCore
-support_email = postmaster@azzmedical.info
+support_email = __ADMIN_EMAIL__
 windows_app = no
 full_guide = no
+
+[dav]
+host = __DAV_HOST__
+port = 5232

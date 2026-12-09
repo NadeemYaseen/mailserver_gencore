@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Fill __NAME__ placeholders in GenCore config templates (roadmap D-03).
+
+  gencore-render [--defaults FILE]... [--mode 0640] SRC DST        one file
+  gencore-render [--defaults FILE]... SRC_DIR DST_DIR              every file below SRC_DIR (".example" dropped)
+  gencore-render --list SRC...                                     print the placeholder names used
+
+Values come from the environment first, then from the --defaults files (KEY=value lines, later files win).
+A placeholder with no value is an error and nothing is written, so a half-configured file never goes live.
+PHP's own __DIR__/__FILE__/... are left alone. Files are written atomically (temp file + rename).
+"""
+import argparse
+import os
+import re
+import sys
+import tempfile
+
+PH = re.compile(r"__([A-Z][A-Z0-9_]*[A-Z0-9])__")
+PHP_MAGIC = {"DIR", "FILE", "LINE", "CLASS", "FUNCTION", "METHOD", "NAMESPACE", "TRAIT", "PROPERTY", "COMPILER_HALT_OFFSET"}
+
+
+def read_defaults(paths):
+    vals = {}
+    for p in paths:
+        with open(p, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                vals[k.strip()] = v.strip()
+    return vals
+
+
+def names(text):
+    return {m.group(1) for m in PH.finditer(text)} - PHP_MAGIC
+
+
+def render(text, values, src):
+    missing = sorted(n for n in names(text) if n not in values)
+    if missing:
+        raise SystemExit("%s: no value for %s" % (src, ", ".join(missing)))
+    return PH.sub(lambda m: m.group(0) if m.group(1) in PHP_MAGIC else values[m.group(1)], text)
+
+
+def write(dst, text, mode, like):
+    d = os.path.dirname(os.path.abspath(dst))
+    os.makedirs(d, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=d, prefix=".render-")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.chmod(tmp, mode if mode is not None else (os.stat(like).st_mode & 0o7777))
+        os.replace(tmp, dst)
+    except BaseException:
+        os.unlink(tmp)
+        raise
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--defaults", action="append", default=[])
+    ap.add_argument("--mode", type=lambda s: int(s, 8))
+    ap.add_argument("--list", action="store_true")
+    ap.add_argument("paths", nargs="+")
+    a = ap.parse_args()
+
+    if a.list:
+        found = set()
+        for p in a.paths:
+            for root, _, files in (os.walk(p) if os.path.isdir(p) else [("", None, [p])]):
+                for fn in files:
+                    with open(os.path.join(root, fn), encoding="utf-8", errors="replace") as f:
+                        found |= names(f.read())
+        print("\n".join(sorted(found)))
+        return
+    if len(a.paths) != 2:
+        ap.error("give SRC and DST")
+    values = read_defaults(a.defaults)
+    values.update({k: v for k, v in os.environ.items() if PH.fullmatch("__%s__" % k)})
+    src, dst = a.paths
+    jobs = []
+    if os.path.isdir(src):
+        for root, _, files in os.walk(src):
+            for fn in sorted(files):
+                s = os.path.join(root, fn)
+                rel = os.path.relpath(s, src)
+                jobs.append((s, os.path.join(dst, rel[:-8] if rel.endswith(".example") else rel)))
+    else:
+        jobs.append((src, dst))
+    # render everything first: one missing value must not leave some files new and others old
+    out = []
+    for s, d in jobs:
+        with open(s, encoding="utf-8") as f:
+            out.append((d, render(f.read(), values, s), s))
+    for d, text, s in out:
+        write(d, text, a.mode, s)
+    print("rendered %d file(s) into %s" % (len(out), dst), file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()

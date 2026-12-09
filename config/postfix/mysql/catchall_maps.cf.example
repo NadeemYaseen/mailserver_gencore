@@ -1,5 +1,5 @@
-hosts       = 127.0.0.1
+hosts       = __DB_HOST__
 user        = vmail
-password    = __CHANGE_ME__
+password    = __DB_PASS_VMAIL__
 dbname      = vmail
 query       = SELECT forwardings.forwarding FROM forwardings,domain WHERE forwardings.address='%d' AND '%u' NOT LIKE '%%+%%' AND forwardings.address=domain.domain AND forwardings.active=1 AND domain.active=1 AND domain.backupmx=0

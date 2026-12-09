@@ -1,5 +1,5 @@
-hosts       = 127.0.0.1
+hosts       = __DB_HOST__
 user        = vmail
-password    = __CHANGE_ME__
+password    = __DB_PASS_VMAIL__
 dbname      = vmail
 query       = SELECT forwardings.forwarding FROM forwardings,alias_domain,domain WHERE alias_domain.alias_domain='%d' AND forwardings.address=CONCAT('%u', '@', alias_domain.target_domain) AND alias_domain.target_domain=domain.domain AND forwardings.active=1 AND alias_domain.active=1 AND domain.backupmx=0

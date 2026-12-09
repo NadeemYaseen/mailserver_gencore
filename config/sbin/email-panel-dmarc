@@ -23,7 +23,8 @@ import time
 import zipfile
 import xml.etree.ElementTree as ET
 
-import pymysql
+import pymysql  # noqa: F401  (driver used through gencore_site.db_connect)
+from gencore_site import db_connect
 
 sys.path.insert(0, "/usr/local/lib/email-panel")
 import epgeo  # noqa: E402
@@ -165,9 +166,9 @@ def main():
         return
     cfg = configparser.ConfigParser()
     cfg.read(CONF)
-    db = pymysql.connect(host="127.0.0.1", user=cfg["db"]["user"], password=cfg["db"]["password"], database="emailpanel", charset="utf8mb4", autocommit=False)
+    db = db_connect("emailpanel", cfg["db"]["user"], cfg["db"]["password"], autocommit=False)
     cur = db.cursor()
-    vm = pymysql.connect(unix_socket="/run/mysqld/mysqld.sock", user="root", database="vmail", charset="utf8mb4").cursor()
+    vm = db_connect("vmail").cursor()
     cur.execute("SELECT k FROM dmarc_seen")
     seen = {r[0] for r in cur.fetchall()}
     geo = {}
