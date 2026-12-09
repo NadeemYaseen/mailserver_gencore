@@ -12,6 +12,10 @@ sievec /var/vmail/sieve/dovecot.sieve
 render zcom-mail/config.ini.example /etc/zcom-mail/config.ini 0600
 install -d -o zcommail -g zcommail /var/lib/zcom-mail /var/lib/zcom-mail/scheduled /var/lib/zcom-mail/uploads
 install -d -m 0755 "${GENCORE_VAPID_DIR:-/etc/zcom-mail}"
+# push keys (also after a restore): private for root (push), public readable by the webmail container
+V=${GENCORE_VAPID_DIR:-/etc/zcom-mail}
+[ ! -f "$V/vapid_private.pem" ] || { chown root:root "$V/vapid_private.pem"; chmod 0600 "$V/vapid_private.pem"; }
+[ ! -f "$V/vapid_public.txt" ] || chmod 0644 "$V/vapid_public.txt"
 wait_file "$TLS_CERT"
 doveconf -n >/dev/null
 
