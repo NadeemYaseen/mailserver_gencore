@@ -28,7 +28,7 @@ done
 note "ruff (errors only)"
 if have ruff; then
   # E9 syntax, F63/F7 invalid comparisons and statements, F82 undefined names
-  ruff check --no-cache --select E9,F63,F7,F82 --extension '=python' "${PY[@]}" || fail=1
+  ruff check --no-cache --select E9,F63,F7,F82 "${PY[@]}" || fail=1
 else echo "ruff not installed, skipped"; fi
 
 note "shellcheck (${#SH[@]} files, errors only)"
