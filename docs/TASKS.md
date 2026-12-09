@@ -53,8 +53,8 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 | F-12 | ~~iRedAdmin/Roundcube leftovers~~ ✅ RC code, iRedAdmin log source, jail label removed. Found: bulk password reset did not end webmail sessions (fixed); nothing purged deleted mailboxes' mail (new `gencore-purge-deleted`, daily) | Dev | S | done 2026-12-09 |
 | F-13 | Rename internals `zcom-mail`/`zcommail` → `gencore-*` (code, units, paths) | Dev | M | F-03 |
 | F-14 | ~~"Gen Core" → "GenCore"~~ ✅ code, live brand settings; panel shows "GenCore Admin" | Dev | S | done 2026-12-09 |
-| F-15 | `CHANGELOG.md`, `VERSION`, release script | Dev | S | |
-| F-16 | Deploy-from-repo script for the live VM (until Docker) | Dev | M | F-03 |
+| F-15 | ~~CHANGELOG, VERSION, release script~~ ✅ `tools/release.sh <ver>` (tag + GitHub release from the changelog section) | Dev | S | done 2026-12-09 |
+| F-16 | ~~Deploy-from-repo script~~ ✅ `tools/deploy-live.sh` (`--check` drift, `--apply` backup+validate+reload, `--pull`) | Dev | M | done 2026-12-09; code only, configs stay `*.example` until F-03 |
 | F-17 | ~~Licence + SPDX headers~~ ✅ GPL-3.0; SPDX on 69 source files (live copies synced) | Dev | S | done 2026-12-09 |
 
 ## v0.1b: New webmail frontend (Jan–Feb 2027)

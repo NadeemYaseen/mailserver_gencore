@@ -1,0 +1,31 @@
+# Changelog
+
+All notable changes to GenCore Mail. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow SemVer (`0.x` until 1.0).
+Release with `tools/release.sh <version>` (it reads the section for that version below).
+
+## [Unreleased]
+
+### Added
+- Sending limits are enforced: Rspamd plugin `gencore_limits` applies the panel's per-mailbox, per-domain and default limits (messages per hour/day, recipients per message, message size); live usage shows in the panel.
+- Encrypted off-site backup (`gencore-offsite-backup`) to a private GitHub release, with `gencore-offsite-restore`.
+- `gencore-purge-deleted`: mail of deleted mailboxes is really removed after the 90-day keep period.
+- CalDAV/CardDAV usable from outside the office, protected by fail2ban jail `gencore-dav` and a rate limit.
+- New help and privacy pages (`/help`, `/privacy`).
+- CI: lint (PHP, Python, shell) and secret scanning on every push.
+
+### Changed
+- Product name shown as "GenCore" / "GenCore Mail" / "GenCore Admin".
+- Mailing-list screens hidden until mailing lists ship (v0.5).
+- Dovecot limits raised for about 2,000 concurrent connections.
+
+### Fixed
+- Panel fail2ban whitelist editor wrote to a missing file and could not remove single IPs.
+- Bulk password reset now signs users out of GenCore Mail.
+- Blacklist and reputation checks used a wrong server IP; installer networks were trusted by alerts.
+- Daily logrotate failure for Dovecot logs.
+
+### Removed
+- Roundcube and iRedAdmin leftovers; the hard-coded 200/hour Rspamd rule.
+
+### Security
+- Installer SSH key and networks removed, SSH key-only, all database passwords rotated.
