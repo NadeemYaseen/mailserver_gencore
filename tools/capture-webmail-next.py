@@ -107,7 +107,7 @@ def run(b, theme, mobile):
                         is_mobile=mobile, has_touch=mobile, timezone_id="Asia/Karachi")
     pg = ctx.new_page()
     pg.goto(BASE)
-    pg.wait_for_selector(".signin-card")
+    pg.wait_for_selector(".signin-form")
     pg.wait_for_timeout(300)
     pg.screenshot(path=os.path.join(OUT, kind + "-01-sign-in.png"))
     done.append(kind + "-01-sign-in")

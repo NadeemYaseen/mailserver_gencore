@@ -10,7 +10,7 @@ All 78 reference screens are reproduced. Differences are deliberate:
 | Screen | First app | New app |
 |---|---|---|
 | Brand | "Gen Core Mail", Google-blue accent, envelope logo | "GenCore Mail", GenCore blue (#0054a6), own G-envelope logo and icon set |
-| 01 sign-in | Same card | Adds the support address |
+| 01 sign-in | Centred card | Brand panel + form like the admin sign-in (strip on phones), show-password, support address |
 | 16 reading pane | Menu with "right / bottom / off" | One toggle (right / off): `16-reading-pane-off` instead of `16-reading-pane-menu` |
 | 17 help | In-app help pages | Same idea, rewritten text (`#/help`) |
 | 28 phones | Says calendar sync is office-only | `/dav` is public since 2026-12-09: note removed; adds mail-app settings |
