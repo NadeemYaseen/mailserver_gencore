@@ -7,6 +7,8 @@
 #   tools/deploy-live.sh --webmail-next   build webmail/next and sync it to /opt/zcom-mail/web-next (backup first)
 # Only code is deployed. Real configs (config.php, config.ini, *.cf ...) stay on the server: the repo holds
 # *.example templates for them. Run as root on the server.
+# HOLD="config/rspamd/*" tools/deploy-live.sh --apply   deploy everything except matching repo paths (e.g. files that
+# would reload a core mail service: Claude asks the owner first), they stay listed by --check.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 MODE=${1:---check}
@@ -53,6 +55,8 @@ case "$MODE" in
     B=/root/deploy-backups/$(date +%F_%H%M%S); changed=()
     while read -r f l; do
       [ -e "$l" ] && cmp -s "$f" "$l" && continue
+      # shellcheck disable=SC2053
+      if [ -n "${HOLD:-}" ] && [[ "$f" == $HOLD ]]; then echo "held back: $f"; continue; fi
       changed+=("$f $l")
     done < <(pairs)
     [ ${#changed[@]} -gt 0 ] || { echo "nothing to deploy"; exit 0; }

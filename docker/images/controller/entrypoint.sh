@@ -29,6 +29,7 @@ GENCORE_DB_HOST=mariadb
 GENCORE_DB_USER=gencore_maint
 GENCORE_DB_PASSWORD=$DB_PASS_MAINT
 GENCORE_LIMITS_MAP=/var/lib/gencore/maps/gencore_limits.map
+GENCORE_REDIS_HOST=redis
 GENCORE_PROJECT=$GENCORE_PROJECT
 */2 * * * * root email-panel-alerts >>/proc/1/fd/1 2>&1
 1-59/2 * * * * root email-panel-indexer >>/proc/1/fd/1 2>&1
@@ -43,7 +44,7 @@ CRON
 )
 # the same values for the controller daemon's helpers
 export GENCORE_DB_HOST=mariadb GENCORE_DB_USER=gencore_maint GENCORE_DB_PASSWORD=$DB_PASS_MAINT
-export GENCORE_LIMITS_MAP=/var/lib/gencore/maps/gencore_limits.map
+export GENCORE_LIMITS_MAP=/var/lib/gencore/maps/gencore_limits.map GENCORE_REDIS_HOST=redis
 wait_for mariadb 3306
 gencore-ratelimit-sync || log "first rate-limit sync failed (retried every minute)"
 gencore-cert-reload || true

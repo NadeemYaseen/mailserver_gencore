@@ -107,6 +107,7 @@ function layout_start(string $title, string $active_page = '', array $opt = []):
           <?php if ($GA): ?><?= $nav('domains', 'domains.php', 'list', 'All domains') ?><?php endif; ?>
           <?= $group('Mail flow') ?>
           <?= $nav('maillog', 'maillog.php', 'search', 'Mail Log') ?>
+          <?= $nav('senderlists', 'lists.php', 'shield', 'Allow & block lists') ?>
           <?php if ($GA): ?>
           <?= $nav('queue', 'queue.php', 'queue', 'Queue', $queue ? (string)$queue : '', $queue > 50 ? 'bg-warning text-warning-fg' : 'bg-secondary-lt') ?>
           <?= $group('Security') ?>

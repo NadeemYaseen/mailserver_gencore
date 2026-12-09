@@ -92,7 +92,7 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 | ID | Task | Who | Size |
 |---|---|---|---|
 | M-01 | Quarantine (Rspamd → DB, panel + webmail, user digest, release) | Dev | XL |
-| M-02 | Allow/block lists global/domain/user (Rspamd multimap) | Dev | M |
+| M-02 | ~~Allow/block lists global/domain/user (Rspamd multimap)~~ ✅ panel → Allow & block lists (address, @domain, IP/range; server, domain or mailbox; domain admins for their domains; hit counts); table `sender_lists` (migration 0002) → `gencore-ratelimit-sync` → `gencore_lists.map` → Lua plugin `gencore_lists` (most specific wins; allow needs SPF/DMARC not failing). CI scans with rspamc. **Dev server: plugin not yet loaded** (needs an Rspamd reload: owner to approve; `HOLD` in deploy-live) | Dev | M |
 | M-03 | Spam thresholds per domain/user (Rspamd settings) | Dev | M |
 | M-04 | App passwords (2nd Dovecot passdb) + user 2FA in webmail | Dev | L |
 | M-05 | ~~Password policy~~ ✅ panel → Policies (length, character kinds, passphrase exemption, mailbox name, common passwords); enforced in the panel (new, change, import, Generate) and GenCore Mail (`/api/password-policy`, view `emailpanel.password_policy`, migration 0001); CI checks the webmail follows it | Dev | S |

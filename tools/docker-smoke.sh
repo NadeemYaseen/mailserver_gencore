@@ -136,6 +136,19 @@ echo "$q" | grep '"ok":true' >/dev/null || fail "controller queue call: $q"
 "${DC[@]}" exec -T controller bash -c 'export GENCORE_DB_HOST=mariadb GENCORE_DB_USER=gencore_maint GENCORE_DB_PASSWORD=$DB_PASS_MAINT; email-panel-indexer && email-panel-alerts' || fail "indexer/alerts run"
 "${DC[@]}" exec -T rspamd grep -q '@\.' /etc/rspamd/local.d/gencore_limits.map || fail "rate-limit map not written"
 "${DC[@]}" exec -T controller systemctl is-active postfix dovecot nginx mariadb >/dev/null || fail "service states"
+# allow & block lists (M-02): panel table -> sync -> map -> Rspamd plugin gencore_lists
+sql_q "INSERT INTO emailpanel.sender_lists (owner, kind, pattern) VALUES ('@.', 'block', 'evil@spam.test'), ('$USER1', 'allow', '@friend.test')" >/dev/null
+sync_maps() { "${DC[@]}" exec -T controller bash -c 'export GENCORE_DB_HOST=mariadb GENCORE_DB_USER=gencore_maint GENCORE_DB_PASSWORD=$DB_PASS_MAINT GENCORE_LIMITS_MAP=/var/lib/gencore/maps/gencore_limits.map GENCORE_REDIS_HOST=redis; gencore-ratelimit-sync'; }
+sync_maps || fail "sync with lists"
+"${DC[@]}" exec -T rspamd grep 'evil@spam.test' /etc/rspamd/local.d/gencore_lists.map >/dev/null || fail "lists map not written"
+scan() { printf 'From: %s\r\nTo: %s\r\nSubject: list test\r\nMessage-ID: <%s@test>\r\n\r\nhello\r\n' "$1" "$2" "$RANDOM" \
+  | "${DC[@]}" exec -T rspamd rspamc --from "$1" --rcpt "$2" --ip 198.51.100.7 --helo mx.example.net; }
+for _ in $(seq 30); do r=$(scan evil@spam.test "$USER2"); grep GENCORE_BLOCKLIST >/dev/null <<<"$r" && break; sleep 5; done
+grep 'Action: reject' >/dev/null <<<"$r" && grep GENCORE_BLOCKLIST >/dev/null <<<"$r" || fail "block list not applied: $r"
+r=$(scan friend@friend.test "$USER1"); grep GENCORE_ALLOWLIST >/dev/null <<<"$r" || fail "allow list not applied: $r"
+r=$(scan friend@friend.test "$USER2"); grep 'GENCORE_' >/dev/null <<<"$r" && fail "alice's allow list applied to bob: $r"
+sync_maps; [ "$(sql_q "SELECT hits FROM emailpanel.sender_lists WHERE pattern = 'evil@spam.test'")" -ge 1 ] || fail "list hits not counted"
+sql_q "DELETE FROM emailpanel.sender_lists" >/dev/null
 echo "controller ok"
 
 echo "== guard"

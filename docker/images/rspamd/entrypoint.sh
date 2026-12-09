@@ -18,8 +18,11 @@ else
   rm -f /etc/rspamd/local.d/antivirus.conf    # virus scanning off (small servers): enable with CLAMAV=yes
 fi
 # limits map: written by the cron container through the shared volume; an empty map means defaults only
-install -d /var/lib/gencore/maps && touch /var/lib/gencore/maps/gencore_limits.map
-ln -sfn /var/lib/gencore/maps/gencore_limits.map /etc/rspamd/local.d/gencore_limits.map
+install -d /var/lib/gencore/maps
+for m in gencore_limits gencore_lists; do      # sending limits; allow/block lists (M-02)
+  touch "/var/lib/gencore/maps/$m.map"
+  ln -sfn "/var/lib/gencore/maps/$m.map" "/etc/rspamd/local.d/$m.map"
+done
 install -d -o _rspamd -g _rspamd /var/lib/rspamd /var/lib/rspamd/dkim
 chown -R _rspamd:_rspamd /var/lib/rspamd /etc/rspamd/local.d
 wait_for redis 6379
