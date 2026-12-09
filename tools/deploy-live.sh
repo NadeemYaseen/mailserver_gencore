@@ -4,6 +4,7 @@
 #   tools/deploy-live.sh            --check: list files that differ between repo and live (changes nothing)
 #   tools/deploy-live.sh --apply    copy changed files to live (backup first), validate, reload what changed
 #   tools/deploy-live.sh --pull F   copy one live file back into the repo (for a hotfix made on the server)
+#   tools/deploy-live.sh --webmail-next   build webmail/next and sync it to /opt/zcom-mail/web-next (backup first)
 # Only code is deployed. Real configs (config.php, config.ini, *.cf ...) stay on the server: the repo holds
 # *.example templates for them. Run as root on the server.
 set -euo pipefail
@@ -87,5 +88,19 @@ case "$MODE" in
     done < <(pairs)
     echo "$want is not a deployed file" >&2; exit 1;;
 
-  *) sed -n '3,8p' "$0"; exit 2;;
+  --webmail-next)
+    [ "$(id -u)" -eq 0 ] || { echo "run as root" >&2; exit 1; }
+    dst=/opt/zcom-mail/web-next
+    (cd webmail/next && npm ci --ignore-scripts --no-audit --no-fund >/dev/null && npm run build >/dev/null)
+    [ -s webmail/next/dist/index.html ] || { echo "build produced no index.html" >&2; exit 1; }
+    if [ -d "$dst" ]; then B=/root/deploy-backups/$(date +%F_%H%M%S); mkdir -p "$B"; chmod 700 "$B"; tar -C /opt/zcom-mail -czf "$B/web-next.tgz" web-next; echo "backup: $B/web-next.tgz"; fi
+    mkdir -p "$dst"
+    # assets first (hashed names, new ones must exist before index.html points at them), old ones removed last
+    rsync -r --chmod=D755,F644 --exclude index.html webmail/next/dist/ "$dst/"
+    install -m 644 webmail/next/dist/index.html "$dst/index.html"
+    rsync -r --delete --chmod=D755,F644 webmail/next/dist/ "$dst/"
+    chown -R root:root "$dst"
+    echo "deployed webmail/next to $dst ($(find "$dst" -type f | wc -l) files)";;
+
+  *) sed -n '3,9p' "$0"; exit 2;;
 esac

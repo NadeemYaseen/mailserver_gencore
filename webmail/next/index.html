@@ -11,12 +11,7 @@
   <link rel="apple-touch-icon" href="/app-next/icons/apple-touch-icon.png" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <title>GenCore Mail</title>
-  <script>
-    // Apply the saved theme before first paint (no flash). "system" (default) follows the OS.
-    (function () { try { var t = localStorage.getItem('gc-theme') || 'system';
-      if (t === 'system') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-      document.documentElement.dataset.theme = t; } catch (e) {} })();
-  </script>
+  <script src="/app-next/theme.js"></script>
 </head>
 <body>
   <div id="app"></div>
