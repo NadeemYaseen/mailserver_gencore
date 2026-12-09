@@ -406,3 +406,24 @@ kbd { display: inline-block; min-width: 24px; padding: 2px 7px; border: 1px soli
   .ev-detail { left: 8px !important; right: 8px; top: auto !important; bottom: 76px; width: auto; }
   .ev-dt input[type=date], .ev-dt input[type=time] { flex: 1 1 0; min-width: 0; }
 }
+
+/* ── people ── */
+button.folder { border: 0; background: none; width: calc(100% + 8px); text-align: left; cursor: pointer; font: inherit; }
+button.folder.on { background: var(--sel); }
+.people-search { flex: 1; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; border-radius: var(--pill); background: var(--input); color: var(--muted); }
+.people-search input { flex: 1; border: 0; background: none; outline: none; color: var(--text); }
+.person { display: flex; gap: 12px; align-items: center; width: 100%; padding: 10px 16px; border: 0; border-bottom: 1px solid var(--border); background: var(--panel); text-align: left; cursor: pointer; }
+.person:hover { background: var(--hover); }
+.person.open { background: var(--sel); color: var(--sel-text); }
+.p-main { display: grid; min-width: 0; }
+.p-main > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.p-main .muted { font-size: 13px; }
+.person.open .muted { color: inherit; opacity: .8; }
+.contact-card { display: flex; flex-direction: column; align-items: center; text-align: center; padding-top: 32px; }
+.avatar.xl { width: 88px; height: 88px; font-size: 32px; }
+.contact-card .subject { margin: 16px 0 4px; justify-content: center; }
+.c-mail { margin-bottom: 18px; }
+.contact-actions { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-bottom: 24px; align-items: center; }
+.danger-text, .btn.ghost.danger-text { color: var(--danger); }
+.kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px 24px; text-align: left; margin: 0; width: min(460px, 100%); }
+.kv dt { color: var(--muted); } .kv dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }

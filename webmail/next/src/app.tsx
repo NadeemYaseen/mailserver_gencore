@@ -10,6 +10,7 @@ import { Placeholder } from './views/Placeholder';
 import { Compose, type ComposeReq } from './views/Compose';
 import { Shortcuts } from './views/Shortcuts';
 import { CalendarView } from './views/Calendar';
+import { PeopleView } from './views/People';
 
 export function App() {
   const [me, setMe] = useState<Me | null>(null);
@@ -121,7 +122,7 @@ function Shell({ brand }: { brand: Brand | null }) {
       <div class="scrim" onClick={() => setMobileNav(false)} />
       {route.view === 'mail' && <MailView route={route} acct={route.acct || me.primary} />}
       {route.view === 'calendar' && <CalendarView />}
-      {route.view === 'people' && <Placeholder title="People" icon="people" />}
+      {route.view === 'people' && <PeopleView />}
       {route.view === 'settings' && <Placeholder title="Settings" icon="settings" />}
       {keysHelp && <Shortcuts onClose={() => setKeysHelp(false)} />}
       {compose && <Compose key={composeKey} req={compose} onClose={() => setCompose(null)} />}

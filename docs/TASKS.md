@@ -65,7 +65,7 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 | W-03 | Mail: list, conversation, reader (safe HTML), compose/editor, attachments, drafts | Dev | XL | *In progress:* list, reader, **compose** (chips + suggestions from recent/contacts/directory, rich editor, inline pictures, uploads with progress, autosave drafts, open drafts, reply/reply all/forward with quote and attachments, send-as, high importance, send later, 5 s undo, attachment reminder) done; remaining: none for W-03 |
 | W-04 | ~~Snooze, schedule, search, Focused/Other, bulk actions, shortcuts~~ ✅ snooze presets + Snoozed folder + unsnooze, Scheduled view (send now / cancel and edit), search across folders, Focused/Other, selection toolbar, shortcuts (c / j k o u r a f e # s x, g i/s/d, ? help) | Dev | L |
 | W-05 | ~~Calendar~~ ✅ day/week/month, mini month, calendars on/off, overlap layout, now line, event details, new/edit/delete with repeat, reminder, location, invitations; invitation card in the reader (yes/maybe/no, cancel, replies). Found and fixed a server bug: event edit/delete always failed | Dev | L |
-| W-06 | People (contacts, directory) | Dev | M |
+| W-06 | ~~People~~ ✅ contacts (search, details, add/edit/delete, send email) and company directory (add to contacts) | Dev | M |
 | W-07 | Settings (9 sections), shared mailboxes, multi-account | Dev | L |
 | W-08 | PWA, push, mobile layout, dark mode follows OS, a11y pass | Dev | M |
 | W-09 | Visual parity check against `docs/screens/` (capture the new app the same way) | Dev | M |

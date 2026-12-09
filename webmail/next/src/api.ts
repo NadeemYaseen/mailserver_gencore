@@ -33,6 +33,7 @@ export interface Message {
 export interface ConvItem { folder: string; uid: number; from: Addr[]; to: Addr[]; cc: Addr[]; subject: string; date: string; seen: boolean; msgid: string; preview: string }
 
 export interface Contact { id: string; etag: string; uid: string; name: string; email: string; company: string; title: string; phone: string; notes: string }
+export type ContactIn = Pick<Contact, 'name' | 'email' | 'company' | 'title' | 'phone' | 'notes'>;
 export interface AttRef { acct: string; folder: string; uid: number; part: number }
 export interface OutAttachment { upload?: string; ref?: AttRef; name: string; size: number; type?: string }
 export interface OutMail {
@@ -87,6 +88,7 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
 export const get = <T>(path: string) => req<T>('GET', path);
 export const post = <T>(path: string, body: unknown = {}) => req<T>('POST', path, body);
 export const put = <T>(path: string, body: unknown = {}) => req<T>('PUT', path, body);
+export const del = <T>(path: string) => req<T>('DELETE', path);
 
 export function qs(params: Record<string, string | number | boolean | undefined>): string {
   const u = new URLSearchParams();
@@ -136,6 +138,9 @@ export const api = {
   deleteEvent: (b: { acct: string; calendar: string; href: string; notify: boolean }) => post('/calendar/delete', b),
   respondInvite: (acct: string, folder: string, uid: number, response: string) => post<{ ok: boolean; status?: string }>(acctPath(acct) + '/invite', { folder, uid, response }),
   contacts: () => get<{ items: Contact[] }>('/contacts'),
+  addContact: (c: ContactIn) => post<{ id: string }>('/contacts', c),
+  updateContact: (id: string, c: ContactIn) => put<{ ok: boolean }>('/contacts/' + encodeURIComponent(id), c),
+  deleteContact: (id: string) => del<{ ok: boolean }>('/contacts/' + encodeURIComponent(id)),
   directory: () => get<{ items: Account[] }>('/directory'),
   /** Upload one file (raw body). Progress through XHR, which fetch cannot report. */
   upload: (acct: string, file: File, onProgress?: (pct: number) => void) => new Promise<{ id: string; name: string; type: string; size: number }>((resolve, reject) => {
