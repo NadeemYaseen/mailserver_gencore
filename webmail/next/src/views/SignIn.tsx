@@ -61,10 +61,10 @@ export function SignIn({ brand, onSignedIn }: { brand: Brand | null; onSignedIn:
           <span><Icon name="mail" size={16} />Mail</span><span><Icon name="calendar" size={16} />Calendar</span><span><Icon name="people" size={16} />Contacts</span>
         </div>
       </main>
-      <p class="signin-foot muted">
+      <footer class="signin-foot muted">
         For {brand?.org || 'GenCore'} mailboxes{brand?.support && <> · Need help? <a href={'mailto:' + brand.support}>{brand.support}</a></>}
         <br /><span class="si-secure"><Icon name="shield" size={13} />Secure connection to {location.hostname}</span>
-      </p>
+      </footer>
     </div>
   );
 }
