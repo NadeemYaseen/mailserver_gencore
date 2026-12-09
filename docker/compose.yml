@@ -1,0 +1,139 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# GenCore Mail stack (roadmap D-02). Settings and secrets come from .env (see .env.example; `gencore install`
+# writes it). Run from this folder:  docker compose up -d
+name: gencore
+
+x-common: &common
+  restart: unless-stopped
+  env_file: .env
+  networks: [gencore]
+  logging: { driver: json-file, options: { max-size: "10m", max-file: "5" } }
+
+x-build: &build
+  context: ..
+  dockerfile: docker/Dockerfile
+
+services:
+  mariadb:
+    <<: *common
+    image: mariadb:11.8
+    environment:
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?set DB_ROOT_PASSWORD in .env}
+      MARIADB_AUTO_UPGRADE: "1"
+    volumes: [mysql:/var/lib/mysql]
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+  redis:
+    <<: *common
+    image: redis:8.0
+    command: ["redis-server", "--save", "300", "1", "--appendonly", "no"]
+    volumes: [redis:/data]
+    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 10s, timeout: 3s, retries: 10 }
+
+  init:
+    <<: *common
+    restart: "no"
+    build: { <<: *build, target: init }
+    image: ${GENCORE_IMAGE_PREFIX:-gencore}/init:${GENCORE_VERSION:-dev}
+    environment: { GENCORE_SERVICE: init }
+    volumes: [certs:/etc/gencore/tls, rspamd:/var/lib/rspamd]
+    depends_on: { mariadb: { condition: service_healthy } }
+
+  postfix:
+    <<: *common
+    build: { <<: *build, target: postfix }
+    image: ${GENCORE_IMAGE_PREFIX:-gencore}/postfix:${GENCORE_VERSION:-dev}
+    hostname: ${MAIL_HOSTNAME}
+    environment: { GENCORE_SERVICE: postfix }
+    ports: ["25:25", "465:465", "587:587"]
+    volumes: [postfix-spool:/var/spool/postfix, dovecot-sockets:/run/dovecot-sockets, certs:/etc/gencore/tls:ro]
+    depends_on: { init: { condition: service_completed_successfully }, dovecot: { condition: service_started }, rspamd: { condition: service_started } }
+
+  dovecot:
+    <<: *common
+    build: { <<: *build, target: dovecot }
+    image: ${GENCORE_IMAGE_PREFIX:-gencore}/dovecot:${GENCORE_VERSION:-dev}
+    hostname: ${MAIL_HOSTNAME}
+    environment: { GENCORE_SERVICE: dovecot, GENCORE_VAPID_DIR: /var/lib/gencore/vapid }
+    ports: ["110:110", "143:143", "993:993", "995:995"]
+    volumes:
+      - vmail:/var/vmail
+      - dovecot-sockets:/var/spool/postfix/private
+      - webmail-data:/var/lib/zcom-mail
+      - vapid:/var/lib/gencore/vapid
+      - certs:/etc/gencore/tls:ro
+    networks:
+      # IMAPS from Radicale and the webmail checks the certificate name: the mail host name points here inside
+      gencore: { ipv4_address: 172.30.0.30, aliases: ["${MAIL_HOSTNAME}"] }
+    depends_on: { init: { condition: service_completed_successfully } }
+
+  rspamd:
+    <<: *common
+    build: { <<: *build, target: rspamd }
+    image: ${GENCORE_IMAGE_PREFIX:-gencore}/rspamd:${GENCORE_VERSION:-dev}
+    environment: { GENCORE_SERVICE: rspamd }
+    volumes: [rspamd:/var/lib/rspamd, maps:/var/lib/gencore/maps]
+    depends_on: { init: { condition: service_completed_successfully }, redis: { condition: service_healthy } }
+
+  clamd:
+    <<: *common
+    image: clamav/clamav-debian:1.4
+    profiles: [clamav]                       # COMPOSE_PROFILES=clamav and CLAMAV=yes (needs ~1.5 GB RAM)
+    volumes: [clamav:/var/lib/clamav]
+
+  dav:
+    <<: *common
+    build: { <<: *build, target: dav }
+    image: ${GENCORE_IMAGE_PREFIX:-gencore}/dav:${GENCORE_VERSION:-dev}
+    environment: { GENCORE_SERVICE: dav }
+    volumes: [dav:/var/lib/radicale, certs:/etc/gencore/tls:ro]
+    depends_on: { dovecot: { condition: service_started } }
+
+  webmail:
+    <<: *common
+    build: { <<: *build, target: webmail }
+    image: ${GENCORE_IMAGE_PREFIX:-gencore}/webmail:${GENCORE_VERSION:-dev}
+    environment: { GENCORE_SERVICE: webmail, GENCORE_VAPID_DIR: /var/lib/gencore/vapid }
+    volumes: [webmail-data:/var/lib/zcom-mail, vapid:/var/lib/gencore/vapid:ro, certs:/etc/gencore/tls:ro]
+    networks: { gencore: { ipv4_address: 172.30.0.20 } }
+    depends_on: { init: { condition: service_completed_successfully }, dovecot: { condition: service_started } }
+
+  panel:
+    <<: *common
+    build: { <<: *build, target: panel }
+    image: ${GENCORE_IMAGE_PREFIX:-gencore}/panel:${GENCORE_VERSION:-dev}
+    environment: { GENCORE_SERVICE: panel }
+    depends_on: { init: { condition: service_completed_successfully } }
+
+  web:
+    <<: *common
+    build: { <<: *build, target: web }
+    image: ${GENCORE_IMAGE_PREFIX:-gencore}/web:${GENCORE_VERSION:-dev}
+    environment: { GENCORE_SERVICE: web }
+    ports: ["80:80", "443:443"]
+    volumes: [certs:/etc/gencore/tls:ro, acme:/var/www/html]
+    networks: { gencore: { ipv4_address: 172.30.0.10 } }
+    depends_on: { init: { condition: service_completed_successfully }, webmail: { condition: service_started }, panel: { condition: service_started }, dav: { condition: service_started } }
+
+networks:
+  gencore:
+    ipam: { config: [{ subnet: 172.30.0.0/24 }] }
+
+volumes:
+  mysql: {}
+  redis: {}
+  vmail: {}
+  postfix-spool: {}
+  dovecot-sockets: {}
+  rspamd: {}
+  maps: {}
+  certs: {}
+  acme: {}
+  dav: {}
+  clamav: {}
+  webmail-data: {}
+  vapid: {}

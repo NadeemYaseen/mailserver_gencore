@@ -30,8 +30,10 @@ import urllib.request
 
 from . import config, db
 
-VAPID_PRIVATE = "/etc/zcom-mail/vapid_private.pem"
-VAPID_PUBLIC = "/etc/zcom-mail/vapid_public.txt"
+# key folder: /etc/zcom-mail on a single server; a volume shared by webmail and push in Docker (GENCORE_VAPID_DIR)
+VAPID_DIR = os.environ.get("GENCORE_VAPID_DIR", "/etc/zcom-mail")
+VAPID_PRIVATE = os.path.join(VAPID_DIR, "vapid_private.pem")
+VAPID_PUBLIC = os.path.join(VAPID_DIR, "vapid_public.txt")
 VAPID_SUB = "mailto:" + config.BRAND["support"]
 PUSH_HOSTS = re.compile(r"^(fcm\.googleapis\.com|android\.googleapis\.com|[a-z0-9-]+\.push\.apple\.com|"
                         r"[a-z0-9.-]+\.push\.services\.mozilla\.com|[a-z0-9-]+\.notify\.windows\.com)$")

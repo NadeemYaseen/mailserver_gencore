@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Build the GenCore Mail images and run the end-to-end smoke test of the whole stack (roadmap D-02).
+name: Docker
+on:
+  push:
+    branches: [main]
+    paths: [docker/**, config/**, panel/**, webmail/**, tools/docker-smoke.sh, .github/workflows/docker.yml]
+  pull_request:
+    paths: [docker/**, config/**, panel/**, webmail/**, tools/docker-smoke.sh, .github/workflows/docker.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Stack smoke test
+        run: tools/docker-smoke.sh

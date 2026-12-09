@@ -1,0 +1,13 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Webmail API (FastAPI/uvicorn) behind nginx at /app/api/. Push and the task loop run in the dovecot container.
+. /usr/local/lib/gencore-entry.sh
+render zcom-mail/config.ini.example /etc/zcom-mail/config.ini 0640
+chgrp zcommail /etc/zcom-mail/config.ini
+install -d -o zcommail -g zcommail /var/lib/zcom-mail /var/lib/zcom-mail/uploads /var/lib/zcom-mail/icons \
+  /var/lib/zcom-mail/scheduled /var/log/zcom-mail
+trust_local_cert
+wait_for mariadb 3306
+cd /opt/gencore/webmail
+exec runuser -u zcommail -- python3 -m uvicorn zcommail.main:app --host 0.0.0.0 --port 8095 --workers 1 \
+  --proxy-headers --forwarded-allow-ips "${WEB_IP:-172.30.0.10}" --no-server-header --log-level warning --timeout-graceful-shutdown 5

@@ -1,0 +1,110 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# End-to-end test of the Docker stack (roadmap D-02), for CI or a test machine. Never on a production host:
+# it publishes the mail ports and deletes its volumes at the end.
+#   tools/docker-smoke.sh            build, start, test, stop and remove everything
+#   KEEP=1 tools/docker-smoke.sh     leave the stack running afterwards
+# Checks: services start; SMTP submission with AUTH; delivery over LMTP; IMAP; DKIM signature; HTTPS for the new and
+# old webmail, the webmail API sign-in, the admin panel; CalDAV.
+set -euo pipefail
+cd "$(dirname "$0")/../docker"
+DC=(docker compose -p gencore-smoke)
+DOMAIN=gencore.test HOST=mail.gencore.test USER1=alice@gencore.test USER2=bob@gencore.test
+PASS=$(openssl rand -hex 12)
+fail() { echo "FAIL: $*" >&2; "${DC[@]}" ps -a >&2 || true; "${DC[@]}" logs --tail 80 >&2 || true; exit 1; }
+cleanup() { [ "${KEEP:-0}" = 1 ] || "${DC[@]}" down -v --remove-orphans >/dev/null 2>&1 || true; rm -f .env; }
+trap cleanup EXIT
+
+rnd() { openssl rand -hex 16; }
+cat > .env <<EOF
+MAIL_HOSTNAME=$HOST
+PRIMARY_DOMAIN=$DOMAIN
+ADMIN_EMAIL=postmaster@$DOMAIN
+MAIL_DOMAINS=$DOMAIN
+TIMEZONE=UTC
+PUBLIC_IPS=
+ADMIN_ALLOW=10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 127.0.0.1
+CLAMAV=no
+DB_ROOT_PASSWORD=$(rnd)
+DB_PASS_VMAIL=$(rnd)
+DB_PASS_VMAILADMIN=$(rnd)
+DB_PASS_ZCOMMAIL=$(rnd)
+DB_PASS_PANEL=$(rnd)
+DB_PASS_EXT=$(rnd)
+DB_PASS_F2B=$(rnd)
+DB_PASS_ALERT=$(rnd)
+DB_PASS_MAINT=$(rnd)
+RSPAMD_UI_PASSWORD=$(rnd)
+GENCORE_IMAGE_PREFIX=gencore
+GENCORE_VERSION=smoke
+EOF
+chmod 600 .env
+
+echo "== build"
+"${DC[@]}" build ${BUILD_ARGS:-}
+echo "== start"
+"${DC[@]}" up -d || fail "compose up"
+
+# every long-running service up (and healthy where it has a check)
+for i in $(seq 90); do
+  bad=$("${DC[@]}" ps --format '{{.Service}} {{.State}} {{.Health}}' | awk '$2 != "running" || ($3 != "" && $3 != "healthy")' | grep -v '^init ' || true)
+  [ -z "$bad" ] && break
+  sleep 5
+done
+[ -z "$bad" ] || fail "services not ready: $bad"
+[ "$("${DC[@]}" ps -a --format '{{.Service}} {{.ExitCode}}' | awk '$1 == "init" {print $2}')" = 0 ] || fail "init did not finish"
+echo "services ready"
+
+echo "== mailboxes"
+HASH=$("${DC[@]}" exec -T dovecot doveadm pw -s ARGON2ID -p "$PASS")
+ROOTPW=$(grep '^DB_ROOT_PASSWORD=' .env | cut -d= -f2)
+sql() { "${DC[@]}" exec -T -e MYSQL_PWD="$ROOTPW" mariadb mariadb -u root vmail -e "$1"; }
+sql "INSERT INTO domain (domain, transport, active, created) VALUES ('$DOMAIN', 'lmtp:unix:private/dovecot-lmtp', 1, NOW())"
+for u in $USER1 $USER2; do
+  l=${u%@*}
+  sql "INSERT INTO mailbox (username, password, name, language, mailboxformat, mailboxfolder, storagebasedirectory, storagenode, maildir, quota, domain, transport, created, modified, active)
+       VALUES ('$u', '$HASH', '$l', 'en_US', 'maildir', 'Maildir', '/var/vmail', 'vmail1', '$DOMAIN/${l:0:1}/${l:1:1}/${l:2:1}/$l/', 1024, '$DOMAIN', 'lmtp:unix:private/dovecot-lmtp', NOW(), NOW(), 1)"
+done
+
+echo "== mail: submission, delivery, IMAP, DKIM"
+python3 - "$USER1" "$USER2" "$PASS" <<'EOF'
+import imaplib, smtplib, ssl, sys, time
+from email.message import EmailMessage
+u1, u2, pw = sys.argv[1:]
+ctx = ssl.create_default_context(); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
+m = EmailMessage(); m["From"] = u1; m["To"] = u2; m["Subject"] = "smoke %d" % time.time(); m.set_content("hello from the smoke test")
+with smtplib.SMTP("127.0.0.1", 587, timeout=30) as s:
+    s.starttls(context=ctx); s.login(u1, pw); s.send_message(m)
+# unauthenticated relay must be refused
+try:
+    with smtplib.SMTP("127.0.0.1", 25, timeout=30) as s:
+        s.sendmail("someone@outside.example", ["victim@elsewhere.example"], "Subject: relay\n\nx")
+    sys.exit("open relay: port 25 accepted mail for another domain")
+except smtplib.SMTPRecipientsRefused:
+    print("relay refused: ok")
+for i in range(60):
+    with imaplib.IMAP4_SSL("127.0.0.1", 993, ssl_context=ctx) as im:
+        im.login(u2, pw); im.select("INBOX")
+        typ, ids = im.search(None, "SUBJECT", '"%s"' % m["Subject"])
+        if ids[0]:
+            msg = im.fetch(ids[0].split()[-1], "(RFC822.HEADER)")[1][0][1].decode()
+            assert "DKIM-Signature:" in msg, "no DKIM signature"
+            print("delivered, IMAP ok, DKIM-signed")
+            break
+    time.sleep(2)
+else:
+    sys.exit("mail not delivered within 120 s")
+EOF
+[ $? -eq 0 ] || fail "mail path"
+
+echo "== web"
+code() { curl -sk -o /dev/null -w '%{http_code}' --resolve "$HOST:443:127.0.0.1" "$@"; }
+[ "$(code "https://$HOST/app-next/")" = 200 ] || fail "new webmail"
+[ "$(code "https://$HOST/app/")" = 200 ] || fail "old webmail"
+[ "$(code "https://$HOST/admin/")" = 200 ] || fail "admin panel"
+[ "$(code -X POST -H 'X-ZM: 1' -H 'Content-Type: application/json' -d "{\"email\":\"$USER1\",\"password\":\"$PASS\",\"remember\":false}" "https://$HOST/app/api/login")" = 200 ] || fail "webmail sign-in"
+[ "$(code -X POST -H 'X-ZM: 1' -H 'Content-Type: application/json' -d "{\"email\":\"$USER1\",\"password\":\"wrong-$PASS\",\"remember\":false}" "https://$HOST/app/api/login")" != 200 ] || fail "wrong password accepted"
+dav=$(code -u "$USER1:$PASS" -X PROPFIND -H 'Depth: 0' "https://$HOST/dav/$USER1/")
+[ "$dav" = 207 ] || fail "CalDAV (HTTP $dav)"
+echo "web ok"
+echo "ALL CHECKS PASSED"

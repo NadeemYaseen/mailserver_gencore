@@ -3,7 +3,7 @@ location = /admin/ { return 301 /admin$is_args$args; }
 location = /admin {
     include /etc/nginx/snippets/gencore-admin-allow.conf; allow 127.0.0.1; allow ::1; deny all;
     include fastcgi_params;
-    fastcgi_pass unix:/run/php/php8.4-fpm.sock;
+    fastcgi_pass __PHP_FPM__;
     fastcgi_param SCRIPT_FILENAME /opt/www/email-admin/home.php;
 }
 location /admin/ {
@@ -23,7 +23,7 @@ location /admin/ {
 
     location ~ ^/admin/(.+\.php)$ {
         alias /opt/www/email-admin/$1;
-        fastcgi_pass unix:/run/php/php8.4-fpm.sock;
+        fastcgi_pass __PHP_FPM__;
         include fastcgi_params;
         fastcgi_param SCRIPT_FILENAME /opt/www/email-admin/$1;
     }

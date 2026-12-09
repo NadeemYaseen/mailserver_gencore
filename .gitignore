@@ -25,3 +25,4 @@ __pycache__/
 node_modules/
 .DS_Store
 .gencore-backup-passphrase
+docker/.env
