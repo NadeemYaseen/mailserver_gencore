@@ -30,7 +30,7 @@ SETTINGS=(MAIL_HOSTNAME PRIMARY_DOMAIN ADMIN_EMAIL MAIL_DOMAINS TIMEZONE PUBLIC_
 say() { printf '%s\n' "$*"; }
 die() { printf 'gencore: %s\n' "$*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null 2>&1 || die "$1 is required ($2)"; }
-envval() { grep -m1 "^$1=" "$ENV" 2>/dev/null | cut -d= -f2-; }
+envval() { { grep -m1 "^$1=" "$ENV" 2>/dev/null || true; } | cut -d= -f2-; }   # empty when unset
 rnd() { openssl rand -hex 16; }
 version() { cat "$ROOT/VERSION" 2>/dev/null || echo dev; }
 docker_mode() { command -v docker >/dev/null 2>&1 && [ -f "$ENV" ]; }
