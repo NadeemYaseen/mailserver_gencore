@@ -1,0 +1,4 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# stand-in: postqueue runs in the postfix container
+exec /usr/local/bin/gencore-in postfix postqueue "$@"

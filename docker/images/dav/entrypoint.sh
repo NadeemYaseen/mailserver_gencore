@@ -5,4 +5,6 @@
 render radicale/config.example /etc/radicale/config 0644
 install -d -o radicale -g radicale /var/lib/radicale /var/lib/radicale/collections
 trust_local_cert
-exec runuser -u radicale -- python3 -m radicale --config /etc/radicale/config
+# a copy of the log for the guard's gencore-dav jail (failed logins), on the shared volume
+touch /var/log/radicale.log
+exec runuser -u radicale -- python3 -m radicale --config /etc/radicale/config 2>&1 | tee -a /var/log/radicale.log

@@ -4,8 +4,9 @@
  * Client for gencore-controller (roadmap F-10): root actions without sudo.
  * See config/sbin/gencore-controller for the protocol. Returns ['rc' => int, 'stdout' => string] or ['error' => string].
  */
-const CONTROLLER_SOCK = '/run/gencore/controller.sock';
-const CONTROLLER_KEY = '/etc/gencore/controller.key';
+// paths can be moved by the environment (Docker: shared volumes); PHP-FPM passes it with clear_env = no
+define('CONTROLLER_SOCK', getenv('GENCORE_CONTROLLER_SOCK') ?: '/run/gencore/controller.sock');
+define('CONTROLLER_KEY', getenv('GENCORE_CONTROLLER_KEY') ?: '/etc/gencore/controller.key');
 
 function controller_call(string $helper, array $args, int $timeout = 300): array {
     static $key = null;

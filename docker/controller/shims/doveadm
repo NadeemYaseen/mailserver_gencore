@@ -1,0 +1,4 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# stand-in: doveadm runs in the dovecot container
+exec /usr/local/bin/gencore-in dovecot doveadm "$@"

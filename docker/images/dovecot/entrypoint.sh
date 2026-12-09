@@ -4,7 +4,6 @@
 # (snooze, scheduled send, shared-mailbox access). If any of the three stops, the container stops and restarts.
 . /usr/local/lib/gencore-entry.sh
 render dovecot/dovecot.conf.example /etc/dovecot/dovecot.conf 0644
-sed -i 's#^log_path = syslog#log_path = /dev/stderr#' /etc/dovecot/dovecot.conf
 # the LMTP/auth unix listeners are created on the volume shared with Postfix (mounted at this path here)
 install -d -m 0755 /var/spool/postfix/private
 install -d -o vmail -g vmail /var/vmail /var/vmail/sieve
@@ -16,9 +15,12 @@ install -d -m 0755 "${GENCORE_VAPID_DIR:-/etc/zcom-mail}"
 wait_file "$TLS_CERT"
 doveconf -n >/dev/null
 
+install -d /var/log/dovecot /var/spool/rsyslog
 pids=()
 stop() { kill "${pids[@]}" 2>/dev/null || true; wait; exit 0; }
 trap stop TERM INT
+rsyslogd -n -iNONE -f /etc/rsyslog.conf & pids+=($!)
+sleep 1
 dovecot -F & pids+=($!)
 cd /opt/gencore/webmail
 python3 -m zcommail.push & pids+=($!)

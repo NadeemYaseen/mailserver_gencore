@@ -59,6 +59,7 @@ echo "== mailboxes"
 HASH=$("${DC[@]}" exec -T dovecot doveadm pw -s ARGON2ID -p "$PASS")
 ROOTPW=$(grep '^DB_ROOT_PASSWORD=' .env | cut -d= -f2)
 sql() { "${DC[@]}" exec -T -e MYSQL_PWD="$ROOTPW" mariadb mariadb -u root vmail -e "$1"; }
+sql_q() { "${DC[@]}" exec -T -e MYSQL_PWD="$ROOTPW" mariadb mariadb -u root -N -B -e "$1"; }
 sql "INSERT INTO domain (domain, transport, active, created) VALUES ('$DOMAIN', 'lmtp:unix:private/dovecot-lmtp', 1, NOW())"
 for u in $USER1 $USER2; do
   l=${u%@*}
@@ -108,4 +109,25 @@ curl -skL --resolve "$HOST:443:127.0.0.1" "https://$HOST/admin" | grep -qi "<for
 dav=$(code -u "$USER1:$PASS" -X PROPFIND -H 'Depth: 0' "https://$HOST/dav/$USER1/")
 [ "$dav" = 207 ] || fail "CalDAV (HTTP $dav)"
 echo "web ok"
+echo "== controller, scheduled jobs, logs"
+# panel -> controller (HMAC socket) -> postqueue in the postfix container
+q=$("${DC[@]}" exec -T panel php -r 'require "/opt/www/email-admin/controller-lib.php"; echo json_encode(controller_json("tool", ["queue"]));')
+echo "$q" | grep -q '"ok":true' || fail "controller queue call: $q"
+"${DC[@]}" exec -T panel php -r 'require "/opt/www/email-admin/controller-lib.php"; echo json_encode(controller_call("nope", []));' | grep -q error || fail "controller accepted an unknown helper"
+"${DC[@]}" exec -T controller grep -q "postfix/smtpd" /var/log/mail.log || fail "mail.log on the shared volume"
+"${DC[@]}" exec -T controller grep -q "imap-login" /var/log/dovecot/imap.log || fail "dovecot imap.log on the shared volume"
+"${DC[@]}" exec -T controller bash -c 'export GENCORE_DB_HOST=mariadb GENCORE_DB_USER=gencore_maint GENCORE_DB_PASSWORD=$DB_PASS_MAINT; email-panel-indexer && email-panel-alerts' || fail "indexer/alerts run"
+"${DC[@]}" exec -T rspamd grep -q '@\.' /etc/rspamd/local.d/gencore_limits.map || fail "rate-limit map not written"
+"${DC[@]}" exec -T controller systemctl is-active postfix dovecot nginx mariadb >/dev/null || fail "service states"
+echo "controller ok"
+
+echo "== guard"
+"${DC[@]}" exec -T guard fail2ban-client status | grep -q 'postfix, dovecot' || "${DC[@]}" exec -T guard fail2ban-client status | grep -q 'dovecot' || fail "fail2ban jails"
+"${DC[@]}" exec -T guard fail2ban-client set dovecot banip 203.0.113.9 >/dev/null
+sleep 2
+"${DC[@]}" exec -T guard nft list ruleset | grep -q '203.0.113.9' || fail "ban not in nftables"
+"${DC[@]}" exec -T guard nft list ruleset | grep -q 'hook prerouting' || fail "ban chain is not in prerouting"
+[ "$(sql_q "SELECT COUNT(*) FROM fail2ban.banned WHERE ip='203.0.113.9'")" = 1 ] || fail "ban not recorded in the database"
+"${DC[@]}" exec -T guard fail2ban-client set dovecot unbanip 203.0.113.9 >/dev/null
+echo "guard ok"
 echo "ALL CHECKS PASSED"

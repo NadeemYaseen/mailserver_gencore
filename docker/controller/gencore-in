@@ -1,0 +1,13 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# gencore-in [-u USER] SERVICE COMMAND...: run a command in another container of this GenCore stack (docker exec),
+# with stdin passed through. The helpers keep calling postqueue, doveadm, ... as on a single server; small stand-ins
+# at those paths forward here. Only in the controller image, the one container with the Docker socket.
+set -euo pipefail
+user=()
+if [ "${1:-}" = -u ]; then user=(-u "$2"); shift 2; fi
+svc=${1:?usage: gencore-in [-u USER] SERVICE COMMAND...}; shift
+project=${GENCORE_PROJECT:-$(cat /run/gencore-project 2>/dev/null || echo gencore)}
+id=$(docker ps -q -f "label=com.docker.compose.project=$project" -f "label=com.docker.compose.service=$svc" | head -1)
+[ -n "$id" ] || { echo "gencore-in: service $svc is not running" >&2; exit 69; }
+exec docker exec -i "${user[@]}" "$id" "$@"

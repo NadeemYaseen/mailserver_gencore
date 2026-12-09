@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Record fail2ban bans in the `fail2ban` database, where the admin panel shows them (fail2ban action "gencore-db").
+
+  gencore-banned-db start <jail>                                     make sure the jail is listed
+  gencore-banned-db ban <ip> <ports> <protocol> <jail> <failures> [matched log lines]
+  gencore-banned-db unban <ip> [<ip>...]                             remove from every jail
+  gencore-banned-db stop <jail>                                      forget the jail's bans (fail2ban stopped)
+
+Database location: see gencore_site.db_connect (GENCORE_DB_* in Docker). Never fails the fail2ban action: errors
+are printed and the exit code is 0, so a database outage cannot stop a ban.
+"""
+import ipaddress
+import socket
+import sys
+
+from gencore_site import db_connect
+
+JAIL_OK = set("abcdefghijklmnopqrstuvwxyz0123456789-_.")
+
+
+def jail_name(s):
+    s = s.strip().lower()
+    if not s or len(s) > 50 or set(s) - JAIL_OK:
+        raise SystemExit("bad jail name")
+    return s
+
+
+def ip_addr(s):
+    return str(ipaddress.ip_address(s.strip()))
+
+
+def main(argv):
+    if len(argv) < 2:
+        raise SystemExit(__doc__)
+    cmd, args = argv[1], argv[2:]
+    db = db_connect("fail2ban", autocommit=True)
+    cur = db.cursor()
+    if cmd == "start" and len(args) == 1:
+        cur.execute("INSERT IGNORE INTO jails (name, enabled) VALUES (%s, 1)", (jail_name(args[0]),))
+    elif cmd == "ban" and len(args) >= 5:
+        ip, ports, proto, jail, failures = ip_addr(args[0]), args[1][:100], args[2][:10], jail_name(args[3]), args[4]
+        lines = " ".join(args[5:])[:20000]
+        try:
+            rdns = socket.gethostbyaddr(ip)[0][:255]
+        except OSError:
+            rdns = ""
+        cur.execute("INSERT INTO banned (ip, ports, protocol, jail, hostname, rdns, failures, loglines) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON DUPLICATE KEY UPDATE jail = VALUES(jail), "
+                    "failures = VALUES(failures), loglines = VALUES(loglines), timestamp = NOW(), remove = 0",
+                    (ip, ports, proto, jail, socket.gethostname()[:255], rdns, int(failures or 0), lines))
+    elif cmd == "unban" and args:
+        for a in args:
+            cur.execute("DELETE FROM banned WHERE ip = %s", (ip_addr(a),))
+    elif cmd == "stop" and len(args) == 1:
+        cur.execute("DELETE FROM banned WHERE jail = %s", (jail_name(args[0]),))
+    else:
+        raise SystemExit(__doc__)
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv)
+    except SystemExit:
+        raise
+    except Exception as e:  # noqa: BLE001
+        print("gencore-banned-db: %s" % e, file=sys.stderr)

@@ -10,19 +10,20 @@ ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8 PYTHONDONTWRITEBYTECODE=1
 RUN apt-get update && apt-get install -y --no-install-recommends python3 ca-certificates openssl tini \
     && rm -rf /var/lib/apt/lists/*
 COPY config/sbin/gencore-render /usr/local/sbin/gencore-render
-COPY config/python/gencore_site.py /usr/local/lib/python3/dist-packages/gencore_site.py
+COPY config/python/gencore_site.py config/python/epgeo.py /usr/local/lib/python3/dist-packages/
 COPY config /usr/share/gencore/config
 COPY docker/defaults.env /usr/share/gencore/docker-defaults.env
 COPY docker/lib/gencore-entry.sh /usr/local/lib/gencore-entry.sh
 RUN groupadd -g 2000 vmail && useradd -u 2000 -g 2000 -d /var/vmail -s /usr/sbin/nologin vmail \
     && groupadd -g 2100 zcommail && useradd -u 2100 -g 2100 -d /var/lib/zcom-mail -s /usr/sbin/nologin zcommail
-ENTRYPOINT ["/usr/bin/tini", "--", "/entrypoint.sh"]
+ENTRYPOINT ["/usr/bin/tini", "-g", "--", "/entrypoint.sh"]
 
 # ── postfix ────────────────────────────────────────────────────────────────────────────────────────────────────
 FROM base AS postfix
 RUN echo "postfix postfix/main_mailer_type select No configuration" | debconf-set-selections \
-    && apt-get update && apt-get install -y --no-install-recommends postfix postfix-mysql \
+    && apt-get update && apt-get install -y --no-install-recommends postfix postfix-mysql rsyslog procps \
     && rm -rf /var/lib/apt/lists/*
+COPY docker/lib/rsyslog.conf /etc/rsyslog.conf
 COPY docker/images/postfix/entrypoint.sh /entrypoint.sh
 EXPOSE 25 465 587
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s CMD postfix status >/dev/null 2>&1
@@ -33,7 +34,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       dovecot-core dovecot-imapd dovecot-pop3d dovecot-lmtpd dovecot-mysql dovecot-sieve dovecot-managesieved \
       python3-pymysql python3-cryptography python3-http-ece python3-py-vapid python3-pyinotify python3-imapclient \
       python3-icalendar python3-recurring-ical-events python3-vobject python3-nh3 python3-argon2 python3-fastapi \
+      rsyslog procps \
     && rm -rf /var/lib/apt/lists/*
+COPY docker/lib/rsyslog.conf /etc/rsyslog.conf
 COPY webmail/server/zcommail /opt/gencore/webmail/zcommail
 COPY docker/images/dovecot/entrypoint.sh /entrypoint.sh
 EXPOSE 110 143 993 995 4190
@@ -100,3 +103,28 @@ RUN apt-get update && apt-get install -y --no-install-recommends mariadb-client 
 COPY config/sbin/gencore-migrate /usr/local/sbin/gencore-migrate
 COPY config/sql /usr/share/gencore/sql
 COPY docker/images/init/entrypoint.sh /entrypoint.sh
+
+# ── controller: the panel's root actions + scheduled jobs; the only container with the Docker socket ─────────
+FROM docker:27-cli AS docker-cli
+FROM base AS controller
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      python3-pymysql cron logrotate mariadb-client mariadb-client-compat whois dnsutils procps \
+    && rm -rf /var/lib/apt/lists/* && rm -f /etc/cron.d/* /etc/cron.daily/*
+COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
+COPY config/sbin/ /usr/local/sbin/
+COPY docker/controller/gencore-in /usr/local/bin/gencore-in
+# stand-ins at the paths the helpers call: the real programs run in their own containers
+COPY docker/controller/shims/postqueue docker/controller/shims/postsuper docker/controller/shims/postcat docker/controller/shims/sendmail /usr/sbin/
+COPY docker/controller/shims/doveadm docker/controller/shims/fail2ban-client docker/controller/shims/systemctl /usr/bin/
+COPY docker/controller/logrotate.conf /etc/gencore/logrotate.conf
+COPY docker/images/controller/entrypoint.sh /entrypoint.sh
+
+# ── guard: fail2ban with nftables on the host network ────────────────────────────────────────────────────────
+FROM base AS guard
+RUN apt-get update && apt-get install -y --no-install-recommends fail2ban nftables python3-pymysql python3-systemd \
+    && rm -rf /var/lib/apt/lists/* && rm -f /etc/fail2ban/jail.d/*
+COPY config/fail2ban/filter.d/ /etc/fail2ban/filter.d/
+COPY docker/guard/action.d/ /etc/fail2ban/action.d/
+COPY docker/guard/jail.local /usr/share/gencore/guard/jail.local
+COPY config/sbin/gencore-banned-db /usr/local/sbin/gencore-banned-db
+COPY docker/images/guard/entrypoint.sh /entrypoint.sh

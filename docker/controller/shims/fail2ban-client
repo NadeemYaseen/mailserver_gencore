@@ -1,0 +1,4 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# stand-in: fail2ban-client runs in the guard container
+exec /usr/local/bin/gencore-in guard fail2ban-client "$@"

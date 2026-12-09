@@ -6,7 +6,9 @@ render postfix/main.cf /etc/postfix/main.cf 0644
 render postfix/master.cf /etc/postfix/master.cf 0644
 render postfix/mysql /etc/postfix/mysql
 chown root:postfix /etc/postfix/mysql/*.cf && chmod 0640 /etc/postfix/mysql/*.cf
-postconf -e "maillog_file = /dev/stdout"
+# logs: rsyslog writes /var/log/mail.log on the shared volume (same file and format as a single server) and stdout
+install -d /var/log /var/spool/rsyslog
+rsyslogd -n -iNONE -f /etc/rsyslog.conf &
 postconf -F '*/*/chroot = n'                 # the container is the isolation; a chroot would need copied files
 [ -f /etc/aliases ] || printf 'postmaster: root\nroot: %s\n' "$ADMIN_EMAIL" > /etc/aliases
 newaliases

@@ -24,7 +24,7 @@ import sys
 import time
 
 SOCK = os.environ.get("GENCORE_CONTROLLER_SOCK", "/run/gencore/controller.sock")
-KEYFILE = "/etc/gencore/controller.key"
+KEYFILE = os.environ.get("GENCORE_CONTROLLER_KEY", "/etc/gencore/controller.key")
 SOCK_GROUP = "www-data"
 MAX_REQ = 256 * 1024
 MAX_AGE = 60

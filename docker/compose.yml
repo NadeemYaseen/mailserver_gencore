@@ -21,6 +21,7 @@ services:
       MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?set DB_ROOT_PASSWORD in .env}
       MARIADB_AUTO_UPGRADE: "1"
     volumes: [mysql:/var/lib/mysql]
+    networks: { gencore: { ipv4_address: 172.30.0.5 } }   # fixed: the guard (host network) connects by address
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 10s
@@ -50,7 +51,7 @@ services:
     hostname: ${MAIL_HOSTNAME}
     environment: { GENCORE_SERVICE: postfix }
     ports: ["25:25", "465:465", "587:587"]
-    volumes: [postfix-spool:/var/spool/postfix, dovecot-sockets:/run/dovecot-sockets, certs:/etc/gencore/tls:ro]
+    volumes: [postfix-spool:/var/spool/postfix, dovecot-sockets:/run/dovecot-sockets, certs:/etc/gencore/tls:ro, logs:/var/log]
     depends_on: { init: { condition: service_completed_successfully }, dovecot: { condition: service_started }, rspamd: { condition: service_started } }
 
   dovecot:
@@ -66,6 +67,7 @@ services:
       - webmail-data:/var/lib/zcom-mail
       - vapid:/var/lib/gencore/vapid
       - certs:/etc/gencore/tls:ro
+      - logs:/var/log
     networks:
       # IMAPS from Radicale and the webmail checks the certificate name: the mail host name points here inside
       gencore: { ipv4_address: 172.30.0.30, aliases: ["${MAIL_HOSTNAME}"] }
@@ -90,7 +92,7 @@ services:
     build: { <<: *build, target: dav }
     image: ${GENCORE_IMAGE_PREFIX:-gencore}/dav:${GENCORE_VERSION:-dev}
     environment: { GENCORE_SERVICE: dav }
-    volumes: [dav:/var/lib/radicale, certs:/etc/gencore/tls:ro]
+    volumes: [dav:/var/lib/radicale, certs:/etc/gencore/tls:ro, logs:/var/log]
     depends_on: { dovecot: { condition: service_started } }
 
   webmail:
@@ -98,7 +100,7 @@ services:
     build: { <<: *build, target: webmail }
     image: ${GENCORE_IMAGE_PREFIX:-gencore}/webmail:${GENCORE_VERSION:-dev}
     environment: { GENCORE_SERVICE: webmail, GENCORE_VAPID_DIR: /var/lib/gencore/vapid }
-    volumes: [webmail-data:/var/lib/zcom-mail, vapid:/var/lib/gencore/vapid:ro, certs:/etc/gencore/tls:ro]
+    volumes: [webmail-data:/var/lib/zcom-mail, vapid:/var/lib/gencore/vapid:ro, certs:/etc/gencore/tls:ro, logs:/var/log]
     networks: { gencore: { ipv4_address: 172.30.0.20 } }
     depends_on: { init: { condition: service_completed_successfully }, dovecot: { condition: service_started } }
 
@@ -106,8 +108,9 @@ services:
     <<: *common
     build: { <<: *build, target: panel }
     image: ${GENCORE_IMAGE_PREFIX:-gencore}/panel:${GENCORE_VERSION:-dev}
-    environment: { GENCORE_SERVICE: panel }
-    depends_on: { init: { condition: service_completed_successfully } }
+    environment: { GENCORE_SERVICE: panel, GENCORE_CONTROLLER_KEY: /etc/gencore/keys/controller.key }
+    volumes: [controller-run:/run/gencore, controller-key:/etc/gencore/keys:ro]
+    depends_on: { init: { condition: service_completed_successfully }, controller: { condition: service_started } }
 
   web:
     <<: *common
@@ -118,6 +121,33 @@ services:
     volumes: [certs:/etc/gencore/tls:ro, acme:/var/www/html]
     networks: { gencore: { ipv4_address: 172.30.0.10 } }
     depends_on: { init: { condition: service_completed_successfully }, webmail: { condition: service_started }, panel: { condition: service_started }, dav: { condition: service_started } }
+
+  controller:
+    <<: *common
+    build: { <<: *build, target: controller }
+    image: ${GENCORE_IMAGE_PREFIX:-gencore}/controller:${GENCORE_VERSION:-dev}
+    environment: { GENCORE_SERVICE: controller, GENCORE_CONTROLLER_KEY: /etc/gencore/keys/controller.key }
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock      # the only container with it (forwards allow-listed commands)
+      - controller-run:/run/gencore
+      - controller-key:/etc/gencore/keys
+      - logs:/var/log
+      - maps:/var/lib/gencore/maps
+      - vmail:/var/vmail
+      - guard-conf:/etc/fail2ban/jail.d
+    depends_on: { init: { condition: service_completed_successfully } }
+
+  guard:
+    restart: unless-stopped
+    env_file: .env
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "5" } }
+    build: { <<: *build, target: guard }
+    image: ${GENCORE_IMAGE_PREFIX:-gencore}/guard:${GENCORE_VERSION:-dev}
+    environment: { GENCORE_SERVICE: guard }
+    network_mode: host                               # bans must act on the host's own firewall
+    cap_add: [NET_ADMIN, NET_RAW]
+    volumes: [logs:/var/log, guard-conf:/etc/fail2ban/jail.d, guard-data:/var/lib/fail2ban]
+    depends_on: { init: { condition: service_completed_successfully } }
 
 networks:
   gencore:
@@ -137,3 +167,8 @@ volumes:
   clamav: {}
   webmail-data: {}
   vapid: {}
+  logs: {}
+  controller-run: {}
+  controller-key: {}
+  guard-conf: {}
+  guard-data: {}

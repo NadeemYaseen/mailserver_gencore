@@ -17,7 +17,7 @@ import time
 import pymysql  # noqa: F401  (driver used through gencore_site.db_connect)
 from gencore_site import db_connect
 
-MAP = "/etc/rspamd/local.d/gencore_limits.map"
+MAP = os.environ.get("GENCORE_LIMITS_MAP", "/etc/rspamd/local.d/gencore_limits.map")
 ACCT_RE = re.compile(r"^(@\.|@[a-z0-9.-]{1,253}|[a-z0-9._%+=-]{1,64}@[a-z0-9.-]{1,253})$")
 KEY_RE = re.compile(r"^gcl:(\d+):([a-z0-9._%+=-]{1,64}@[a-z0-9.-]{1,253}):(\d+)$")
 

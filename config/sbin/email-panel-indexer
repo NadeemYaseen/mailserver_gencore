@@ -33,7 +33,6 @@ from datetime import datetime, timezone
 
 import pymysql
 
-sys.path.insert(0, "/usr/local/lib/email-panel")
 import epgeo  # noqa: E402
 
 CONF = "/etc/email-panel/alerts.cnf"

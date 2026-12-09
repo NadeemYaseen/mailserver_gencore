@@ -1,0 +1,19 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# stand-in for `systemctl is-active UNIT...` (the indexer's service overview): answers from the container states.
+set -uo pipefail
+[ "${1:-}" = is-active ] || { echo "systemctl stand-in: only is-active is supported in Docker" >&2; exit 3; }
+shift
+project=${GENCORE_PROJECT:-$(cat /run/gencore-project 2>/dev/null || echo gencore)}
+rc=0
+for unit in "$@"; do
+  case "${unit%.service}" in
+    postfix) s=postfix;; dovecot) s=dovecot;; rspamd) s=rspamd;; redis|redis-server) s=redis;;
+    clamav-daemon|clamd) s=clamd;; fail2ban) s=guard;; mariadb|mysql) s=mariadb;; nginx) s=web;;
+    php*-fpm) s=panel;; zcom-mail|gencore-webmail) s=webmail;; radicale) s=dav;; gencore-controller|cron) s=controller;;
+    *) echo unknown; rc=4; continue;;
+  esac
+  st=$(docker ps -a -f "label=com.docker.compose.project=$project" -f "label=com.docker.compose.service=$s" --format '{{.State}}' | head -1)
+  case "$st" in running) echo active;; "") echo inactive; rc=3;; *) echo failed; rc=3;; esac
+done
+exit $rc

@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Docker forwards published ports before the input chain, so bans must drop in prerouting (raw priority, before
+# Docker's DNAT): the destination port is still the published one there.
+[Init]
+chain_hook = prerouting
+chain_priority = -300

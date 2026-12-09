@@ -26,7 +26,6 @@ import xml.etree.ElementTree as ET
 import pymysql  # noqa: F401  (driver used through gencore_site.db_connect)
 from gencore_site import db_connect
 
-sys.path.insert(0, "/usr/local/lib/email-panel")
 import epgeo  # noqa: E402
 
 CONF = "/etc/email-panel/alerts.cnf"

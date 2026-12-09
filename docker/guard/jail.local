@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# GenCore Mail fail2ban jails in Docker (guard container, host network). Logs come from the shared "logs" volume.
+# Copied to the guard-conf volume on first start; the admin panel edits ignoreip there afterwards.
+[DEFAULT]
+ignoreip  = 127.0.0.1/8 ::1 192.168.0.0/16 10.0.0.0/8 172.16.0.0/12
+banaction = nftables-multiport
+bantime   = 3600
+findtime  = 600
+maxretry  = 5
+backend   = polling
+
+[postfix]
+enabled = true
+mode    = aggressive
+logpath = /var/log/mail.log
+action  = nftables-multiport[name=postfix, port="25,465,587", protocol=tcp]
+          gencore-db[name=postfix, port="25,465,587", protocol=tcp]
+
+[dovecot]
+enabled = true
+logpath = /var/log/dovecot/imap.log
+          /var/log/dovecot/pop3.log
+          /var/log/dovecot/dovecot.log
+action  = nftables-multiport[name=dovecot, port="110,143,993,995,4190", protocol=tcp]
+          gencore-db[name=dovecot, port="110,143,993,995,4190", protocol=tcp]
+
+[zcom-mail]
+enabled  = true
+filter   = zcom-mail
+logpath  = /var/log/zcom-mail/auth.log
+maxretry = 10
+findtime = 3600
+bantime  = 86400
+action   = nftables-multiport[name=zcom-mail, port="80,443", protocol=tcp]
+           gencore-db[name=zcom-mail, port="80,443", protocol=tcp]
+
+[gencore-dav]
+enabled  = true
+filter   = gencore-dav
+logpath  = /var/log/radicale.log
+maxretry = 10
+findtime = 3600
+bantime  = 86400
+action   = nftables-multiport[name=gencore-dav, port="80,443", protocol=tcp]
+           gencore-db[name=gencore-dav, port="80,443", protocol=tcp]
