@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GenCore Mail – Help</title>
+<style>
+  :root { --bg: #f6f8fc; --card: #fff; --text: #1f1f1f; --muted: #5e5e5e; --border: #e3e6ea; --accent: #0b57d0; --soft: #e9eef6; --tip: #e8f0fe; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #111316; --card: #1e2024; --text: #e3e3e3; --muted: #a8acb3; --border: #33363c; --accent: #a8c7fa; --soft: #2a2d33; --tip: #1b2a41; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif; }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 24px 16px 48px; }
+  header h1 { margin: 0; font-size: 26px; } header p { margin: 2px 0 16px; color: var(--muted); }
+  section { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 20px 28px; margin-bottom: 16px; }
+  h2 { margin: 0 0 8px; font-size: 20px; } li { margin: 4px 0; } a { color: var(--accent); }
+  code { background: var(--soft); padding: 1px 6px; border-radius: 4px; font-size: 14px; }
+  kbd { display: inline-block; min-width: 22px; padding: 0 6px; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 4px; background: var(--soft); font: 13px Consolas, monospace; text-align: center; }
+  .btn { display: inline-block; padding: 10px 20px; border-radius: 20px; background: var(--accent); color: #fff; font-weight: 600; text-decoration: none; }
+  @media (prefers-color-scheme: dark) { .btn { color: #062e6f; } }
+  .tip { background: var(--tip); border-radius: 10px; padding: 10px 14px; margin: 10px 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; }
+  td, th { padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+  footer { color: var(--muted); font-size: 14px; text-align: center; }
+  @media (max-width: 640px) { section { padding: 16px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>GenCore Mail help</h1>
+  <p>Email, calendar and contacts for your work mailbox</p>
+</header>
+
+<section>
+  <h2>Getting started</h2>
+  <p><a class="btn" href="/app/">Open GenCore Mail</a></p>
+  <ul>
+    <li>Sign in with your full work email address and your mail password.</li>
+    <li>Tick <em>Keep me signed in</em> only on your own device.</li>
+    <li>On a phone or computer you can install the web app: use your browser's <em>Install app</em> or <em>Add to Home Screen</em> option. You then get new-mail notifications.</li>
+    <li>Folders, rules and signatures live on the server, so they are the same everywhere you sign in.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>Everyday tips</h2>
+  <ul>
+    <li><strong>Snooze</strong> a message (clock button) to have it come back to the top of your Inbox at a time you choose, even if your device is off.</li>
+    <li><strong>Schedule</strong> a message from the arrow next to <em>Send</em>.</li>
+    <li><strong>Undo</strong> a delete, archive or move from the bar at the bottom of the screen within a few seconds.</li>
+    <li><strong>Several mailboxes?</strong> Use <em>Add account</em> under the folder list; <em>All inboxes</em> shows them together.</li>
+    <li>Pictures from outside senders stay hidden until you click <em>Show pictures</em>.</li>
+    <li>Spam goes to the <em>Junk</em> folder. Check it now and then.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>Outlook, Thunderbird and phone mail apps</h2>
+  <p>Use your full email address as the user name and your mail password.</p>
+  <table>
+    <tr><th>Service</th><th>Server</th><th>Port</th><th>Security</th></tr>
+    <tr><td>Incoming (IMAP)</td><td><code>mail.azzmedical.info</code></td><td>993</td><td>SSL/TLS</td></tr>
+    <tr><td>Incoming (POP3)</td><td><code>mail.azzmedical.info</code></td><td>995</td><td>SSL/TLS</td></tr>
+    <tr><td>Outgoing (SMTP)</td><td><code>mail.azzmedical.info</code></td><td>465</td><td>SSL/TLS</td></tr>
+    <tr><td>Outgoing (alternative)</td><td><code>mail.azzmedical.info</code></td><td>587</td><td>STARTTLS</td></tr>
+  </table>
+  <p class="tip">Prefer IMAP: it keeps every device in sync. POP3 downloads mail to one device only.</p>
+</section>
+
+<section>
+  <h2>Staying safe</h2>
+  <ul>
+    <li>Nobody from IT will ask for your password by email. Report such messages instead of answering.</li>
+    <li>Check the sender's real address before opening attachments or links you did not expect.</li>
+    <li>Too many wrong passwords block sign-in for a while. Wait, or ask the administrator.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>Getting help</h2>
+  <p>Write to <a href="mailto:postmaster@azzmedical.info">postmaster@azzmedical.info</a>. See also the <a href="/privacy">privacy notice</a>.</p>
+</section>
+
+<footer>GenCore Mail</footer>
+</div>
+</body>
+</html>

@@ -24,11 +24,11 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 | P0-04 | Remove installer networks `103.151.46.0/23`, `2400:3fa0::/32` from the admin allow list + fail2ban `ignoreip` | Ops | S | |
 | P0-05 | Rotate all DB passwords (HANDOVER §10) and change the postmaster password | Ops | M | Test sign-in, panel and webmail after each |
 | P0-06 | Ask the ISP for PTR 163.61.136.162 → mail.azzmedical.info | You | S | Biggest deliverability risk |
-| P0-07 | Verify the first nightly backup (02:30) and its alert path | Ops | S | `/var/log/zmail-backup.log` |
-| P0-08 | Off-site encrypted backup (restic to NAS/S3) + one test restore | Ops | M | You choose the target |
-| P0-09 | Fix `/etc/logrotate.d/gencore-dovecot` (multi-line) | Ops | S | |
-| P0-10 | Disable `clamav-freshclam-once.timer` | Ops | S | |
-| P0-11 | Restore `/help` + `/privacy` (copy from `web.old`) or remove the locations | Ops | S | |
+| P0-07 | ~~Verify the first nightly backup~~ ✅ 3 snapshots ok (12-07, 12-08, 12-09) | Ops | S | done 2026-12-09; failure alert path not yet tested |
+| P0-08 | ~~Off-site encrypted backup~~ ✅ GPG AES-256 archive → private GitHub release `offsite-backups`, daily 04:15, keep 7; test restore identical | Ops | M | done 2026-12-09; **you must keep a copy of the passphrase off the server** |
+| P0-09 | ~~Fix logrotate~~ ✅ | Ops | S | done 2026-12-09 |
+| P0-10 | ~~Disable `clamav-freshclam-once.timer`~~ ✅ `systemctl --failed` empty | Ops | S | done 2026-12-09 |
+| P0-11 | ~~`/help` + `/privacy`~~ ✅ new GenCore pages (the old ones were another company's ZMail pages) | Ops | S | done 2026-12-09; check the privacy wording |
 | P0-12 | Open `/dav` to the internet (industry standard) **after** adding a Radicale fail2ban jail + login rate limit | Ops | S | Decided 2026-12-08 pending your go |
 | P0-13 | Raise Dovecot process/client limits (500 → about 2,000) | Ops | S | Capacity, ARCHITECTURE §7 |
 | P0-14 | Remove GNOME, set `multi-user.target` | Ops | S | Frees about 250 MB+ |
@@ -161,4 +161,4 @@ Decided 2026-12-08: GitHub remote ✅ · GPL-3.0 ✅ · this server is the **dev
 
 Still open:
 1. Go-ahead for opening `/dav` publicly (P0-12) and the other Phase 0 Ops tasks
-2. Where the dev server's own off-site copy goes for now (P0-08)
+2. ~~Off-site target~~ ✅ private GitHub release (2026-12-09)

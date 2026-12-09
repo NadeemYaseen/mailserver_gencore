@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GenCore Mail – Privacy</title>
+<style>
+  :root { --bg: #f6f8fc; --card: #fff; --text: #1f1f1f; --muted: #5e5e5e; --border: #e3e6ea; --accent: #0b57d0; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #111316; --card: #1e2024; --text: #e3e3e3; --muted: #a8acb3; --border: #33363c; --accent: #a8c7fa; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif; }
+  main { max-width: 760px; margin: 32px auto; padding: 32px 40px 40px; background: var(--card); border: 1px solid var(--border); border-radius: 16px; }
+  h1 { font-size: 26px; margin: 0 0 4px; } h2 { font-size: 18px; margin: 28px 0 6px; }
+  .meta { color: var(--muted); font-size: 14px; margin: 0 0 20px; }
+  ul { padding-left: 22px; } li { margin: 4px 0; } a { color: var(--accent); }
+  footer { margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--border); color: var(--muted); font-size: 14px; }
+  @media (max-width: 640px) { main { margin: 0; border-radius: 0; border: 0; padding: 24px 16px 32px; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>GenCore Mail privacy notice</h1>
+  <p class="meta">Last updated: 9 December 2026</p>
+
+  <p>GenCore Mail is the email, calendar and contacts service for mailboxes hosted on this server (<strong>mail.azzmedical.info</strong>), run by AZZ Medical. This notice explains what the service handles and why.</p>
+
+  <h2>What the service handles</h2>
+  <ul>
+    <li><strong>Your email, calendar and contacts.</strong> They are stored in your mailbox on this server and are not copied anywhere else, apart from the server's encrypted backups.</li>
+    <li><strong>Your sign-in.</strong> You sign in with your mailbox address and password. While you are signed in to the web app, the password is kept on the server only in encrypted form, and the key to decrypt it is held only by your browser (in its sign-in cookie). Signing out deletes it.</li>
+    <li><strong>Your settings.</strong> Signatures, theme, layout, rules, automatic replies, and scheduled and snoozed messages are stored on the server so they follow you between devices.</li>
+    <li><strong>Attachments you upload</strong> while writing a message are kept only until the message is sent or saved, and at most 24 hours.</li>
+    <li><strong>Security records.</strong> Sign-in attempts (address, IP address, time, result) are recorded to protect accounts against password guessing.</li>
+  </ul>
+
+  <h2>What the service does not do</h2>
+  <ul>
+    <li>No advertising and no analytics trackers. Your information is not sold or shared for anyone else's purposes.</li>
+    <li>Pictures from outside senders are blocked until you choose to show them, so senders cannot track when you open a message.</li>
+  </ul>
+
+  <h2>Security</h2>
+  <p>All connections are encrypted (HTTPS/TLS). Incoming mail is checked for spam and viruses. Repeated failed sign-ins are blocked automatically. Backups are encrypted before they leave the server.</p>
+
+  <h2>Your choices</h2>
+  <p>You can delete messages, contacts and events at any time, sign out whenever you like (which ends that session on the server), and ask the administrator to close your mailbox.</p>
+
+  <h2>Contact</h2>
+  <p>Questions or requests about your information: <a href="mailto:postmaster@azzmedical.info">postmaster@azzmedical.info</a>.</p>
+
+  <footer>GenCore Mail</footer>
+</main>
+</body>
+</html>

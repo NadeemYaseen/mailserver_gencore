@@ -24,3 +24,4 @@ __pycache__/
 *.tgz
 node_modules/
 .DS_Store
+.gencore-backup-passphrase

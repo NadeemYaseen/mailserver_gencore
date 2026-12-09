@@ -1,0 +1,2 @@
+# Encrypted off-site copy of the newest nightly snapshot (zmail-nightly-backup runs at 02:30)
+15 4 * * * root /usr/local/sbin/gencore-offsite-backup

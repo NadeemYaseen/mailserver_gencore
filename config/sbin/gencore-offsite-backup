@@ -1,0 +1,99 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# gencore-offsite-backup: encrypt the newest local snapshot (made by zmail-nightly-backup)
+# and upload it off-site as assets of one GitHub release in a PRIVATE repo.
+#
+#   gencore-offsite-backup            upload the newest snapshot (skips if already uploaded)
+#   gencore-offsite-backup --list     list the backups stored off-site
+#
+# Archive: <snapshot>/ → tar → zstd → gpg AES-256 (symmetric, passphrase file) → split into
+# parts below GitHub's 2 GiB asset limit, plus a .sha256 file. Restore: gencore-offsite-restore.
+# Config: /etc/gencore/offsite-backup.conf (REPO=owner/name, TAG, KEEP, PASSFILE).
+# Keep a copy of the passphrase OFF this server, or the off-site archives cannot be opened.
+set -euo pipefail
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+umask 077
+
+CONF=/etc/gencore/offsite-backup.conf
+REPO=""; TAG=offsite-backups; KEEP=7; PASSFILE=/root/.gencore-backup-passphrase
+# shellcheck source=/dev/null
+[ -r "$CONF" ] && . "$CONF"
+SNAPDIR=/var/backups/mailsnap/snapshots
+WORKDIR=/var/backups/mailsnap/offsite
+LOG=/var/log/zmail-backup.log
+ALERT_TO=${ALERT_TO:-postmaster@$(hostname -d)}
+PART_SIZE=1900M
+
+log() { echo "$(date '+%F %T') [offsite] $*" >> "$LOG"; }
+alert() {
+  /usr/sbin/sendmail -t -f "$ALERT_TO" <<EOF || true
+From: Mail server <$ALERT_TO>
+To: $ALERT_TO
+Subject: [Mail alert] Off-site backup FAILED
+In-Reply-To: <zm-alert-backup@$(hostname -f)>
+References: <zm-alert-backup@$(hostname -f)>
+Thread-Topic: Mail alert: Backups
+Content-Type: text/plain; charset=utf-8
+
+The off-site backup to GitHub ($REPO, release $TAG) failed: $1
+
+Host: $(hostname -f)   Time: $(date '+%F %T %Z')
+Last log lines:
+$(tail -n 20 "$LOG")
+EOF
+}
+fail() { log "FAILED: $*"; alert "$*"; exit 1; }
+
+[[ "$REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || fail "REPO is not set or invalid in $CONF"
+[[ "$TAG" =~ ^[A-Za-z0-9_.-]+$ ]] || fail "TAG is invalid"
+[[ "$KEEP" =~ ^[0-9]+$ ]] && [ "$KEEP" -ge 1 ] || fail "KEEP must be a positive number"
+[ -s "$PASSFILE" ] || fail "passphrase file $PASSFILE is missing"
+
+assets() { gh release view "$TAG" --repo "$REPO" --json assets -q '.assets[].name' 2>/dev/null || true; }
+
+if [ "${1:-}" = "--list" ]; then
+  assets | sed -n 's/^\(gencore-backup-[0-9_-]*\)\.sha256$/\1/p' | sort
+  exit 0
+fi
+
+exec 9>/run/gencore-offsite-backup.lock
+flock -n 9 || { log "another run is active, exiting"; exit 0; }
+trap 'fail "unexpected error on line $LINENO"' ERR
+
+[ "$(gh api "repos/$REPO" -q .private)" = "true" ] || fail "repo $REPO is not private: refusing to upload"
+
+SNAP=$(readlink -e "$SNAPDIR/latest") || fail "no local snapshot found"
+NAME="gencore-backup-$(basename "$SNAP")"
+if assets | grep -qx "$NAME.sha256"; then log "$NAME already off-site, nothing to do"; exit 0; fi
+
+log "=== $NAME start"
+rm -rf "$WORKDIR"; mkdir -p "$WORKDIR"
+ionice -c2 -n7 nice -n 10 tar -C "$SNAP" --numeric-owner --acls --xattrs -cf - . \
+  | zstd -q -T2 -6 \
+  | gpg --batch --yes --quiet --pinentry-mode loopback --passphrase-file "$PASSFILE" \
+        --symmetric --cipher-algo AES256 --compress-algo none -o - \
+  | split -b "$PART_SIZE" -d -a 2 - "$WORKDIR/$NAME.tar.zst.gpg.part"
+(cd "$WORKDIR" && sha256sum "$NAME".tar.zst.gpg.part* > "$NAME.sha256")
+log "encrypted $(du -ch "$WORKDIR"/*.part* | tail -1 | cut -f1) in $(ls "$WORKDIR"/*.part* | wc -l) part(s)"
+
+if ! gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+  gh release create "$TAG" --repo "$REPO" --prerelease --latest=false \
+    --title "Off-site backups (encrypted)" \
+    --notes "Automatic GPG-encrypted server backups made by gencore-offsite-backup. Restore with gencore-offsite-restore. Do not delete by hand." >/dev/null
+fi
+# upload the parts first, the .sha256 last: its presence marks a complete backup
+gh release upload "$TAG" --repo "$REPO" --clobber "$WORKDIR"/*.part* >/dev/null
+gh release upload "$TAG" --repo "$REPO" --clobber "$WORKDIR/$NAME.sha256" >/dev/null
+rm -rf "$WORKDIR"
+log "uploaded $NAME to $REPO release $TAG"
+
+# retention: keep the newest $KEEP complete backups; also drop parts of incomplete uploads
+mapfile -t ALL < <(assets)
+mapfile -t KEEPERS < <(printf '%s\n' "${ALL[@]}" | sed -n 's/^\(gencore-backup-[0-9_-]*\)\.sha256$/\1/p' | sort | tail -n "$KEEP")
+for a in "${ALL[@]}"; do
+  base=${a%%.*}
+  printf '%s\n' "${KEEPERS[@]}" | grep -qx "$base" && continue
+  log "pruning asset $a"
+  gh release delete-asset "$TAG" "$a" --repo "$REPO" -y >/dev/null
+done
+log "=== $NAME ok (${#KEEPERS[@]} kept off-site)"

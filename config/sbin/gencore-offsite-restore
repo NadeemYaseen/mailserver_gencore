@@ -1,0 +1,48 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# gencore-offsite-restore: download one off-site backup from the GitHub release, check it,
+# decrypt it and unpack it into an EMPTY directory. It never writes over the live system:
+# copy what you need from the result by hand.
+#
+#   gencore-offsite-restore <backup-name> <empty-target-dir>
+#   gencore-offsite-restore --list
+#
+# Needs: gh (signed in with access to the repo), gpg, zstd, and the backup passphrase in
+# PASSFILE (default /root/.gencore-backup-passphrase; on a new machine put the copy you kept there).
+set -euo pipefail
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+umask 077
+
+CONF=/etc/gencore/offsite-backup.conf
+REPO=""; TAG=offsite-backups; PASSFILE=/root/.gencore-backup-passphrase
+# shellcheck source=/dev/null
+[ -r "$CONF" ] && . "$CONF"
+REPO=${GENCORE_REPO:-$REPO}
+
+die() { echo "error: $*" >&2; exit 1; }
+[[ "$REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die "set REPO in $CONF or GENCORE_REPO=owner/name"
+
+if [ "${1:-}" = "--list" ]; then
+  gh release view "$TAG" --repo "$REPO" --json assets -q '.assets[].name' \
+    | sed -n 's/^\(gencore-backup-[0-9_-]*\)\.sha256$/\1/p' | sort
+  exit 0
+fi
+
+NAME=${1:-}; TARGET=${2:-}
+[[ "$NAME" =~ ^gencore-backup-[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{4}$ ]] || die "usage: $0 <gencore-backup-YYYY-MM-DD_HHMM> <empty-dir> (see --list)"
+[ -n "$TARGET" ] || die "target directory missing"
+mkdir -p "$TARGET"
+[ -z "$(ls -A "$TARGET")" ] || die "$TARGET is not empty"
+[ -s "$PASSFILE" ] || die "passphrase file $PASSFILE is missing"
+
+DL=$(mktemp -d /var/tmp/gencore-restore.XXXXXX)
+trap 'rm -rf "$DL"' EXIT
+echo "downloading $NAME ..."
+gh release download "$TAG" --repo "$REPO" --dir "$DL" --pattern "$NAME.*"
+(cd "$DL" && sha256sum --quiet -c "$NAME.sha256") || die "checksum mismatch"
+echo "checksums ok, decrypting into $TARGET ..."
+cat "$DL/$NAME".tar.zst.gpg.part* \
+  | gpg --batch --quiet --pinentry-mode loopback --passphrase-file "$PASSFILE" -d \
+  | zstd -q -d \
+  | tar -C "$TARGET" --numeric-owner --acls --xattrs -xf -
+echo "done: $TARGET (files/ = server tree, db/all-databases.sql.zst = database dump, message-count)"

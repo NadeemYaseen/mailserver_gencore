@@ -1,0 +1,5 @@
+# gencore-offsite-backup settings
+REPO=__OWNER__/__PRIVATE_REPO__
+TAG=offsite-backups
+KEEP=7
+PASSFILE=/root/.gencore-backup-passphrase
