@@ -47,7 +47,7 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 | F-06 | ~~Security review~~ ✅ `docs/SECURITY-REVIEW.md` | Dev | L | done 2026-12-09 |
 | F-07 | ~~Fix review findings (high/medium)~~ ✅ all fixed; open items scheduled (F-09, F-10, F-03) | Dev | L | done 2026-12-09 |
 | F-08 | ~~WebAuthn audit~~ ✅ sound, kept (see SECURITY-REVIEW) | Dev | M | done 2026-12-09 |
-| F-09 | Password hashing SSHA512 → ARGON2ID, re-hash on login (Dovecot + panel + webmail change-password) | Dev | M | |
+| F-09 | ~~Password hashing → ARGON2ID~~ ✅ panel + webmail write `{ARGON2ID}` (19 MiB, t=2); old hashes upgraded at next panel/webmail sign-in; webmail sees only the scheme via view `vmail.mailbox_pw_scheme` (`config/sql/`) | Dev | M | done 2026-12-09; IMAP-only users upgrade when they next use webmail or change password |
 | F-10 | Controller service (allow-listed actions, HMAC) replacing `email-panel-tool/-f2b/-mlmmj` | Dev | L | |
 | F-11 | ~~Hide the mailing-list UI~~ ✅ `FEATURE_MAILLISTS` (off) hides menu, domain card and page | Dev | S | done 2026-12-09 |
 | F-12 | ~~iRedAdmin/Roundcube leftovers~~ ✅ RC code, iRedAdmin log source, jail label removed. Found: bulk password reset did not end webmail sessions (fixed); nothing purged deleted mailboxes' mail (new `gencore-purge-deleted`, daily) | Dev | S | done 2026-12-09 |

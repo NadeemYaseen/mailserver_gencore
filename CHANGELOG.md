@@ -28,4 +28,5 @@ Release with `tools/release.sh <version>` (it reads the section for that version
 - Roundcube and iRedAdmin leftovers; the hard-coded 200/hour Rspamd rule.
 
 ### Security
+- Mailbox and admin passwords are stored as Argon2id; older SSHA512 hashes are upgraded at the next sign-in.
 - Installer SSH key and networks removed, SSH key-only, all database passwords rotated.

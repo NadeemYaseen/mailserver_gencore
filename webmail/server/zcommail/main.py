@@ -154,6 +154,7 @@ def brand():
 def login(body: LoginIn, request: Request, response: Response):
     email, ip = body.email.strip().lower(), client_ip(request)
     _verify(email, body.password, ip)
+    _upgrade_hash(email, body.password, ip)
     cookie, life = auth.create(email, body.password, ip, request.headers.get("user-agent"), body.remember)
     auth.log("login", email, ip)
     response.set_cookie(config.COOKIE_NAME, cookie, max_age=life if body.remember else None, httponly=True,
@@ -304,12 +305,28 @@ def _password_problem(email, current, new):
     return ""
 
 
-def _ssha512(password):
-    """iRedMail / Dovecot {SSHA512} hash, the format the old webmail and the admin panel write."""
-    import hashlib
-    import os
-    salt = os.urandom(16)
-    return "{SSHA512}" + base64.b64encode(hashlib.sha512(password.encode() + salt).digest() + salt).decode()
+_ARGON2 = None
+
+
+def _hash_password(password):
+    """Dovecot {ARGON2ID} hash (same parameters as the panel: 19 MiB, 2 passes, about 20 ms)."""
+    global _ARGON2
+    if _ARGON2 is None:
+        import argon2
+        _ARGON2 = argon2.PasswordHasher(time_cost=2, memory_cost=19456, parallelism=1)
+    return "{ARGON2ID}" + _ARGON2.hash(password)
+
+
+def _upgrade_hash(email, password, ip):
+    """F-09: after a verified sign-in, replace an old {SSHA512} hash. Never blocks the sign-in.
+    The webmail sees only the scheme name (view vmail.mailbox_pw_scheme), never the hash itself."""
+    try:
+        r = db.one("SELECT scheme FROM vmail.mailbox_pw_scheme WHERE username=%s", (email,))
+        if r and r["scheme"] != "{ARGON2ID":
+            if db.run("UPDATE vmail.mailbox SET password=%s WHERE username=%s AND active=1", (_hash_password(password), email)) == 1:
+                auth.log("password-rehashed", email, ip, "from=%s}" % r["scheme"].lstrip("{"))
+    except Exception:
+        auth.log("password-rehash-failed", email, ip)
 
 
 @app.post(API + "/password")
@@ -327,7 +344,7 @@ def change_password(body: PasswordIn, request: Request, s=Depends(session)):
             raise HTTPException(400, "The current password is not right")
         raise
     n = db.run("UPDATE vmail.mailbox SET password=%s, passwordlastchange=NOW(), modified=NOW() WHERE username=%s AND active=1",
-               (_ssha512(body.new), email))
+               (_hash_password(body.new), email))
     if n != 1:
         raise HTTPException(500, "The password could not be changed. Nothing was changed.")
     try:

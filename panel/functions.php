@@ -145,15 +145,25 @@ function verify_csrf(): void {
     audit_begin();
 }
 
-// ─── Password Hashing (SSHA512 — iRedMail compatible) ─────────────
+// ─── Password Hashing ────────────────────────────────────────────
+// New hashes: {ARGON2ID} (Dovecot verifies it natively). Older {SSHA512}/{BLF-CRYPT}/{CRYPT} still verify and are
+// upgraded at the next successful sign-in (panel login and GenCore Mail login). Parameters: OWASP baseline
+// (19 MiB, 2 passes), about 20 ms per check; the same values are used by the webmail.
+const ARGON2_OPTS = ['memory_cost' => 19456, 'time_cost' => 2, 'threads' => 1];
 
 function hash_password(string $plain): string {
-    $salt = random_bytes(16);
-    $hash = hash('sha512', $plain . $salt, true);
-    return '{SSHA512}' . base64_encode($hash . $salt);
+    return '{ARGON2ID}' . password_hash($plain, PASSWORD_ARGON2ID, ARGON2_OPTS);
+}
+
+/** True if a stored hash should be replaced by hash_password() at the next sign-in. */
+function password_needs_upgrade(string $stored): bool {
+    return strpos($stored, '{ARGON2ID}') !== 0 || password_needs_rehash(substr($stored, 10), PASSWORD_ARGON2ID, ARGON2_OPTS);
 }
 
 function verify_password(string $plain, string $stored): bool {
+    if (strpos($stored, '{ARGON2ID}') === 0 || strpos($stored, '{ARGON2I}') === 0) {
+        return password_verify($plain, substr($stored, strpos($stored, '}') + 1));
+    }
     // Support SSHA512
     if (strpos($stored, '{SSHA512}') === 0) {
         $decoded = base64_decode(substr($stored, 9));

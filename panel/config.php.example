@@ -8,7 +8,7 @@ define('PANEL_BRAND', 'GenCore');
 define('DEFAULT_TRANSPORT', 'lmtp:unix:private/dovecot-lmtp');
 define('DEFAULT_STORAGE_BASE', '/var/vmail');
 define('DEFAULT_STORAGE_NODE', 'vmail1');
-define('PASSWORD_SCHEME', 'SSHA512');
+define('PASSWORD_SCHEME', 'ARGON2ID');
 define('DB_PORT', 3306);
 define('SESSION_LIFETIME', 3600);
 define('DEFAULT_QUOTA_MB', 2048);

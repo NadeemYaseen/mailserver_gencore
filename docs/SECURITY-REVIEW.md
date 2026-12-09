@@ -29,7 +29,7 @@ Review of 2026-12-09, by reading the code of the panel, the root helpers and the
 - **WebAuthn** (F-08): one-time 5-minute challenge, ceremony type, exact origin, RP-ID hash, user-presence flag, credential bound to the user, signature (ES256/RS256/EdDSA), signature counter. RP ID comes from an allow-list, not the raw Host header. **Decision: keep** (no library needed); re-check if attestation or resident-key login is added.
 
 ## Still open (scheduled)
-- **F-09** Mailbox password hashes are SSHA512 (salted, but fast): move to ARGON2ID with re-hash on login.
+- ~~**F-09** SSHA512 → ARGON2ID~~ done 2026-12-09 (upgrade on next sign-in).
 - **F-10** Sudo helpers → controller service with an allow-list and HMAC (prerequisite for Docker).
 - **F-03** Hard-coded site values (domain, IPs, hosts) → one settings source.
 - PHPStan with a baseline in CI, then tighten.

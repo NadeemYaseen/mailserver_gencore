@@ -51,6 +51,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $st = db()->prepare('SELECT username, password FROM admin WHERE username = ? AND active = 1'); $st->execute([$email]); $adm = $st->fetch();
             if (!$adm) { $st = db()->prepare('SELECT username, password FROM mailbox WHERE username = ? AND isglobaladmin = 1 AND active = 1'); $st->execute([$email]); $adm = $st->fetch(); }
             if ($adm && verify_password($pass, $adm['password'])) {
+                if (password_needs_upgrade($adm['password'])) {   // F-09: old hash scheme -> ARGON2ID
+                    foreach (['admin', 'mailbox'] as $t) db()->prepare("UPDATE `$t` SET password = ? WHERE username = ? AND password = ?")->execute([hash_password($pass), $adm['username'], $adm['password']]);
+                }
                 session_regenerate_id(true);
                 login_record($adm['username'], 'password', true);
                 $_SESSION['preauth'] = ['user' => $adm['username'], 'ts' => time(), 'stage' => twofa_get($adm['username']) ? 'totp' : 'enroll'];
