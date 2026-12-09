@@ -25,7 +25,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             flash('danger', "Domain '{$domain}' already exists.");
         } else {
             if (add_domain($domain, $desc, $quota, $mboxes, $aliases)) {
-                flash('success', "Domain '{$domain}' created.");
+                // M-08: every new domain signs its mail from the start (publish the record shown on DKIM keys)
+                require_once __DIR__ . '/controller-lib.php';
+                $k = controller_json('dkim', ['create', $domain]);
+                audit('domain-add', $domain, ['dkim' => !empty($k['ok'])], 'ok', "Domain $domain created" . (!empty($k['ok']) ? ' with a DKIM key' : ''));
+                flash('success', "Domain '{$domain}' created." . (!empty($k['ok']) ? ' Its DKIM key is ready: publish the record shown under DKIM keys.' : ' Create its DKIM key under DKIM keys.'));
             } else {
                 flash('danger', 'Failed to create domain.');
             }

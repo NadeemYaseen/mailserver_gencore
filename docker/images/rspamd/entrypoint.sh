@@ -24,6 +24,7 @@ for m in gencore_limits gencore_lists; do      # sending limits; allow/block lis
   ln -sfn "/var/lib/gencore/maps/$m.map" "/etc/rspamd/local.d/$m.map"
 done
 install -d -o _rspamd -g _rspamd /var/lib/rspamd /var/lib/rspamd/dkim
+[ -f /var/lib/rspamd/dkim/selectors.map ] || echo '# domain selector (gencore-dkim)' > /var/lib/rspamd/dkim/selectors.map
 chown -R _rspamd:_rspamd /var/lib/rspamd /etc/rspamd/local.d
 wait_for redis 6379
 rspamadm configtest >/dev/null

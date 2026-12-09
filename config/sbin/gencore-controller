@@ -39,6 +39,7 @@ HELPERS = {   # helper -> (path, allowed first arguments, timeout)
     # backups (D-08): long jobs run in the background ("start"), the panel polls "job"
     "backup": ("/usr/local/sbin/gencore-backup", {"list", "verify", "delete", "start", "job"}, 120),
     "setup": ("/usr/local/sbin/gencore-setup", {"status", "dkim", "admin-allow", "acme"}, 60),
+    "dkim": ("/usr/local/sbin/gencore-dkim", {"list", "create", "activate", "delete"}, 120),
 }
 
 _seen = {}   # nonce -> expiry

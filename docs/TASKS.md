@@ -98,7 +98,7 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 | M-05 | ~~Password policy~~ ✅ panel → Policies (length, character kinds, passphrase exemption, mailbox name, common passwords); enforced in the panel (new, change, import, Generate) and GenCore Mail (`/api/password-policy`, view `emailpanel.password_policy`, migration 0001); CI checks the webmail follows it | Dev | S |
 | M-06 | Domain aliases, catch-all, BCC/journal GUIs (maps exist) | Dev | M |
 | M-07 | Send-as & delegates GUI (sender-login maps) | Dev | M |
-| M-08 | DKIM manager (generate/rotate/live DNS check) | Dev | M |
+| M-08 | ~~DKIM manager (generate/rotate/live DNS check)~~ ✅ panel → DKIM keys: per domain the signing key, live "published" check with the record to copy, rotation (new selector → publish → switch → remove old), keys for new domains made automatically; `config/sbin/gencore-dkim`, Rspamd `selector_map`. CI rotates and checks the signature. **Dev server:** switching needs the new dkim_signing.conf (Rspamd reload, owner to approve) | Dev | M |
 | M-09 | Migrations: imapsync jobs (Gmail, M365 OAuth2, IMAP) with progress | Dev | L |
 | M-10 | Autodiscover/autoconfig/iOS `.mobileconfig` + DNS records in wizard | Dev | M |
 | M-11 | Unbound, MTA-STS + TLS-RPT, outbound TLS policy/DANE (postfix-tlspol style) | Dev | L |

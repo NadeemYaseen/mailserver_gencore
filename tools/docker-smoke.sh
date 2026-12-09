@@ -66,6 +66,8 @@ HASH=$("${DC[@]}" exec -T dovecot doveadm pw -s ARGON2ID -p "$PASS")
 ROOTPW=$(grep '^DB_ROOT_PASSWORD=' .env | cut -d= -f2)
 sql() { "${DC[@]}" exec -T -e MYSQL_PWD="$ROOTPW" mariadb mariadb -u root vmail -e "$1"; }
 sql_q() { "${DC[@]}" exec -T -e MYSQL_PWD="$ROOTPW" mariadb mariadb -u root -N -B -e "$1"; }
+# panel -> controller helper call, JSON out
+ctl() { "${DC[@]}" exec -T panel php -r 'require "/opt/www/email-admin/controller-lib.php"; echo json_encode(controller_json($argv[1], array_slice($argv, 2)));' -- "$@"; }
 sql "INSERT IGNORE INTO domain (domain, transport, active, created) VALUES ('$DOMAIN', 'lmtp:unix:private/dovecot-lmtp', 1, NOW())"
 for u in $USER1 $USER2; do
   l=${u%@*}
@@ -149,6 +151,16 @@ r=$(scan friend@friend.test "$USER1"); grep GENCORE_ALLOWLIST >/dev/null <<<"$r"
 r=$(scan friend@friend.test "$USER2"); grep 'GENCORE_' >/dev/null <<<"$r" && fail "alice's allow list applied to bob: $r"
 sync_maps; [ "$(sql_q "SELECT hits FROM emailpanel.sender_lists WHERE pattern = 'evil@spam.test'")" -ge 1 ] || fail "list hits not counted"
 sql_q "DELETE FROM emailpanel.sender_lists" >/dev/null
+# DKIM manager (M-08): rotate to a new selector, mail is signed with it
+ctl dkim list | grep "\"$DOMAIN\":{\"active\":\"dkim\"" >/dev/null || fail "dkim list: $(ctl dkim list)"
+ctl dkim create "$DOMAIN" gctest | grep '"ok":true' >/dev/null || fail "dkim create: $(ctl dkim create "$DOMAIN" gctest)"
+ctl dkim delete "$DOMAIN" dkim | grep 'in use' >/dev/null || fail "the key in use could be deleted"
+ctl dkim activate "$DOMAIN" gctest | grep '"ok":true' >/dev/null || fail "dkim activate"
+signed() { printf 'From: %s\r\nTo: bob@example.net\r\nSubject: dkim\r\nMessage-ID: <%s@test>\r\nDate: %s\r\n\r\nhello\r\n' "$USER1" "$RANDOM" "$(date -R)" \
+  | "${DC[@]}" exec -T rspamd rspamc --mime --user "$USER1" --from "$USER1" --rcpt bob@example.net --ip 172.30.0.20; }
+for _ in $(seq 30); do r=$(signed); grep 's=gctest' >/dev/null <<<"$r" && break; sleep 5; done
+grep 's=gctest' >/dev/null <<<"$r" || fail "not signed with the new DKIM selector: $(grep -i dkim <<<"$r" | head -3)"
+ctl dkim activate "$DOMAIN" dkim >/dev/null; ctl dkim delete "$DOMAIN" gctest | grep '"ok":true' >/dev/null || fail "dkim delete"
 echo "controller ok"
 
 echo "== guard"
@@ -162,7 +174,6 @@ sleep 2
 echo "guard ok"
 
 echo "== backups from the panel, restore from the wizard (panel -> controller -> gencore-backup)"
-ctl() { "${DC[@]}" exec -T panel php -r 'require "/opt/www/email-admin/controller-lib.php"; echo json_encode(controller_json($argv[1], array_slice($argv, 2)));' -- "$@"; }
 job_wait() {   # until the background job ends; prints its JSON
   local j _
   for _ in $(seq 120); do j=$(ctl backup job); grep '"state":"running"' >/dev/null <<<"$j" || { echo "$j"; return; }; sleep 2; done

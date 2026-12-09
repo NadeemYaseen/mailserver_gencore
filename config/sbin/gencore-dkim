@@ -1,0 +1,140 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""gencore-dkim: DKIM keys per domain (roadmap M-08), for the panel through gencore-controller.
+
+  gencore-dkim list                         JSON: every key file, the selector in use per domain, public records
+  gencore-dkim create DOMAIN [SELECTOR] [BITS]   new key (default selector "dkim", 2048 bits); never overwrites
+  gencore-dkim activate DOMAIN SELECTOR     sign with this key from now on (selector map; Rspamd reloads it itself)
+  gencore-dkim delete DOMAIN SELECTOR       remove a key that is not in use
+
+Keys: /var/lib/rspamd/dkim/<domain>.<selector>.key (+ .txt with the DNS record). Selector in use: the map
+/var/lib/rspamd/dkim/selectors.map ("domain selector"), default "dkim" (dkim_signing.conf / arc.conf selector_map).
+On Docker the files live in the rspamd container and are handled there (gencore-in rspamd ...).
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+DIR = "/var/lib/rspamd/dkim"
+MAP = DIR + "/selectors.map"
+DEFAULT_SEL = "dkim"
+DOCKER = os.path.exists("/run/gencore-project") and os.path.getsize("/run/gencore-project") > 0
+DOM_RE = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$")
+SEL_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
+
+
+def out(obj, code=0):
+    print(json.dumps(obj))
+    sys.exit(code)
+
+
+def fail(msg):
+    out({"ok": False, "error": msg}, 1)
+
+
+def sh(*cmd, data=None):
+    """Run a command where the keys are (the rspamd container on Docker)."""
+    full = ["gencore-in", "rspamd", *cmd] if DOCKER else list(cmd)
+    r = subprocess.run(full, input=data, capture_output=True, text=True, timeout=60)
+    if r.returncode:
+        raise RuntimeError((r.stderr or r.stdout).strip()[:300] or "command failed")
+    return r.stdout
+
+
+def read(path):
+    try:
+        return sh("cat", path)
+    except RuntimeError:
+        return None
+
+
+def selectors():
+    m = {}
+    for line in (read(MAP) or "").splitlines():
+        p = line.split()
+        if len(p) == 2 and DOM_RE.match(p[0]) and SEL_RE.match(p[1]):
+            m[p[0]] = p[1]
+    return m
+
+
+def record_value(txt):
+    """The TXT value from a .txt file (BIND style, maybe split in several quoted strings)."""
+    return re.sub(r'"\s*"', "", "".join(re.findall(r'"([^"]*)"', txt or ""))) if txt else ""
+
+
+def keys():
+    names = sh("sh", "-c", "ls -1 %s 2>/dev/null || true" % DIR).split()
+    res = {}
+    for n in names:
+        m = re.match(r"^(.+)\.([a-z0-9][a-z0-9-]{0,40})\.key$", n)
+        if not m or not DOM_RE.match(m.group(1)):
+            continue
+        d, s = m.group(1), m.group(2)
+        info = sh("sh", "-c", "stat -c %%Y %s/%s; openssl pkey -in %s/%s -noout -text 2>/dev/null | head -1" % (DIR, n, DIR, n)).split("\n")
+        bits = re.search(r"(\d+) bit", info[1] if len(info) > 1 else "")
+        res.setdefault(d, []).append({"selector": s, "created": int(info[0] or 0), "bits": int(bits.group(1)) if bits else 0,
+                                      "record": record_value(read("%s/%s.%s.txt" % (DIR, d, s)))})
+    return res
+
+
+def write_map(m):
+    body = "# domain selector (gencore-dkim; domains not listed sign with selector \"%s\")\n" % DEFAULT_SEL
+    body += "".join("%s %s\n" % (d, s) for d, s in sorted(m.items()))
+    sh("sh", "-c", "cat > %s.new && chmod 0644 %s.new && mv %s.new %s" % (MAP, MAP, MAP, MAP), data=body)
+
+
+def main():
+    a = sys.argv[1:]
+    if not a:
+        fail("usage: list | create | activate | delete")
+    cmd = a[0]
+    try:
+        if cmd == "list":
+            m, k = selectors(), keys()
+            out({"ok": True, "default": DEFAULT_SEL, "domains": {d: {"active": m.get(d, DEFAULT_SEL), "keys": v} for d, v in k.items()}})
+        if len(a) < 2 or not DOM_RE.match(a[1]):
+            fail("not a domain")
+        d = a[1]
+        sel = a[2] if len(a) > 2 else DEFAULT_SEL
+        if not SEL_RE.match(sel):
+            fail("not a selector (lowercase letters, numbers, hyphens)")
+        key = "%s/%s.%s.key" % (DIR, d, sel)
+        if cmd == "create":
+            bits = int(a[3]) if len(a) > 3 and a[3].isdigit() else 2048
+            if bits not in (1024, 2048, 4096):
+                fail("key size must be 1024, 2048 or 4096")
+            if read(key) is not None:
+                fail("a key %s already exists for %s" % (sel, d))
+            sh("install", "-d", "-m", "0755", DIR)
+            txt = sh("rspamadm", "dkim_keygen", "-d", d, "-s", sel, "-b", str(bits), "-k", key)
+            sh("sh", "-c", "cat > %s/%s.%s.txt" % (DIR, d, sel), data=txt)
+            sh("sh", "-c", "chown _rspamd:_rspamd %s %s/%s.%s.txt 2>/dev/null || true; chmod 0600 %s; chmod 0644 %s/%s.%s.txt"
+               % (key, DIR, d, sel, key, DIR, d, sel))
+            out({"ok": True, "domain": d, "selector": sel, "record": record_value(txt), "created": int(time.time())})
+        if cmd == "activate":
+            if read(key) is None:
+                fail("no key %s for %s" % (sel, d))
+            if "selectors.map" not in (read("/etc/rspamd/local.d/dkim_signing.conf") or ""):
+                fail("Rspamd does not read the selector map yet (dkim_signing.conf from GenCore 0.2 not installed)")
+            m = selectors()
+            if sel == DEFAULT_SEL:
+                m.pop(d, None)
+            else:
+                m[d] = sel
+            write_map(m)
+            out({"ok": True})
+        if cmd == "delete":
+            if selectors().get(d, DEFAULT_SEL) == sel:
+                fail("this key is in use: switch to another one first")
+            sh("rm", "-f", key, "%s/%s.%s.txt" % (DIR, d, sel))
+            out({"ok": True})
+        fail("unknown action")
+    except (RuntimeError, subprocess.TimeoutExpired, OSError) as e:
+        fail(str(e))
+
+
+if __name__ == "__main__":
+    main()
