@@ -1,4 +1,5 @@
 <?php
+// SPDX-License-Identifier: GPL-3.0-or-later
 /** Dashboard: health, mail flow (24 h), attention items, domains, largest mailboxes. Reads pre-computed metrics + the index. */
 require_once __DIR__ . '/layout.php';
 require_auth();

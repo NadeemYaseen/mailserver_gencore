@@ -1,4 +1,5 @@
 <?php
+// SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * Create many mailboxes from a CSV: upload/paste -> check every row -> create -> download the passwords once.
  * Columns (header optional, any order when a header is present): mailbox, name, password, quota_mb.

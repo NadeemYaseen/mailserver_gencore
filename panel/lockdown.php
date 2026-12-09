@@ -1,4 +1,5 @@
 <?php
+// SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * Lockdown — one click for a compromised mailbox:
  * new random password, stop sending/filters, remove forwards, turn off Sieve rules,

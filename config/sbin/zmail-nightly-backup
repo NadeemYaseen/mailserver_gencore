@@ -1,5 +1,6 @@
 #!/bin/bash
-# zmail-nightly-backup — nightly snapshot of the Gen Core mail server to /var/backups/mailsnap
+# SPDX-License-Identifier: GPL-3.0-or-later
+# zmail-nightly-backup — nightly snapshot of the GenCore mail server to /var/backups/mailsnap
 # (same disk as the mail: protects against deletion/corruption, NOT disk loss - copy off-site too). Installed 2026-12-07.
 #
 # Each run makes /backup/snapshots/YYYY-MM-DD_HHMM/ containing:

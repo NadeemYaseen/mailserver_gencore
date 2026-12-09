@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Send later.
 
 The user's password is only usable while they are signed in (its key lives in their cookie), so a scheduled message

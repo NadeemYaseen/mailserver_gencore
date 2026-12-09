@@ -1,4 +1,5 @@
 <?php
+// SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * DMARC reports: what Google, Microsoft, Yahoo... saw arriving "from" our domains, and whether it passed.
  * Data: email-panel-dmarc (hourly) reads the rua mailboxes into emailpanel.dmarc_report / dmarc_rec.

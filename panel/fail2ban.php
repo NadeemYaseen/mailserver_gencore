@@ -1,4 +1,5 @@
 <?php
+// SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * Fail2ban — view banned IPs, why they were banned, unban / ban.
  * Actions go through the root helper /usr/local/sbin/email-panel-f2b (sudo),

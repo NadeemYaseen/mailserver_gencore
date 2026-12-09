@@ -1,4 +1,5 @@
 <?php
+// SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * Passkeys (WebAuthn) for panel admins, used as the second sign-in step instead of the authenticator code.
  * Self-contained: minimal CBOR + COSE key handling, signatures checked with OpenSSL (ES256, RS256) or Sodium (EdDSA).
@@ -112,7 +113,7 @@ function wa_list(string $user, ?string $rp = null): array {
 
 /** Options for navigator.credentials.create(). */
 function wa_register_options(string $user): array {
-    return ['challenge' => wa_challenge('reg'), 'rp' => ['id' => wa_rp_id(), 'name' => 'Email Panel'],
+    return ['challenge' => wa_challenge('reg'), 'rp' => ['id' => wa_rp_id(), 'name' => 'GenCore Admin'],
         'user' => ['id' => wa_b64u_enc(wa_user_handle($user)), 'name' => $user, 'displayName' => $user],
         'pubKeyCredParams' => [['type' => 'public-key', 'alg' => -7], ['type' => 'public-key', 'alg' => -8], ['type' => 'public-key', 'alg' => -257]],
         'timeout' => 120000, 'attestation' => 'none',

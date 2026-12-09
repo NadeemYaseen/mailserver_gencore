@@ -1,4 +1,5 @@
 <?php
+// SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * Weekly mail report: one page for the NOC / management, built from the panel's index (mx_*, lg, events, audit_log)
  * and the health metrics. Used by reports.php (preview, send now) and report-cli.php (Monday cron).
@@ -248,7 +249,7 @@ function rpt_build(string $mode = 'week'): array {
           . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f6fa"><tr><td align="center" style="padding:20px 10px">'
           . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:720px"><tr><td>'
           . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#182433;border-radius:8px 8px 0 0"><tr><td style="padding:18px 20px;color:#ffffff">'
-          . '<div style="font-size:12px;color:#9aa8bd;text-transform:uppercase;letter-spacing:.06em">Email Panel · Gen Core</div>'
+          . '<div style="font-size:12px;color:#9aa8bd;text-transform:uppercase;letter-spacing:.06em">GenCore Admin · GenCore</div>'
           . '<div style="font-size:20px;font-weight:700;margin-top:2px">Weekly mail report</div><div style="font-size:13px;color:#c8d3e1">' . $e($label) . ' · mail.azzmedical.info</div></td></tr></table>'
           . '<div style="height:14px"></div>' . $body
           . '<div style="font-size:11.5px;color:#8a96a8;margin:14px 2px 0;line-height:1.5">Details: https://mail.azzmedical.info/admin (approved networks only). '
@@ -267,7 +268,7 @@ function rpt_send(array $to, string $subject, string $html, string $text): strin
     if (!$to) return 'No recipients set.';
     $b = 'b' . bin2hex(random_bytes(12));
     $enc = fn($s) => '=?UTF-8?B?' . base64_encode($s) . '?=';
-    $msg = 'From: ' . $enc('Email Panel') . ' <' . RPT_FROM . ">\r\n" . 'To: ' . implode(', ', $to) . "\r\n" . 'Subject: ' . $enc($subject) . "\r\n"
+    $msg = 'From: ' . $enc('GenCore Admin') . ' <' . RPT_FROM . ">\r\n" . 'To: ' . implode(', ', $to) . "\r\n" . 'Subject: ' . $enc($subject) . "\r\n"
          . 'Date: ' . date('r') . "\r\n" . 'Message-ID: <' . bin2hex(random_bytes(10)) . '@mail.azzmedical.info>' . "\r\n"
          . "In-Reply-To: <zm-alert-weekly@mail.azzmedical.info>\r\nReferences: <zm-alert-weekly@mail.azzmedical.info>\r\nThread-Topic: Mail alert: Weekly reports\r\nMIME-Version: 1.0\r\nAuto-Submitted: auto-generated\r\nContent-Type: multipart/alternative; boundary=\"$b\"\r\n\r\n"
          . "--$b\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" . chunk_split(base64_encode($text))

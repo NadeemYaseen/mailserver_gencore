@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """HTTP API (FastAPI), mounted by nginx at /app/api/. Run: uvicorn zcommail.main:app --host 127.0.0.1 --port 8095"""
 import asyncio
 import base64

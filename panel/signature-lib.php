@@ -1,9 +1,10 @@
 <?php
+// SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * Staff details + Gen Core Mail signatures.
+ * Staff details + GenCore Mail signatures.
  * Details (full name, title, department, mobile, office number, extension) are kept in the panel's settings store
  * (emailpanel.settings, key "profile:<email>"). The signature is built from the domain's company template and written
- * into Gen Core Mail's settings (zcommail.user_settings -> signatures[<email>]); the user can still edit it in Gen Core Mail.
+ * into GenCore Mail's settings (zcommail.user_settings -> signatures[<email>]); the user can still edit it in GenCore Mail.
  * The vmailadmin DB user has SELECT/INSERT/UPDATE on zcommail.user_settings only.
  */
 require_once __DIR__ . '/lib2.php';
@@ -94,7 +95,7 @@ function sig_role(array $p, array $t): string {
     return !empty($t['role_upper']) ? mb_strtoupper($r) : $r;
 }
 
-/** The user's current Gen Core Mail signature for this address (or null). */
+/** The user's current GenCore Mail signature for this address (or null). */
 function sig_current(string $email): ?array {
     $st = zm_db()->prepare('SELECT data FROM user_settings WHERE email = ?');
     $st->execute([strtolower($email)]);
@@ -103,10 +104,10 @@ function sig_current(string $email): ?array {
     return is_array($s) && trim(strip_tags((string)($s['html'] ?? ''), '<img>')) !== '' ? $s : null;
 }
 
-/** Write the signature into the user's Gen Core Mail settings, keeping every other setting. */
+/** Write the signature into the user's GenCore Mail settings, keeping every other setting. */
 function sig_store(string $email, string $html, ?string $login = null): void {
-    // $login: the Gen Core Mail sign-in whose settings hold it (default: the mailbox itself). A mailbox added as an extra
-    // account inside someone's Gen Core Mail keeps its signature in that person's settings.
+    // $login: the GenCore Mail sign-in whose settings hold it (default: the mailbox itself). A mailbox added as an extra
+    // account inside someone's GenCore Mail keeps its signature in that person's settings.
     $email = strtolower($email);
     $row = strtolower($login ?? $email);
     $pdo = zm_db();
@@ -116,11 +117,11 @@ function sig_store(string $email, string $html, ?string $login = null): void {
         $st->execute([$row]);
         $raw = $st->fetchColumn();
         $data = $raw !== false ? json_decode((string)$raw, true) : [];
-        if (!is_array($data)) throw new RuntimeException('Gen Core Mail settings for ' . $email . ' are not readable');
+        if (!is_array($data)) throw new RuntimeException('GenCore Mail settings for ' . $email . ' are not readable');
         $old = is_array($data['signatures'][$email] ?? null) ? $data['signatures'][$email] : [];
         if (!isset($data['signatures']) || !is_array($data['signatures'])) $data['signatures'] = [];
         $data['signatures'][$email] = ['html' => $html, 'onNew' => $old['onNew'] ?? true, 'onReply' => $old['onReply'] ?? true];
-        // Gen Core Mail keeps IT's signature if a window opened before this change sends the replaced one back (see put_settings)
+        // GenCore Mail keeps IT's signature if a window opened before this change sends the replaced one back (see put_settings)
         if (!empty($old['html']) && $old['html'] !== $html) {
             if (!isset($data['sigPrev']) || !is_array($data['sigPrev'])) $data['sigPrev'] = [];
             $data['sigPrev'][$email] = hash('sha256', (string)$old['html']);
@@ -134,17 +135,17 @@ function sig_store(string $email, string $html, ?string $login = null): void {
     }
 }
 
-/** Save details and (for domains with a template) the Gen Core Mail signature. Returns a short result message. */
+/** Save details and (for domains with a template) the GenCore Mail signature. Returns a short result message. */
 function profile_apply(string $email, string $domain, array $p, bool $writeSig): string {
     profile_save($email, $p);
     $t = sig_template($domain);
     if (!$writeSig || !$t) return 'Details saved.';
     try {
         sig_store($email, sig_build($t, $p, $email));
-        return 'Details and Gen Core Mail signature saved.';
+        return 'Details and GenCore Mail signature saved.';
     } catch (Throwable $e) {
         error_log('email-panel signature: ' . $e->getMessage());
-        return 'Details saved, but the Gen Core Mail signature could not be written.';
+        return 'Details saved, but the GenCore Mail signature could not be written.';
     }
 }
 

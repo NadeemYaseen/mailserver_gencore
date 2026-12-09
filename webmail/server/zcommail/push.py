@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Push notifications for new mail (Web Push: phones with ZMail installed, and browsers).
 
 Two halves:

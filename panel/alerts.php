@@ -1,4 +1,5 @@
 <?php
+// SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * Alerts — where alerts go (email / Telegram), thresholds, test, recent alerts.
  * The checks run every 2 minutes in /usr/local/sbin/email-panel-alerts (cron).
@@ -48,7 +49,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             flash('success', 'Alert settings saved.');
         }
     } elseif ($act === 'test') {
-        alert_event('test', 'info', 'Test alert from the Email Panel', 'If you can read this, alerts reach you. Sent by ' . current_user() . ' from ' . client_ip() . '.', 'test:' . time());
+        alert_event('test', 'info', 'Test alert from the GenCore Admin', 'If you can read this, alerts reach you. Sent by ' . current_user() . ' from ' . client_ip() . '.', 'test:' . time());
         $r = tool_exec(['alerts-run']);
         flash(!empty($r['ok']) ? 'success' : 'danger', !empty($r['ok']) ? 'Test alert sent: ' . ($r['message'] ?? '') : 'Could not run the alert job: ' . ($r['error'] ?? ''));
     }

@@ -1,7 +1,8 @@
 <?php
-// Shared mailboxes (Gen Core Mail): who can see a team mailbox (noc@, sales@, accounts@ ...) from their own login, and who may
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Shared mailboxes (GenCore Mail): who can see a team mailbox (noc@, sales@, accounts@ ...) from their own login, and who may
 // send as it. Stored in vmail.zcom_shared_access. A root job on the mail server applies it every minute:
-// Dovecot ACLs (the mailbox appears under "Shared/<mailbox>" in Gen Core Mail, webmail and IMAP apps) and the iRedAPD
+// Dovecot ACLs (the mailbox appears under "Shared/<mailbox>" in GenCore Mail, webmail and IMAP apps) and the iRedAPD
 // plugin zcom_send_as (send-as permission). Every change is written to the Audit Log by verify_csrf().
 require_once __DIR__ . '/functions.php';
 require_once __DIR__ . '/layout.php';
@@ -78,10 +79,10 @@ layout_start('Shared mailboxes', 'shared');
 <div class="card" style="padding: 18px 22px; margin-bottom: 16px;">
   <strong>How it works.</strong>
   Give staff access to a team mailbox (for example noc@) from <em>their own</em> login, so nobody shares a password.
-  Members see the mailbox under <em>Shared</em> in Gen Core Mail, webmail and mail apps; read/unread, folders and deletes are shared.
+  Members see the mailbox under <em>Shared</em> in GenCore Mail, webmail and mail apps; read/unread, folders and deletes are shared.
   With <em>Can send as</em>, they can pick it in <em>From</em>: recipients see the team address, and the reply is saved in
   the team mailbox's Sent folder. The mail log and the audit log still show which person did it.
-  <div class="text-muted" style="margin-top: 6px;">Changes take effect within a minute. Members may need to refresh Gen Core Mail.</div>
+  <div class="text-muted" style="margin-top: 6px;">Changes take effect within a minute. Members may need to refresh GenCore Mail.</div>
 </div>
 
 <?php if ($sel !== ''): $info = $shared[$sel] ?? ['name' => '', 'members' => []]; ?>

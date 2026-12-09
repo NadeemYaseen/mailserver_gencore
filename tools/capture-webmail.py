@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Capture reference screenshots of every webmail screen (light + dark, desktop + mobile).
 
 The screenshots are the visual spec for the new GenCore webmail frontend (roadmap v0.1b).

@@ -1,4 +1,4 @@
-# Gen Core mail server (azzmedical.info) - Dovecot 2.4, built 2026-12-07 from the ZCOM config
+# GenCore mail server (azzmedical.info) - Dovecot 2.4, built 2026-12-07 from the ZCOM config
 dovecot_config_version = 2.4.0
 dovecot_storage_version = 2.4.0
 default_client_limit = 10240

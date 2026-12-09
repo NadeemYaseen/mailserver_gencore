@@ -1,0 +1,2 @@
+# Remove mail files of deleted mailboxes after their keep period (panel: 90 days)
+40 3 * * * root /usr/local/sbin/gencore-purge-deleted

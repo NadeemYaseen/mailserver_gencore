@@ -1,4 +1,5 @@
 <?php
+// SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * Shared helpers for Last Login / Activity / Mail Log / Sending Limits / Access Control.
  */

@@ -1,7 +1,8 @@
 <?php
+// SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * Forwarding Audit — every way mail can leave a mailbox automatically:
- * Sieve "redirect" rules (Roundcube filters), server-side forwards, BCC copies, aliases pointing outside.
+ * Sieve "redirect" rules (GenCore Mail rules), server-side forwards, BCC copies, aliases pointing outside.
  */
 require_once __DIR__ . '/functions.php';
 require_once __DIR__ . '/layout.php';
@@ -80,7 +81,7 @@ ext_styles();
 <?php if (empty($sv['ok'])): ?><div class="alert alert-danger">Could not scan filter rules: <?= h((string)($sv['error'] ?? '')) ?></div><?php endif; ?>
 
 <div class="card">
-    <h2 class="card-title">Filter redirect rules (Roundcube → Settings → Filters)</h2>
+    <h2 class="card-title">Rules that redirect mail (GenCore Mail → Settings → Rules)</h2>
     <p class="x-hint">This is how mubashir.riaz's mail was copied out on 18 Nov. "Moves" = the user never sees the mail; "copies" = user keeps a copy.
        Only the <strong>active</strong> script runs.</p>
     <table class="table"><thead><tr><th>Mailbox</th><th>Sends to</th><th>How</th><th>Script</th><th>Changed</th><th></th></tr></thead><tbody>

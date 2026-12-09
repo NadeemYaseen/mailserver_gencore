@@ -1,4 +1,5 @@
 <?php
+// SPDX-License-Identifier: GPL-3.0-or-later
 /** Weekly report: preview, recipients, on/off, send now. The Monday 09:00 run is report-cli.php (cron). */
 require_once __DIR__ . '/layout.php';
 require_once __DIR__ . '/report-lib.php';

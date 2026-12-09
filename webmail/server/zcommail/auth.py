@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Sessions, credential storage and login rate limiting.
 
 Cookie value = <sid>.<key> (both 32 random bytes, base64url). The database stores only sha256(sid) and each

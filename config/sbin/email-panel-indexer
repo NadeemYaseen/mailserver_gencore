@@ -1,4 +1,5 @@
 #!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Email Panel 2.0 indexer (cron, every 2 min, root).
 
 Indexes mail.log (postfix + amavis) and dovecot imap/pop3 logs into emailpanel.*:

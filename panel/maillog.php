@@ -1,4 +1,5 @@
 <?php
+// SPDX-License-Identifier: GPL-3.0-or-later
 /** Mail Log on the 90-day index: filters, paging, CSV export. */
 require_once __DIR__ . '/layout.php';
 require_auth();

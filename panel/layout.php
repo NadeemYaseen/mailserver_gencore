@@ -1,6 +1,7 @@
 <?php
+// SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * Email Panel shell on Tabler 1.7 (MIT, vendored in vendor/tabler; no external requests).
+ * GenCore Admin shell on Tabler 1.7 (MIT, vendored in vendor/tabler; no external requests).
  * Same function names as before (layout_start / layout_end) so every page renders inside it.
  * layout_start($title, $active, ['crumbs' => [[label, url|null], ...], 'actions' => html, 'sub' => text, 'h1' => false, 'heading' => text])
  */
@@ -56,7 +57,7 @@ function p2_head(string $title): void { ?>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
 <base href="/admin/">
-<title><?= h($title) ?> · Email Panel</title>
+<title><?= h($title) ?> · GenCore Admin</title>
 <script>(function(){var t=null;try{t=localStorage.getItem('ep-theme');}catch(e){}if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-bs-theme',t);})();</script>
 <link rel="stylesheet" href="vendor/tabler/css/tabler.min.css?v=1.7.4">
 <link rel="stylesheet" href="style.css?v=<?= filemtime(__DIR__ . '/style.css') ?>">
@@ -93,7 +94,7 @@ function layout_start(string $title, string $active_page = '', array $opt = []):
     <div class="container-fluid">
       <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#sidebar-menu" aria-controls="sidebar-menu" aria-expanded="false" aria-label="Toggle navigation"><span class="navbar-toggler-icon"></span></button>
       <div class="navbar-brand navbar-brand-autodark">
-        <a href="dashboard.php" class="brand-link"><span class="brand-mark"><?= p2_icon('mail', 20) ?></span><span><b>Email Panel</b><small><?= h(PANEL_BRAND) ?></small></span></a>
+        <a href="dashboard.php" class="brand-link"><span class="brand-mark"><?= p2_icon('mail', 20) ?></span><span><b>GenCore Admin</b><small><?= h(PANEL_BRAND) ?></small></span></a>
       </div>
       <div class="collapse navbar-collapse" id="sidebar-menu">
         <ul class="navbar-nav pt-lg-2">
@@ -114,7 +115,7 @@ function layout_start(string $title, string $active_page = '', array $opt = []):
           <?= $nav('audit', 'audit.php', 'doc', 'Audit Log') ?>
           <?= $nav('reports', 'reports.php', 'chart', 'Weekly report') ?>
           <?= $nav('limits', 'limits.php', 'gauge', 'Sending limits') ?>
-          <?= $nav('lists', 'aliases.php', 'users', 'Mailing lists') ?>
+          <?php if (FEATURE_MAILLISTS): ?><?= $nav('lists', 'aliases.php', 'users', 'Mailing lists') ?><?php endif; ?>
           <?= $nav('aliasesv1', 'forwards.php', 'arrow', 'Aliases') ?>
           <?= $nav('shared', 'shared.php', 'users', 'Shared mailboxes') ?>
           <?= $nav('domainadmin', 'domain-admin.php', 'cog', 'Domain settings') ?>
@@ -181,7 +182,7 @@ function layout_end(): void {
       </div>
     </div>
     <footer class="footer footer-transparent d-print-none">
-      <div class="container-xl text-secondary small">Email Panel · <?= h(PANEL_BRAND) ?> · mail.azzmedical.info</div>
+      <div class="container-xl text-secondary small">GenCore Admin · <?= h(PANEL_BRAND) ?> · mail.azzmedical.info</div>
     </footer>
   </div>
 </div>

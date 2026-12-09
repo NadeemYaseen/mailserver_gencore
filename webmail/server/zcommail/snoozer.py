@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 r"""Wake snoozed messages. Run as root by zcom-mail-snoozer.timer every minute.
 
 Each due message is copied back into INBOX with today's date and without \Seen (so it shows at the top,

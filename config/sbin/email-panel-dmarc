@@ -1,4 +1,5 @@
 #!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Email Panel DMARC importer (root, cron hourly).
 
 Finds the report mailboxes from each local domain's DMARC record (rua=mailto:...), reads every message in every

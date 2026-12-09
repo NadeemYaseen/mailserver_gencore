@@ -1,4 +1,5 @@
 <?php
+// SPDX-License-Identifier: GPL-3.0-or-later
 /** JSON endpoints for the front end (session-authenticated, read-only). */
 require_once __DIR__ . '/lib2.php';
 header('Content-Type: application/json; charset=utf-8');

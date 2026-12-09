@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Settings from /etc/zcom-mail/config.ini (path can be overridden with ZCOMMAIL_CONFIG)."""
 import configparser
 import os

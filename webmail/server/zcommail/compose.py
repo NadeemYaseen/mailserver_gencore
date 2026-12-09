@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Writing mail: uploads, building MIME messages, sending through Postfix submission, drafts."""
 import base64
 import binascii

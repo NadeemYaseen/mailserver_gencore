@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Events <-> iCalendar, recurrence expansion and meeting invitations (iTIP over email, RFC 5546/6047).
 
 App event shape (JSON):

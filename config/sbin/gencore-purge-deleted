@@ -1,0 +1,75 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""gencore-purge-deleted: remove the mail files of deleted mailboxes once their keep period is over.
+
+The panel deletes a mailbox's record at once and writes vmail.deleted_mailboxes with a delete_date
+(today + DELETE_KEEP_DAYS). This job, run daily by cron as root, removes the maildir of every row whose
+date has passed, writes an audit_log entry and drops the row.
+
+Safety: the path must resolve to a directory at least three levels inside /var/vmail/vmail1/<domain>/,
+and must not belong to (or contain) a mailbox that exists now. Anything doubtful is skipped and logged.
+  gencore-purge-deleted            purge what is due
+  gencore-purge-deleted --dry-run  only show what would be purged
+"""
+import json
+import os
+import shutil
+import sys
+
+import pymysql
+
+ROOT = "/var/vmail/vmail1/"
+
+
+def connect(db):
+    return pymysql.connect(unix_socket="/run/mysqld/mysqld.sock", user="root", database=db,
+                           autocommit=True, charset="utf8mb4")
+
+
+def norm(p):
+    return os.path.realpath(p.rstrip("/")) + "/"
+
+
+def main():
+    dry = "--dry-run" in sys.argv[1:]
+    vm, ep = connect("vmail"), connect("emailpanel")
+    with vm.cursor() as c:
+        c.execute("SELECT CONCAT(storagebasedirectory, '/', storagenode, '/', maildir) FROM mailbox")
+        live = {norm(r[0]) for r in c.fetchall()}
+        c.execute("SELECT id, username, maildir, delete_date, bytes, messages FROM deleted_mailboxes "
+                  "WHERE delete_date IS NOT NULL AND delete_date <= CURDATE() ORDER BY id")
+        due = c.fetchall()
+    for rid, user, maildir, ddate, nbytes, nmsgs in due:
+        path = norm(maildir)
+        rel = path[len(ROOT):] if path.startswith(ROOT) else ""
+        problem = None
+        if not rel or rel.count("/") < 3:
+            problem = "path outside %s or too shallow" % ROOT
+        elif any(l == path or l.startswith(path) or path.startswith(l) for l in live):
+            problem = "path overlaps an existing mailbox"
+        if problem:
+            print("SKIP %s (%s): %s" % (user, maildir, problem))
+            if not dry:
+                audit(ep, user, "skipped", "Not purged: %s (%s)" % (problem, maildir), {"maildir": maildir})
+            continue
+        existed = os.path.isdir(path)
+        print("%s %s: %s (%s)" % ("WOULD PURGE" if dry else "PURGE", user, path, "exists" if existed else "already gone"))
+        if dry:
+            continue
+        if existed:
+            shutil.rmtree(path)
+        with vm.cursor() as c:
+            c.execute("DELETE FROM deleted_mailboxes WHERE id = %s", (rid,))
+        audit(ep, user, "ok", "Mail files of deleted mailbox removed (keep period ended %s): %d messages, %d bytes"
+              % (ddate, nmsgs, nbytes), {"maildir": path, "existed": existed})
+
+
+def audit(ep, target, result, message, details):
+    with ep.cursor() as c:
+        c.execute("INSERT INTO audit_log (admin, ip, page, action, target, details, result, message) "
+                  "VALUES ('system', '', 'cron', 'mailbox-purged', %s, %s, %s, %s)",
+                  (target[:255], json.dumps(details)[:4000], result, message[:1000]))
+
+
+if __name__ == "__main__":
+    main()

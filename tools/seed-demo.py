@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Fill a demo mailbox with realistic sample content for UI screenshots.
 
 Mail is written straight into the mailbox with `doveadm save` (no real delivery).

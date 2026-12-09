@@ -1,4 +1,5 @@
 <?php
+// SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * Panel admins. SUPER ADMIN (iRedMail global-admin mailbox, set on the server) manages this page; ADMIN = admin account
  * with domain 'ALL' (everything except this page and super-admin mailboxes); DOMAIN ADMIN = only the listed domains.

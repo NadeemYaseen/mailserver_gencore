@@ -1,4 +1,5 @@
 <?php
+// SPDX-License-Identifier: GPL-3.0-or-later
 /** Hourly cron (www-data): today's storage per mailbox -> emailpanel.mb_usage (one row per mailbox per day, latest value wins). */
 if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
 require_once __DIR__ . '/lib2.php';

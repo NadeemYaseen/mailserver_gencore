@@ -1,9 +1,10 @@
 <?php
+// SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * Complete mailbox delete (single and bulk).
- * Order: sign out + leave lists + export/clear Gen Core Mail data and end Gen Core Mail sign-ins (root helper "offboard") -> shared-mailbox
+ * Order: sign out + leave lists + export/clear GenCore Mail data and end GenCore Mail sign-ins (root helper "offboard") -> shared-mailbox
  * access -> sending limit -> BCC rules -> mailbox + forwardings -> record in vmail.deleted_mailboxes with a delete date.
- * iRedAdmin's hourly cron (tools/delete_mailboxes.py) removes the mail files once that date has passed.
+ * gencore-purge-deleted (daily cron) removes the mail files once that date has passed.
  */
 require_once __DIR__ . '/lib2.php';
 

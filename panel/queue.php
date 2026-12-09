@@ -1,4 +1,5 @@
 <?php
+// SPDX-License-Identifier: GPL-3.0-or-later
 /** Queue manager: what is waiting, why, and retry / hold / release / delete (single or bulk). */
 require_once __DIR__ . '/layout.php';
 require_auth();

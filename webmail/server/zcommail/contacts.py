@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Personal contacts as vCards in the user's CardDAV address book (Radicale "contacts"), so phones can sync them.
 Contacts saved by phase 3 in the zcommail.contacts table are moved into the address book the first time they are read.
 A contact's id is its file name in the address book (phones choose their own names, so it is not always <uid>.vcf).

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Server-side rules, automatic replies and blocked senders, stored as Sieve on Dovecot via ManageSieve.
 
 ZCOM Mail owns ONE marked block at the top of the account's active script:

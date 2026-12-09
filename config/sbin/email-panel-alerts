@@ -1,4 +1,5 @@
 #!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Email Panel alert job — run by cron every 2 minutes (root).
 
 Reads only NEW lines of mail.log and dovecot imap/pop3 logs since the last run,
@@ -49,7 +50,7 @@ KIND_RULE = {"volume": "volume", "throttle": "throttle", "newnet": "newnet", "fa
              "panel-2fa": "panel", "panel-recovery": "panel", "lockdown": "panel", "test": None, "health": "health",
              "reputation": "reputation"}
 
-# Every alert email names a per-type root in References/In-Reply-To, so mail apps (Gen Core Mail: THREAD=REFS) show one
+# Every alert email names a per-type root in References/In-Reply-To, so mail apps (GenCore Mail: THREAD=REFS) show one
 # conversation per alert type. The root message never exists; Dovecot threads the alerts under a dummy parent.
 ALERT_THREADS = {"newnet": ("newnet", "New login networks"), "failburst": ("failburst", "Password guessing"),
                  "spray": ("spray", "Password spraying"), "volume": ("volume", "Sending volume"),
@@ -387,7 +388,7 @@ def main():
             parts = []
             for (_, ets, kind, sev, title, body) in to_send:
                 parts.append("[%s] %s  %s\n%s\n" % (sev.upper(), time.strftime("%d %b %H:%M", time.localtime(ets)), title, body or ""))
-            msg.set_content("\n".join(parts) + "\n--\nEmail Panel: https://mail.azzmedical.info/admin/alerts.php (office network only)\n")
+            msg.set_content("\n".join(parts) + "\n--\nGenCore Admin: https://mail.azzmedical.info/admin/alerts.php (office network only)\n")
             r = subprocess.run(["/usr/sbin/sendmail", "-f", FROM_ADDR, "-t", "-oi"], input=msg.as_bytes(), capture_output=True, timeout=60)
             ok_mail = r.returncode == 0
             if not ok_mail:

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Live updates for open app windows (Server-Sent Events).
 
 One watcher thread per (session, mailbox) while at least one window is listening:

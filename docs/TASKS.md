@@ -40,7 +40,7 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 | ID | Task | Who | Size | Depends |
 |---|---|---|---|---|
 | F-01 | GitHub: branch protection, PR template, CODEOWNERS | You | S | P0-01 |
-| F-02 | CI: `php -l`, PHPStan L3, ruff, pytest, shellcheck, gitleaks | Dev | M | P0-01 |
+| F-02 | ~~CI~~ ✅ `.github/workflows/ci.yml`: `tools/lint.sh` (php -l, ruff errors, shellcheck errors, redaction/config guards) + gitleaks; `tools/leak-check.sh` for local commits | Dev | M | done 2026-12-09; PHPStan to add with a baseline in F-06 |
 | F-03 | Settings source: DB `settings` + env; remove hard-coded domain/IPs/hosts in 18 files | Dev | L | |
 | F-04 | ~~**Sending limits enforced**~~ ✅ Rspamd plugin `gencore_limits` + `gencore-ratelimit-sync` (map + usage); tested rcpts/size/rate on demo | Dev | M | done 2026-12-09 |
 | F-05 | Retire iRedAPD leftovers (move `throttle` into `emailpanel`; drop `iredadmin`) | Dev | M | F-04 |
@@ -49,13 +49,13 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 | F-08 | WebAuthn: audit or replace with a maintained library | Dev | M | F-06 |
 | F-09 | Password hashing SSHA512 → ARGON2ID, re-hash on login (Dovecot + panel + webmail change-password) | Dev | M | |
 | F-10 | Controller service (allow-listed actions, HMAC) replacing `email-panel-tool/-f2b/-mlmmj` | Dev | L | |
-| F-11 | Hide the mailing-list UI until v0.5 (decided: mlmmj) | Dev | S | |
-| F-12 | Remove iRedAdmin/Roundcube wording and leftovers from the panel | Dev | S | |
+| F-11 | ~~Hide the mailing-list UI~~ ✅ `FEATURE_MAILLISTS` (off) hides menu, domain card and page | Dev | S | done 2026-12-09 |
+| F-12 | ~~iRedAdmin/Roundcube leftovers~~ ✅ RC code, iRedAdmin log source, jail label removed. Found: bulk password reset did not end webmail sessions (fixed); nothing purged deleted mailboxes' mail (new `gencore-purge-deleted`, daily) | Dev | S | done 2026-12-09 |
 | F-13 | Rename internals `zcom-mail`/`zcommail` → `gencore-*` (code, units, paths) | Dev | M | F-03 |
-| F-14 | Brand text "Gen Core" → "GenCore" everywhere user-visible | Dev | S | |
+| F-14 | ~~"Gen Core" → "GenCore"~~ ✅ code, live brand settings; panel shows "GenCore Admin" | Dev | S | done 2026-12-09 |
 | F-15 | `CHANGELOG.md`, `VERSION`, release script | Dev | S | |
 | F-16 | Deploy-from-repo script for the live VM (until Docker) | Dev | M | F-03 |
-| F-17 | ~~Licence~~ ✅ GPL-3.0, `LICENSE` added; add SPDX headers to source files | Dev | S | |
+| F-17 | ~~Licence + SPDX headers~~ ✅ GPL-3.0; SPDX on 69 source files (live copies synced) | Dev | S | done 2026-12-09 |
 
 ## v0.1b: New webmail frontend (Jan–Feb 2027)
 | ID | Task | Who | Size |

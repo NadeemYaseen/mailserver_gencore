@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Tiny MariaDB helper (one short-lived connection per call over the local socket)."""
 import contextlib
 

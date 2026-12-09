@@ -1,4 +1,5 @@
 <?php
+// SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * Sending Limits: outbound limits for signed-in senders (global default + per user / per domain).
  * Enforced by the Rspamd plugin gencore_limits; gencore-ratelimit-sync copies these rows to its map every minute.

@@ -1,4 +1,5 @@
 <?php
+// SPDX-License-Identifier: GPL-3.0-or-later
 /** Security Center overview: who is attacking, what they target, and how the server is protected. */
 require_once __DIR__ . '/layout.php';
 require_auth();

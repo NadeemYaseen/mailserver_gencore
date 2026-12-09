@@ -1,12 +1,13 @@
 #!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Log/session helper for the Email Panel. Runs as root via sudo (www-data).
 Every argument is validated here; the PHP side is not trusted.
 
   email-panel-tool track  <term> <days>     mail log search (postfix + amavis)
   email-panel-tool logins <email> <days>    login activity by IP (dovecot + SMTP auth)
   email-panel-tool kick   <email>           disconnect the user's IMAP/POP3 sessions
-  email-panel-tool zmail-signout <email>    end the mailbox's Gen Core Mail sign-ins
-  email-panel-tool offboard <email>         before delete: sign out, leave lists, export+clear Gen Core Mail data
+  email-panel-tool zmail-signout <email>    end the mailbox's GenCore Mail sign-ins
+  email-panel-tool offboard <email>         before delete: sign out, leave lists, export+clear GenCore Mail data
 """
 import glob
 import gzip
@@ -540,7 +541,7 @@ def _sql(db, query):
 
 
 def zmail_signout(email):
-    """End every Gen Core Mail sign-in of this mailbox (as the main login or added as an extra account). Settings are kept."""
+    """End every GenCore Mail sign-in of this mailbox (as the main login or added as an extra account). Settings are kept."""
     q = "'" + email.lower() + "'"          # EMAIL_RE allows no quotes or backslashes
     n = 0
     for query in ("DELETE sa FROM session_accounts sa JOIN sessions s ON s.id=sa.session_id WHERE s.primary_email=%s" % q,
@@ -549,12 +550,12 @@ def zmail_signout(email):
         r = _sql("zcommail", query + "; SELECT ROW_COUNT();")
         if "sessions WHERE" in query or "session_accounts WHERE email" in query:
             n += int(r.split()[-1] or 0)
-    out({"ok": True, "message": "%d Gen Core Mail sign-in(s) ended" % n, "count": n})
+    out({"ok": True, "message": "%d GenCore Mail sign-in(s) ended" % n, "count": n})
 
 
 def offboard(email):
-    """Before a mailbox is deleted: sign it out everywhere, take it off mailing lists, export and clear its Gen Core Mail data.
-    The Gen Core Mail export is kept 90 days in OFFBOARD_DIR (same as the mail files)."""
+    """Before a mailbox is deleted: sign it out everywhere, take it off mailing lists, export and clear its GenCore Mail data.
+    The GenCore Mail export is kept 90 days in OFFBOARD_DIR (same as the mail files)."""
     e = email.lower()
     q = "'" + e + "'"          # EMAIL_RE allows no quotes or backslashes
     res = {"ok": True, "lists": [], "owner_of": [], "zmail": {}}
@@ -580,7 +581,7 @@ def offboard(email):
                 res["owner_of"].append(name)
         except OSError:
             pass
-    # 3. Gen Core Mail: export, then clear (sessions as primary or as an added account, settings, contacts, snoozes, push, scheduled)
+    # 3. GenCore Mail: export, then clear (sessions as primary or as an added account, settings, contacts, snoozes, push, scheduled)
     os.makedirs(OFFBOARD_DIR, mode=0o700, exist_ok=True)
     for f in glob.glob(os.path.join(OFFBOARD_DIR, "*.sql")):
         if os.path.getmtime(f) < time.time() - 90 * 86400:

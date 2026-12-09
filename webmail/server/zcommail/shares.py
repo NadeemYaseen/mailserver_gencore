@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Shared mailboxes: apply vmail.zcom_shared_access (managed in /admin) as Dovecot ACLs.
 
 Runs as root every minute from zcom-mail-snoozer.service. A member gets full working rights on every folder of the

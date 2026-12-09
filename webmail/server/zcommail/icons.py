@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Folder logos: the website icon of the organisation that usually sends the mail in a folder.
 
 folder_domains() looks at the senders of the last messages in each of the user's own folders and picks the most common

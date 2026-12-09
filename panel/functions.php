@@ -1,10 +1,14 @@
 <?php
+// SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * Core Functions — DB, Auth, Password, Helpers
  */
 
 require_once __DIR__ . '/config.php';
 date_default_timezone_set('Asia/Karachi');
+
+/** Mailing lists (mlmmj) are not installed yet (roadmap v0.5): their screens stay hidden until then. */
+if (!defined('FEATURE_MAILLISTS')) define('FEATURE_MAILLISTS', false);
 
 // ─── Session & Auth ────────────────────────────────────────────────
 
@@ -30,71 +34,6 @@ function db(): PDO {
         ]);
     }
     return $pdo;
-}
-
-function rcdb(): ?PDO {
-    static $pdo = null;
-    static $tried = false;
-    if ($tried) return $pdo;
-    $tried = true;
-    try {
-        $dsn = 'mysql:host=' . RC_DB_HOST . ';port=' . RC_DB_PORT . ';dbname=' . RC_DB_NAME . ';charset=utf8mb4';
-        $pdo = new PDO($dsn, RC_DB_USER, RC_DB_PASS, [
-            PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
-            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-            PDO::ATTR_EMULATE_PREPARES   => false,
-        ]);
-    } catch (Exception $e) {
-        $pdo = null; // Roundcube DB unavailable — skip silently
-    }
-    return $pdo;
-}
-
-// ─── Roundcube Identity Sync ──────────────────────────────────────
-
-function sync_rc_identities(string $alias_address, string $alias_name, array $members): void {
-    $rc = rcdb();
-    if (!$rc) return;
-
-    // Get Roundcube user_ids for all members
-    if (empty($members)) return;
-    $placeholders = implode(',', array_fill(0, count($members), '?'));
-
-    $stmt = $rc->prepare("SELECT user_id, username FROM users WHERE username IN ($placeholders)");
-    $stmt->execute($members);
-    $rc_users = $stmt->fetchAll();
-
-    $display_name = $alias_name ?: strstr($alias_address, '@', true);
-
-    // For each member with a Roundcube account, ensure they have the alias identity
-    foreach ($rc_users as $user) {
-        $check = $rc->prepare("SELECT identity_id FROM identities WHERE user_id = ? AND email = ? AND del = 0");
-        $check->execute([$user['user_id'], $alias_address]);
-        if (!$check->fetch()) {
-            $ins = $rc->prepare("INSERT INTO identities (user_id, changed, del, standard, name, email, `reply-to`, html_signature)
-                                 VALUES (?, NOW(), 0, 0, ?, ?, '', 0)");
-            $ins->execute([$user['user_id'], $display_name, $alias_address]);
-        }
-    }
-
-    // Remove identity from users who are no longer members
-    $all_with_identity = $rc->prepare("SELECT i.identity_id, i.user_id, u.username
-                                        FROM identities i
-                                        JOIN users u ON u.user_id = i.user_id
-                                        WHERE i.email = ? AND i.del = 0 AND i.standard = 0");
-    $all_with_identity->execute([$alias_address]);
-    foreach ($all_with_identity->fetchAll() as $row) {
-        if (!in_array($row['username'], $members)) {
-            $rc->prepare("UPDATE identities SET del = 1 WHERE identity_id = ?")->execute([$row['identity_id']]);
-        }
-    }
-}
-
-function remove_rc_identities(string $alias_address): void {
-    $rc = rcdb();
-    if (!$rc) return;
-    // Soft-delete all identities for this alias address
-    $rc->prepare("UPDATE identities SET del = 1 WHERE email = ? AND standard = 0")->execute([$alias_address]);
 }
 
 function require_auth(): void {
@@ -458,9 +397,6 @@ function add_alias(string $address, string $name, string $domain, array $members
                 . ' customheaders ' . escapeshellarg("Reply-To: {$address}"));
         }
 
-        // Auto-create Roundcube Send-As identities for all members
-        sync_rc_identities($address, $name, $members);
-
         return true;
     } catch (Exception $e) {
         $pdo->rollBack();
@@ -529,9 +465,6 @@ function update_alias(string $address, string $name, array $members, int $active
                 . ' customheaders __DELETE__');
         }
 
-        // Sync Roundcube identities (add new members, remove old)
-        sync_rc_identities($address, $name, $members);
-
         return true;
     } catch (Exception $e) {
         $pdo->rollBack();
@@ -553,9 +486,6 @@ function delete_alias(string $address): bool {
 
         // Remove mlmmj filesystem
         mlmmj_exec('delete ' . escapeshellarg($domain) . ' ' . escapeshellarg($local));
-
-        // Remove Roundcube Send-As identities
-        remove_rc_identities($address);
 
         return true;
     } catch (Exception $e) {
@@ -618,31 +548,6 @@ function update_memberships_for_user(string $username, string $domain, array $se
         }
 
         $pdo->commit();
-
-        // Sync Roundcube identities for added/removed groups
-        $rc = rcdb();
-        if ($rc) {
-            $stmt = $rc->prepare("SELECT user_id FROM users WHERE username = ?");
-            $stmt->execute([$username]);
-            $rc_user = $stmt->fetch();
-            if ($rc_user) {
-                $uid = $rc_user['user_id'];
-                foreach ($to_add as $group_addr) {
-                    $check = $rc->prepare("SELECT identity_id FROM identities WHERE user_id = ? AND email = ? AND del = 0");
-                    $check->execute([$uid, $group_addr]);
-                    if (!$check->fetch()) {
-                        $group_name = strstr($group_addr, '@', true);
-                        $rc->prepare("INSERT INTO identities (user_id, changed, del, standard, name, email, `reply-to`, html_signature)
-                                      VALUES (?, NOW(), 0, 0, ?, ?, '', 0)")
-                            ->execute([$uid, $group_name, $group_addr]);
-                    }
-                }
-                foreach ($to_remove as $group_addr) {
-                    $rc->prepare("UPDATE identities SET del = 1 WHERE user_id = ? AND email = ? AND standard = 0")
-                        ->execute([$uid, $group_addr]);
-                }
-            }
-        }
 
         return true;
     } catch (Exception $e) {

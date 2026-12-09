@@ -1,4 +1,5 @@
 <?php
+// SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * Security library: panel DB, audit log, alert events, login lockout, TOTP 2FA, recovery codes.
  * Loaded by functions.php right after session_start().
@@ -180,7 +181,7 @@ function totp_verify(string $secret_b32, string $code, int $last_step = 0): int 
 }
 
 function totp_uri(string $user, string $secret): string {
-    $issuer = 'Email Panel (' . PANEL_BRAND . ')';
+    $issuer = 'GenCore Admin (' . PANEL_BRAND . ')';
     return 'otpauth://totp/' . rawurlencode($issuer . ':' . $user) . '?secret=' . $secret
          . '&issuer=' . rawurlencode($issuer) . '&algorithm=SHA1&digits=6&period=30';
 }

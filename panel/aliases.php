@@ -1,7 +1,16 @@
 <?php
+// SPDX-License-Identifier: GPL-3.0-or-later
 require_once __DIR__ . '/functions.php';
 require_once __DIR__ . '/layout.php';
 require_auth();
+
+if (!FEATURE_MAILLISTS) {
+    layout_start('Mailing lists', 'lists');
+    echo '<div class="card"><h3>Mailing lists are coming</h3><p class="note">Mailing lists with one-click unsubscribe, moderation and archives arrive in a later GenCore release. '
+       . 'Until then, use <a href="forwards.php">Aliases</a> for group addresses.</p></div>';
+    layout_end();
+    exit;
+}
 
 $action     = $_GET['action'] ?? 'list';
 $filter_dom = $_GET['domain'] ?? '';

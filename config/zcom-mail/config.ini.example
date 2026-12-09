@@ -17,8 +17,8 @@ remember_days = 30
 auth_log = /var/log/zcom-mail/auth.log
 
 [brand]
-app_name = Gen Core Mail
-org_name = Gen Core
+app_name = GenCore Mail
+org_name = GenCore
 support_email = postmaster@azzmedical.info
 windows_app = no
 full_guide = no

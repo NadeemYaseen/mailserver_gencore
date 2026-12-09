@@ -1,4 +1,5 @@
 <?php
+// SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * Email Panel 2.0 shared library: index search, metrics, mailbox helpers.
  * Business logic (DB, auth, CSRF, password hashing, mailbox CRUD) comes from the v1 panel's functions.php.
@@ -18,7 +19,6 @@ const P2_JAILS = [
     'sshd'            => ['Server login (SSH)', 'Password guessing on the server\'s admin login'],
     'dovecot'         => ['Mailbox sign-in', 'Wrong passwords on IMAP / POP3 (phones, Outlook)'],
     'postfix'         => ['Sending sign-in', 'Wrong passwords on SMTP and abusive mail servers'],
-    'roundcube'       => ['Webmail sign-in', 'Wrong passwords on webmail'],
     'nginx-http-auth' => ['Web password prompts', 'Wrong passwords on protected web pages'],
     'pregreet'        => ['Spam bots', 'Servers that talk before being greeted (a spam-bot trait)'],
     'zcom-mail'       => ['Webmail sign-in', 'Wrong passwords on GenCore Mail (web app)'],
@@ -337,19 +337,6 @@ function csv_out(string $filename, array $header, iterable $rows): void {
     foreach ($rows as $r) fputcsv($o, $r);
     fclose($o);
     exit;
-}
-
-/** End a user's Roundcube webmail sessions (session vars are base64 of the PHP session string). Returns how many. */
-function rc_kill_sessions(string $user): int {
-    $rc = rcdb(); if (!$rc) return 0;
-    $needle = 'username|s:' . strlen($user) . ':"' . $user . '"';
-    $kill = [];
-    foreach ($rc->query('SELECT sess_id, vars FROM session') as $r) {
-        $v = base64_decode((string)$r['vars'], true);
-        if (stripos($v !== false ? $v : (string)$r['vars'], $needle) !== false) $kill[] = $r['sess_id'];
-    }
-    foreach ($kill as $id) $rc->prepare('DELETE FROM session WHERE sess_id = ?')->execute([$id]);
-    return count($kill);
 }
 
 /** True if $ip is inside any of the CIDR ranges. */

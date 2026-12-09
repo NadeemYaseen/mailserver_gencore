@@ -1,4 +1,5 @@
 <?php
+// SPDX-License-Identifier: GPL-3.0-or-later
 /** Domain page: everything for one domain. Tabs: mailboxes, lists, limits, access, dns, activity. */
 require_once __DIR__ . '/layout.php';
 require_once __DIR__ . '/signature-lib.php';
@@ -97,7 +98,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 foreach ($names->fetchAll() as $mb) {
                     $pw = gen_password();
                     db()->prepare('UPDATE mailbox SET password = ?, passwordlastchange = NOW(), modified = NOW() WHERE username = ? AND domain = ?')->execute([hash_password($pw), $mb['username'], $d]);
-                    tool_exec(['kick', $mb['username']]); rc_kill_sessions($mb['username']);
+                    tool_exec(['kick', $mb['username']]); tool_exec(['zmail-signout', $mb['username']]);
                     $out[] = [$mb['username'], $mb['name'], $pw];
                 }
                 audit('bulk-password', $d, ['mailboxes' => array_column($out, 0)], 'ok', 'New passwords set for ' . count($out) . ' mailbox(es); sessions ended');
@@ -249,11 +250,13 @@ document.querySelectorAll('.bc').forEach(function(x){x.addEventListener('change'
     $al = db()->prepare('SELECT a.address, a.name, a.active, (SELECT COUNT(*) FROM forwardings f WHERE f.address = a.address AND f.is_list = 1) members FROM alias a WHERE a.domain = ? ORDER BY a.address'); $al->execute([$d]); $al = $al->fetchAll();
 ?>
 <div class="grid g-2e">
+  <?php if (FEATURE_MAILLISTS): ?>
   <div class="card"><h3>Mailing lists<span class="grow"></span><a href="aliases.php?domain=<?= urlencode($d) ?>">Manage lists</a></h3>
     <?php if ($ml): ?><table class="t"><thead><tr><th>Address</th><th>Who can post</th><th>Status</th></tr></thead><tbody>
       <?php foreach ($ml as $l): ?><tr><td><a href="aliases.php?action=edit&amp;address=<?= urlencode($l['address']) ?>"><b><?= h($l['address']) ?></b></a><div class="note"><?= h($l['name']) ?></div></td>
         <td><?= h(['public' => 'Anyone', 'membersonly' => 'Members', 'domain' => 'Domain'][$l['accesspolicy']] ?? $l['accesspolicy']) ?></td><td><?= (int)$l['active'] ? pill('Active', 'ok') : pill('Off', 'b') ?></td></tr><?php endforeach; ?>
     </tbody></table><?php else: ?><div class="empty">No mailing lists in <?= h($d) ?>.</div><?php endif; ?></div>
+  <?php endif; ?>
   <div class="card"><h3>Aliases (group addresses)<span class="grow"></span><a href="forwards.php?domain=<?= urlencode($d) ?>">Manage aliases</a></h3>
     <?php if ($al): ?><table class="t"><thead><tr><th>Address</th><th>Members</th><th>Status</th></tr></thead><tbody>
       <?php foreach ($al as $a): ?><tr><td><b><?= h($a['address']) ?></b><div class="note"><?= h($a['name']) ?></div></td><td class="num"><?= (int)$a['members'] ?></td><td><?= (int)$a['active'] ? pill('Active', 'ok') : pill('Off', 'b') ?></td></tr><?php endforeach; ?>
@@ -358,7 +361,7 @@ document.querySelectorAll('.bc').forEach(function(x){x.addEventListener('change'
     <div class="fgrid"><?= profile_fields_html([], 'nmb') ?></div>
     <p class="note">Full name is also the display name people see on emails. Office number is the company number unless you type a direct line.</p>
     <?php if ($sigt = sig_template($d)): ?>
-    <label class="small" style="display:block;margin:10px 0 6px"><input type="checkbox" name="write_sig" value="1" checked> Create the Gen Core Mail email signature from these details (the user can change it later in Gen Core Mail › Settings › Signatures)</label>
+    <label class="small" style="display:block;margin:10px 0 6px"><input type="checkbox" name="write_sig" value="1" checked> Create the GenCore Mail email signature from these details (the user can change it later in GenCore Mail › Settings › Signatures)</label>
     <?= sig_preview_html($sigt, 'name@' . $d, '#newmb-form') ?>
     <?php endif; ?>
     <p class="note">Gets this domain's access policy and the standard folders filter (partners, Internal).</p>

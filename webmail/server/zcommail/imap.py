@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """IMAP access to the local Dovecot: a small per-session connection pool plus the mailbox operations."""
 import contextlib
 import re

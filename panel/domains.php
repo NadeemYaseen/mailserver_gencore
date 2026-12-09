@@ -1,4 +1,5 @@
 <?php
+// SPDX-License-Identifier: GPL-3.0-or-later
 /** All domains: overview cards and table. Domain creation/editing stays on Domain settings. */
 require_once __DIR__ . '/layout.php';
 require_auth();

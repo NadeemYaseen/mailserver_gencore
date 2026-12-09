@@ -1,4 +1,5 @@
 <?php
+// SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * My Security — 2FA status, new recovery codes, replace authenticator, recent panel sign-ins.
  */

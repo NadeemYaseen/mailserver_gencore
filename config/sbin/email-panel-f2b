@@ -1,4 +1,5 @@
 #!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Fail2ban helper for the Email Panel (/panel/fail2ban.php).
 
 Runs as root via sudo (www-data). Every argument is validated here;

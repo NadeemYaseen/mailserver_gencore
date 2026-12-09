@@ -1,4 +1,5 @@
 <?php
+// SPDX-License-Identifier: GPL-3.0-or-later
 /** Mailbox page: everything about one mailbox. */
 require_once __DIR__ . '/layout.php';
 require_once __DIR__ . '/signature-lib.php';
@@ -29,7 +30,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $prof = profile_from_post($_POST);
             if ($prof['name'] !== '' && $prof['name'] !== (string)$m['name']) db()->prepare('UPDATE mailbox SET name = ?, modified = NOW() WHERE username = ?')->execute([$prof['name'], $u]);
             $msg = profile_apply($u, $d, $prof, sig_template($d) !== null && !empty($_POST['write_sig']));
-            flash(str_contains($msg, 'could not') ? 'danger' : 'success', $msg . (!empty($_POST['write_sig']) && sig_template($d) ? ' The user sees it after reloading Gen Core Mail.' : ''));
+            flash(str_contains($msg, 'could not') ? 'danger' : 'success', $msg . (!empty($_POST['write_sig']) && sig_template($d) ? ' The user sees it after reloading GenCore Mail.' : ''));
             break;
         case 'edit':
             $pass = (string)($_POST['password'] ?? '');
@@ -68,8 +69,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             // 2. open IMAP/POP3 sessions
             $k = tool_exec(['kick', $u]); $done[] = !empty($k['ok']) ? 'mail-app sessions disconnected' : 'could not disconnect mail apps (' . ($k['error'] ?? '?') . ')';
-            // 3. Gen Core Mail sign-ins (web and Windows app)
-            $z = tool_exec(['zmail-signout', $u]); $n = (int)($z['count'] ?? 0); $done[] = !empty($z['ok']) ? $n . ' Gen Core Mail sign-in(s) ended' : 'could not end Gen Core Mail sign-ins (' . ($z['error'] ?? '?') . ')';
+            // 3. GenCore Mail sign-ins (web and Windows app)
+            $z = tool_exec(['zmail-signout', $u]); $n = (int)($z['count'] ?? 0); $done[] = !empty($z['ok']) ? $n . ' GenCore Mail sign-in(s) ended' : 'could not end GenCore Mail sign-ins (' . ($z['error'] ?? '?') . ')';
             audit('signout-all', $u, ['password_changed' => $pass !== '', 'zmail_signins' => $n], 'ok', 'Signed out everywhere: ' . implode(', ', $done));
             flash('success', 'Signed out everywhere: ' . implode(', ', $done) . '.' . ($pass === '' ? ' Devices with the saved password will sign in again by themselves.' : ' Give the new password to the user.'));
             break;
@@ -198,7 +199,7 @@ layout_start($u, 'domain:' . $d, ['crumbs' => [['Domains', 'domains.php'], [$d, 
   <?php endif; ?>
   <form class="card danger-zone" method="post"><?= csrf_field() ?><input type="hidden" name="u" value="<?= h($u) ?>"><input type="hidden" name="tab" value="overview">
     <h3>Danger zone</h3>
-    <p class="note">Lock down if the account may be in someone else's hands. For someone who is leaving, Disable first (untick “Mailbox enabled”) and delete later. Delete signs the person out everywhere, removes them from groups and shared mailboxes, clears their Gen Core Mail data and stops mail to the address; their mail files are kept <?= DELETE_KEEP_DAYS ?> days for recovery, then removed.</p>
+    <p class="note">Lock down if the account may be in someone else's hands. For someone who is leaving, Disable first (untick “Mailbox enabled”) and delete later. Delete signs the person out everywhere, removes them from groups and shared mailboxes, clears their GenCore Mail data and stops mail to the address; their mail files are kept <?= DELETE_KEEP_DAYS ?> days for recovery, then removed.</p>
     <div class="actions"><a class="btn d" href="<?= h($back('devices')) ?>#signout">Sign out everywhere…</a><?php if ($GLOBAL): ?><a class="btn d" href="lockdown.php?user=<?= urlencode($u) ?>">Lock down…</a><?php endif; ?>
       <button class="btn d" type="submit" name="action" value="delete" data-confirm="<?= h(delete_confirm_text($u)) ?>" data-confirm-type="<?= h($u) ?>" data-confirm-label="Delete mailbox">Delete mailbox</button></div>
   </form>
@@ -215,21 +216,21 @@ layout_start($u, 'domain:' . $d, ['crumbs' => [['Domains', 'domains.php'], [$d, 
   <div class="fgrid"><?= profile_fields_html($prof, 'pf') ?></div>
   <p class="note">Full name is also the mailbox display name. Office number is the company number unless you type a direct line.</p>
   <?php if ($sigt): ?>
-  <h3 style="margin-top:16px">Email signature (Gen Core Mail)</h3>
+  <h3 style="margin-top:16px">Email signature (GenCore Mail)</h3>
   <?= sig_preview_html($sigt, $u, '#profile-form') ?>
-  <label class="small" style="display:block;margin-top:10px"><input type="checkbox" name="write_sig" value="1" <?= $cur ? '' : 'checked' ?>> Save this as the user's Gen Core Mail signature<?= $cur ? ' <b>(replaces the signature they have now, shown below)</b>' : '' ?></label>
-  <p class="note">Added to new mail and to replies. The user sees it after reloading Gen Core Mail, and can still change it in Gen Core Mail › Settings › Signatures. Outlook signatures are separate and set on the PC.</p>
+  <label class="small" style="display:block;margin-top:10px"><input type="checkbox" name="write_sig" value="1" <?= $cur ? '' : 'checked' ?>> Save this as the user's GenCore Mail signature<?= $cur ? ' <b>(replaces the signature they have now, shown below)</b>' : '' ?></label>
+  <p class="note">Added to new mail and to replies. The user sees it after reloading GenCore Mail, and can still change it in GenCore Mail › Settings › Signatures. Outlook signatures are separate and set on the PC.</p>
   <?php else: ?>
   <p class="note">No signature template for <?= h($d) ?> yet, so only the details are saved.</p>
   <?php endif; ?>
   <div class="actions"><button class="btn p" type="submit">Save</button></div>
 </form>
 <?php if ($sigt): ?>
-<div class="card"><h3>Current Gen Core Mail signature</h3>
-  <?php if ($curErr): ?><div class="empty">Could not read Gen Core Mail settings.</div>
+<div class="card"><h3>Current GenCore Mail signature</h3>
+  <?php if ($curErr): ?><div class="empty">Could not read GenCore Mail settings.</div>
   <?php elseif ($cur): ?><iframe sandbox="" title="Current signature" style="width:100%;height:170px;border:1px solid var(--border,#ddd);border-radius:8px;background:#fff" srcdoc="<?= h('<!doctype html><meta charset="utf-8"><body style="margin:12px;font-family:Helvetica,Arial,sans-serif">' . (string)$cur['html']) ?>"></iframe>
     <p class="note">Added to: <?= !empty($cur['onNew']) ? 'new mail' : '' ?><?= !empty($cur['onNew']) && !empty($cur['onReply']) ? ' and ' : '' ?><?= !empty($cur['onReply']) ? 'replies' : '' ?><?= empty($cur['onNew']) && empty($cur['onReply']) ? 'nothing (turned off by the user)' : '' ?>.</p>
-  <?php else: ?><div class="empty">No Gen Core Mail signature yet.</div><?php endif; ?>
+  <?php else: ?><div class="empty">No GenCore Mail signature yet.</div><?php endif; ?>
 </div>
 <?php endif; ?>
 
@@ -238,14 +239,14 @@ layout_start($u, 'domain:' . $d, ['crumbs' => [['Domains', 'domains.php'], [$d, 
   <h3>Services</h3>
   <div class="checks"><?php foreach (P2_SERVICES as $k => $s): $on = svc_state($m, $k); ?>
     <label><input type="checkbox" name="svc[<?= $k ?>]" value="1" <?= $on !== false ? 'checked' : '' ?>><span><b><?= h($s[0]) ?></b><?= $on === null ? ' <span class="pill w">partly on</span>' : '' ?><small><?= h($s[1]) ?></small></span></label><?php endforeach; ?></div>
-  <p class="note">Receiving mail is never affected. Turning IMAP off also blocks Gen Core Mail.</p>
+  <p class="note">Receiving mail is never affected. Turning IMAP off also blocks GenCore Mail.</p>
   <div class="field" style="margin-top:12px"><label for="an">Allowed sign-in networks</label>
     <textarea id="an" name="allow_nets" rows="4" placeholder="Empty = anywhere"><?= h(str_replace(',', "\n", (string)$m['allow_nets'])) ?></textarea>
     <div class="toolbar" style="margin-top:6px"><span class="note">Add:</span>
-      <?php foreach (['Office' => implode(',', OFFICE_NETS), 'Gen Core Mail (this server)' => '127.0.0.1,::1', 'Microsoft cloud (Outlook)' => '40.96.0.0/13,40.104.0.0/15,52.96.0.0/14'] as $l => $v): ?>
+      <?php foreach (['Office' => implode(',', OFFICE_NETS), 'GenCore Mail (this server)' => '127.0.0.1,::1', 'Microsoft cloud (Outlook)' => '40.96.0.0/13,40.104.0.0/15,52.96.0.0/14'] as $l => $v): ?>
         <button class="btn btn-xs" type="button" onclick="var t=document.getElementById('an'),h=t.value.split(/[\s,]+/).filter(Boolean);'<?= h($v) ?>'.split(',').forEach(function(n){if(h.indexOf(n)<0)h.push(n)});t.value=h.join('\n')"><?= h($l) ?></button><?php endforeach; ?>
       <button class="btn btn-xs" type="button" onclick="document.getElementById('an').value=''">Clear</button></div>
-    <small>Applies to IMAP, POP3 and sending. Gen Core Mail itself is reachable from the internet, so allowing Gen Core Mail (this server) lets the password work from anywhere through it.</small></div>
+    <small>Applies to IMAP, POP3 and sending. GenCore Mail itself is reachable from the internet, so allowing GenCore Mail (this server) lets the password work from anywhere through it.</small></div>
   <label class="small" style="display:block;margin-top:12px"><input type="checkbox" name="kick" value="1"> Also disconnect open sessions now</label>
   <div class="actions"><button class="btn p" type="submit">Save access</button></div>
 </form>
@@ -306,7 +307,7 @@ layout_start($u, 'domain:' . $d, ['crumbs' => [['Domains', 'domains.php'], [$d, 
     $live = []; foreach ($who['sessions'] ?? [] as $s) $live[$s['ip'] . '|' . strtolower($s['service'])] = true;
     $kind = function (array $r): array {
         $ip = $r['ip']; $loc = (string)$r['loc'];
-        if ($ip === '127.0.0.1' || $ip === '::1') return ['Gen Core Mail', 'Gen Core Mail in a browser or the Windows app'];
+        if ($ip === '127.0.0.1' || $ip === '::1') return ['GenCore Mail', 'GenCore Mail in a browser or the Windows app'];
         if (stripos($loc, 'Microsoft') === 0) return ['Outlook (Microsoft cloud)', 'New Outlook or Outlook app; real location hidden'];
         if (ip_in_nets($ip, OFFICE_NETS)) return ['Office network', $r['proto'] === 'smtp' ? 'A PC or phone in the office sending mail' : 'A PC or phone in the office'];
         if (stripos($loc, 'Jazz') !== false || stripos($loc, 'Telenor') !== false || stripos($loc, 'Zong') !== false || stripos($loc, 'Ufone') !== false || stripos($loc, 'mobile') !== false) return ['Mobile data', 'A phone on mobile data'];
@@ -334,10 +335,10 @@ layout_start($u, 'domain:' . $d, ['crumbs' => [['Domains', 'domains.php'], [$d, 
   </div>
   <form class="card danger-zone" method="post" id="signout"><?= csrf_field() ?><input type="hidden" name="u" value="<?= h($u) ?>"><input type="hidden" name="tab" value="devices"><input type="hidden" name="action" value="signout-all">
     <h3>Sign out everywhere</h3>
-    <p class="note">Ends every open session: mail apps (IMAP / POP3) and Gen Core Mail. Apps that have the password saved sign straight back in, so to really lock someone out, set a new password at the same time.</p>
+    <p class="note">Ends every open session: mail apps (IMAP / POP3) and GenCore Mail. Apps that have the password saved sign straight back in, so to really lock someone out, set a new password at the same time.</p>
     <div class="field"><label for="sp">New password (optional)</label><div style="display:flex;gap:6px"><input id="sp" name="password" type="password" minlength="8" autocomplete="new-password" placeholder="leave empty to keep the password"><button class="btn" type="button" data-genpw="sp">Generate</button></div>
       <small>With a new password, every device stops working until the user enters it.</small></div>
-    <div class="actions"><button class="btn dfill" type="submit" data-confirm="Sign <?= h($u) ?> out of every device and Gen Core Mail now?" data-confirm-label="Sign out everywhere">Sign out everywhere</button></div>
+    <div class="actions"><button class="btn dfill" type="submit" data-confirm="Sign <?= h($u) ?> out of every device and GenCore Mail now?" data-confirm-label="Sign out everywhere">Sign out everywhere</button></div>
   </form>
 </div>
 
@@ -367,7 +368,7 @@ layout_start($u, 'domain:' . $d, ['crumbs' => [['Domains', 'domains.php'], [$d, 
     $ext = fn($a) => !in_array(strtolower(substr(strrchr($a, '@') ?: '', 1)), $local, true);
 ?>
 <div class="grid g-2e">
-  <div class="card"><h3>Filter scripts (Gen Core Mail rules, auto-replies)</h3>
+  <div class="card"><h3>Filter scripts (GenCore Mail rules, auto-replies)</h3>
     <?php if ($scripts): ?><table class="t"><thead><tr><th>Script</th><th>Redirects</th><th>Changed</th></tr></thead><tbody>
       <?php foreach ($scripts as $s): ?><tr><td><b><?= h($s['script']) ?></b> <?= $s['active'] ? pill('active', 'ok') : pill('inactive', 'n') ?><?= $s['vacation'] ? ' ' . pill('auto-reply', 'i') : '' ?></td>
         <td class="small"><?php foreach ($s['redirects'] as $r): ?><div><?= h($r['to']) ?> <?= $ext($r['to']) ? pill('outside', 'b') : pill('internal', 'n') ?> <?= $r['copy'] ? 'copies' : '<b>moves</b>' ?></div><?php endforeach; ?><?= $s['redirects'] ? '' : '<span class="muted">none</span>' ?></td>

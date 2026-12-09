@@ -1,4 +1,5 @@
 <?php
+// SPDX-License-Identifier: GPL-3.0-or-later
 require_once __DIR__ . '/functions.php';
 require_once __DIR__ . '/layout.php';
 require_auth();

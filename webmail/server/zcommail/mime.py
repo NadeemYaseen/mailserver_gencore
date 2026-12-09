@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Parse raw RFC 5322 messages and turn their bodies into safe HTML for the reading pane.
 
 Safety model (defence in depth):

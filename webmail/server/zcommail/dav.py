@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """CalDAV / CardDAV access to the local Radicale (127.0.0.1:5232), always as the signed-in user (owner_only rights).
 
 Radicale creates each user's "calendar" and "contacts" collections on first access (predefined_collections).
