@@ -18,7 +18,7 @@ How the current system is built, where it came from, and how much of each part w
                          ├─ /app/api/  → GenCore Mail API (FastAPI, uvicorn :8095) ─IMAP─▶ Dovecot     │
                          │                                    ├─SMTP 587─▶ Postfix                      │
                          │                                    └─CalDAV/CardDAV─▶ Radicale :5232         │
-                         ├─ /admin     → Email Panel (PHP-FPM) ──sudo──▶ root helper scripts            │
+                         ├─ /admin     → GenCore Admin (PHP-FPM) ─▶ gencore-controller ─▶ root helpers│
                          └─ /dav/      → Radicale (auth = IMAP login to Dovecot)                        │
                          │                                                                             │
                          │ MariaDB: vmail · emailpanel · zcommail · fail2ban                            │
@@ -102,7 +102,7 @@ DB users are separated by purpose: `vmail` (read-only, Postfix), `vmailadmin` (D
   - **v1 core:** `functions.php` (DB, auth, CSRF, SSHA512 password hashing, mailbox CRUD) and `sec-lib.php` (audit, TOTP, recovery codes, lockout). Older pages use `legacy.css`.
   - **v2:** `lib2.php` (index search, metrics, policies), `layout.php` (the Tabler shell) and the modern pages (dashboard, domain, mailbox, security center, maillog, queue…).
 - **Auth:** password → TOTP or passkey (self-written WebAuthn in `webauthn-lib.php`) → forced enrolment + recovery codes. Roles: super admin (set on server) / admin (all domains) / domain admin (`domain_admins`).
-- **Root actions go through `sudo`** (www-data → `/usr/local/sbin/email-panel-tool | -f2b | -mlmmj`). These cover log tracking, sign-in history, kicking sessions, queue operations, folder setup, offboarding, Sieve audit, and ban/unban. In Docker this becomes the `controller` service.
+- **Root actions go through `gencore-controller`** (F-10, 2026-12-09): a root service on `/run/gencore/controller.sock` (group www-data). Each request is HMAC-signed (`/etc/gencore/controller.key`), time-limited and single-use, and names an allow-listed helper + sub-command; the helpers (`email-panel-tool | -f2b | -mlmmj`) still validate every argument and run without a shell. `www-data` has no sudo rights.
 - **Data comes from pre-computed tables**, not live log parsing: `email-panel-indexer` (every 2 min) parses `mail.log` into `mx_*`/`lg`, and `email-panel-alerts` (every 2 min) writes `metrics`/`events` and sends alerts by email or Telegram. This makes pages fast.
 - Unique features: Lockdown (one-click compromised-account response), Forwarding audit, DMARC viewer, Weekly report, Security Center with GeoIP (DB-IP Lite, monthly update), live Sending-limits view, CSV import, staff details and signature management.
 
@@ -175,7 +175,7 @@ DB users are separated by purpose: `vmail` (read-only, Postfix), `vmailadmin` (D
 1. ✅ *Fixed 2026-12-09:* sending limits (messages per hour/day, recipients per message, message size; mailbox > domain > global, -1 inherit, 0 unlimited) are enforced by the Rspamd plugin `gencore_limits` (`config/rspamd/lua.local.d/`). `gencore-ratelimit-sync` writes its map from `iredapd.throttle` and copies the Redis counters back to `throttle_tracking`. The built-in Rspamd `user_hourly` rule and `ratelimit_exempt.map` are gone.
 2. **Leftover iRedMail features** exist in the UI or DB without a backend: mailing lists (mlmmj not installed), the iRedAdmin log, and Roundcube references in Forwarding audit.
 3. ✅ *Fixed 2026-12-09 (F-03):* site values come from `/etc/gencore/site.conf` (template `config/gencore/site.conf.example`); every key has a default.
-4. Root actions via sudo scripts: these need careful input validation (there is some) and are the main redesign point for Docker.
+4. ✅ *Fixed 2026-12-09 (F-10):* sudo replaced by `gencore-controller`; helper input validation reviewed (`docs/SECURITY-REVIEW.md`).
 5. No tests and no frontend source (see the roadmap).
 6. Ops issues on the live server (logrotate, freshclam timer, `/help` 404, PTR, off-site backup): see `/root/CLAUDE.md`.
 
@@ -210,7 +210,7 @@ DB users are separated by purpose: `vmail` (read-only, Postfix), `vmailadmin` (D
 
 **Weak points to fix:**
 - Mailbox passwords use **SSHA512** (a fast hash). Move to ARGON2ID or BLF-CRYPT, re-hashing at each user's next login.
-- `www-data` can run 3 root helper scripts via sudo. Their input validation hasn't been audited; they get replaced by the allow-listed controller.
+- `www-data` has no sudo rights; root actions go through `gencore-controller` (signed, allow-listed).
 - The WebAuthn (passkey) code is **self-written crypto**. Audit it or replace it with a maintained library.
 - No user 2FA or app passwords yet, no quarantine, no tests, no security review of the custom code yet.
 - Ops (see `/root/CLAUDE.md`): SSH password login on, installer key and networks still present, DB passwords known to the installer, GNOME on a server, no off-site backup.

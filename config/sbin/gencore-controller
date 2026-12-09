@@ -1,0 +1,137 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""gencore-controller: the only way the panel gets root actions done (roadmap F-10; replaces sudo).
+
+Listens on a Unix socket (/run/gencore/controller.sock, group www-data, 0660). One JSON request per
+connection, one JSON reply:
+  request  {"helper": "tool", "args": "[\"who\",\"a@b.c\"]", "ts": 1765262000, "nonce": "<32 hex>", "sig": "<hex>"}
+  reply    {"rc": 0, "stdout": "..."}            or {"error": "..."}
+args is a JSON array sent as a string, so the signature covers the exact bytes:
+sig = HMAC-SHA256(key, helper + "\\n" + ts + "\\n" + nonce + "\\n" + args), key in /etc/gencore/controller.key (root:www-data 0640).
+Requests older than 60 s, replayed nonces, unknown helpers or sub-commands are refused. The helpers then
+validate every argument themselves and run without a shell. Every call is logged (journal).
+
+In Docker this runs in the `controller` container and the panel reaches it over a shared socket volume.
+"""
+import hashlib
+import hmac
+import json
+import os
+import socket
+import socketserver
+import subprocess
+import sys
+import time
+
+SOCK = os.environ.get("GENCORE_CONTROLLER_SOCK", "/run/gencore/controller.sock")
+KEYFILE = "/etc/gencore/controller.key"
+SOCK_GROUP = "www-data"
+MAX_REQ = 256 * 1024
+MAX_AGE = 60
+
+HELPERS = {   # helper -> (path, allowed first arguments, timeout)
+    "tool": ("/usr/local/sbin/email-panel-tool",
+             {"track", "logins", "who", "kick", "sieve-audit", "sieve-off", "purge-queue", "alerts-run", "queue",
+              "queue-act", "folders-apply", "zmail-signout", "offboard"}, 300),
+    "f2b": ("/usr/local/sbin/email-panel-f2b", {"status", "ban", "unban", "ignore-add", "ignore-del"}, 120),
+    "mlmmj": ("/usr/local/sbin/email-panel-mlmmj",
+              {"create", "delete", "update-subscribers", "set-control", "list-subscribers", "read-control"}, 120),
+}
+
+_seen = {}   # nonce -> expiry
+
+
+def log(msg):
+    print(msg, flush=True)
+
+
+def load_key():
+    with open(KEYFILE, "rb") as f:
+        key = f.read().strip()
+    if len(key) < 32:
+        raise SystemExit("controller key too short")
+    return key
+
+
+def check(req, key):
+    helper, args_json, ts, nonce, sig = (req.get(k) for k in ("helper", "args", "ts", "nonce", "sig"))
+    if helper not in HELPERS:
+        return "unknown helper", None
+    if not isinstance(args_json, str) or not isinstance(ts, int) or not isinstance(nonce, str) or not isinstance(sig, str):
+        return "bad request", None
+    msg = "%s\n%d\n%s\n%s" % (helper, ts, nonce, args_json)
+    if not hmac.compare_digest(hmac.new(key, msg.encode(), hashlib.sha256).hexdigest(), sig):
+        return "bad signature", None
+    try:
+        args = json.loads(args_json)
+    except ValueError:
+        return "bad arguments", None
+    if not isinstance(args, list) or not args or len(args) > 600 or not all(isinstance(a, str) and len(a) <= 4096 for a in args):
+        return "bad arguments", None
+    if args[0] not in HELPERS[helper][1]:
+        return "action not allowed", None
+    if abs(time.time() - ts) > MAX_AGE:
+        return "request expired", None
+    if len(nonce) != 32 or not all(c in "0123456789abcdef" for c in nonce):
+        return "bad nonce", None
+    now = time.time()
+    for n in [n for n, exp in _seen.items() if exp < now]:
+        del _seen[n]
+    if nonce in _seen:
+        return "replayed request", None
+    _seen[nonce] = now + 2 * MAX_AGE
+    return None, args
+
+
+class Handler(socketserver.StreamRequestHandler):
+    def handle(self):
+        try:
+            raw = self.rfile.readline(MAX_REQ + 1)
+            if len(raw) > MAX_REQ:
+                return self.reply({"error": "request too large"})
+            req = json.loads(raw)
+            err, args = check(req, self.server.key)
+            if err:
+                log("refused %s: %s" % (req.get("helper"), err))
+                return self.reply({"error": err})
+            path, _, timeout = HELPERS[req["helper"]]
+            r = subprocess.run([path, *args], capture_output=True, text=True, timeout=timeout,
+                               env={"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8"})
+            log("ran %s %s rc=%d" % (req["helper"], args[0], r.returncode))
+            self.reply({"rc": r.returncode, "stdout": r.stdout})
+        except subprocess.TimeoutExpired:
+            self.reply({"error": "helper timed out"})
+        except (ValueError, OSError) as e:
+            self.reply({"error": "bad request: %s" % type(e).__name__})
+
+    def reply(self, obj):
+        try:
+            self.wfile.write((json.dumps(obj) + "\n").encode())
+        except OSError:
+            pass
+
+
+class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+    daemon_threads = True
+
+
+def main():
+    key = load_key()
+    os.makedirs(os.path.dirname(SOCK), mode=0o755, exist_ok=True)
+    try:
+        os.unlink(SOCK)
+    except FileNotFoundError:
+        pass
+    old = os.umask(0o117)
+    srv = Server(SOCK, Handler)
+    os.umask(old)
+    import grp
+    os.chown(SOCK, 0, grp.getgrnam(SOCK_GROUP).gr_gid)
+    os.chmod(SOCK, 0o660)
+    srv.key = key
+    log("listening on %s" % SOCK)
+    srv.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

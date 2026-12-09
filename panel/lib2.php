@@ -42,10 +42,8 @@ function f2b_cached(): array {
 }
 
 function tool_f2b_status(): ?array {
-    $out = [];
-    exec('sudo -n /usr/local/sbin/email-panel-f2b status 2>/dev/null', $out);
-    $d = json_decode(implode("\n", $out), true);
-    return is_array($d) ? $d : null;
+    $d = controller_json('f2b', ['status']);
+    return !empty($d['ok']) || isset($d['jails']) ? $d : null;
 }
 
 function metric(string $k): ?array {

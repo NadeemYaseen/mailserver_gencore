@@ -48,10 +48,10 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 | F-07 | ~~Fix review findings (high/medium)~~ ✅ all fixed; open items scheduled (F-09, F-10, F-03) | Dev | L | done 2026-12-09 |
 | F-08 | ~~WebAuthn audit~~ ✅ sound, kept (see SECURITY-REVIEW) | Dev | M | done 2026-12-09 |
 | F-09 | ~~Password hashing → ARGON2ID~~ ✅ panel + webmail write `{ARGON2ID}` (19 MiB, t=2); old hashes upgraded at next panel/webmail sign-in; webmail sees only the scheme via view `vmail.mailbox_pw_scheme` (`config/sql/`) | Dev | M | done 2026-12-09; IMAP-only users upgrade when they next use webmail or change password |
-| F-10 | Controller service (allow-listed actions, HMAC) replacing `email-panel-tool/-f2b/-mlmmj` | Dev | L | |
+| F-10 | ~~Controller service~~ ✅ `gencore-controller` (Unix socket, HMAC + timestamp + nonce, helper/sub-command allow-list), panel client `controller-lib.php`, sudo rule removed; tested forged/replayed/expired/unlisted requests | Dev | L | done 2026-12-09 |
 | F-11 | ~~Hide the mailing-list UI~~ ✅ `FEATURE_MAILLISTS` (off) hides menu, domain card and page | Dev | S | done 2026-12-09 |
 | F-12 | ~~iRedAdmin/Roundcube leftovers~~ ✅ RC code, iRedAdmin log source, jail label removed. Found: bulk password reset did not end webmail sessions (fixed); nothing purged deleted mailboxes' mail (new `gencore-purge-deleted`, daily) | Dev | S | done 2026-12-09 |
-| F-13 | Rename internals `zcom-mail`/`zcommail` → `gencore-*` (code, units, paths) | Dev | M | F-03 |
+| F-13 | Rename internals `zcom-mail`/`zcommail` → `gencore-*` | Dev | M | **Moved into D-02/D-03 (decision 2026-12-09):** renaming live paths, units, the system user, jail and cookie on this VM would be redone by the Docker build; the images use `gencore-*` names from the start |
 | F-14 | ~~"Gen Core" → "GenCore"~~ ✅ code, live brand settings; panel shows "GenCore Admin" | Dev | S | done 2026-12-09 |
 | F-15 | ~~CHANGELOG, VERSION, release script~~ ✅ `tools/release.sh <ver>` (tag + GitHub release from the changelog section) | Dev | S | done 2026-12-09 |
 | F-16 | ~~Deploy-from-repo script~~ ✅ `tools/deploy-live.sh` (`--check` drift, `--apply` backup+validate+reload, `--pull`) | Dev | M | done 2026-12-09; code only, configs stay `*.example` until F-03 |

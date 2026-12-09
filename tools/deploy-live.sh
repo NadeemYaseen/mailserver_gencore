@@ -46,6 +46,9 @@ case "$MODE" in
 
   --apply)
     [ "$(id -u)" -eq 0 ] || { echo "run as root" >&2; exit 1; }
+    # a new file that is not in git would be skipped while the changed code that needs it is deployed
+    untracked=$(for m in "${MAP[@]}"; do git ls-files --others --exclude-standard "${m%%|*}"; done)
+    if [ -n "$untracked" ]; then echo "untracked files (git add them first):" >&2; echo "$untracked" >&2; exit 1; fi
     B=/root/deploy-backups/$(date +%F_%H%M%S); changed=()
     while read -r f l; do
       [ -e "$l" ] && cmp -s "$f" "$l" && continue

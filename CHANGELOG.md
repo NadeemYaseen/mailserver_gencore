@@ -6,6 +6,7 @@ Release with `tools/release.sh <version>` (it reads the section for that version
 ## [Unreleased]
 
 ### Added
+- One settings file for site values: `/etc/gencore/site.conf` (all keys optional).
 - Sending limits are enforced: Rspamd plugin `gencore_limits` applies the panel's per-mailbox, per-domain and default limits (messages per hour/day, recipients per message, message size); live usage shows in the panel.
 - Encrypted off-site backup (`gencore-offsite-backup`) to a private GitHub release, with `gencore-offsite-restore`.
 - `gencore-purge-deleted`: mail of deleted mailboxes is really removed after the 90-day keep period.
@@ -28,5 +29,6 @@ Release with `tools/release.sh <version>` (it reads the section for that version
 - Roundcube and iRedAdmin leftovers; the hard-coded 200/hour Rspamd rule.
 
 ### Security
+- The admin panel no longer uses sudo: root actions go through `gencore-controller` (signed, single-use, allow-listed requests).
 - Mailbox and admin passwords are stored as Argon2id; older SSHA512 hashes are upgraded at the next sign-in.
 - Installer SSH key and networks removed, SSH key-only, all database passwords rotated.

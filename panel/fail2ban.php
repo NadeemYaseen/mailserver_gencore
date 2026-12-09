@@ -2,26 +2,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * Fail2ban — view banned IPs, why they were banned, unban / ban.
- * Actions go through the root helper /usr/local/sbin/email-panel-f2b (sudo),
+ * Actions go through the root helper /usr/local/sbin/email-panel-f2b (via gencore-controller),
  * details (country, failures, log lines) come from iRedMail's fail2ban.banned table.
  */
 require_once __DIR__ . '/functions.php';
 require_once __DIR__ . '/layout.php';
 require_once __DIR__ . '/f2b-config.php';
+require_once __DIR__ . '/controller-lib.php';
 require_auth();
 
 function f2b_helper(array $args): array {
-    $cmd = 'sudo -n ' . escapeshellarg(F2B_HELPER);
-    foreach ($args as $a) {
-        $cmd .= ' ' . escapeshellarg($a);
-    }
-    $output = [];
-    exec($cmd . ' 2>/dev/null', $output, $rc);
-    $data = json_decode(implode("\n", $output), true);
-    if (!is_array($data)) {
-        return ['ok' => false, 'error' => 'Helper returned no data (rc=' . $rc . ').'];
-    }
-    return $data;
+    return controller_json('f2b', $args);   // email-panel-f2b via gencore-controller (F-10)
 }
 
 function f2b_db(): ?PDO {

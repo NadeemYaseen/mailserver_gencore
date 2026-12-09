@@ -4,19 +4,11 @@
  * Shared helpers for Last Login / Activity / Mail Log / Sending Limits / Access Control.
  */
 require_once __DIR__ . '/ext-config.php';
+require_once __DIR__ . '/controller-lib.php';
 
+/** email-panel-tool via gencore-controller (F-10). */
 function tool_exec(array $args): array {
-    $cmd = 'sudo -n ' . escapeshellarg(EXT_TOOL);
-    foreach ($args as $a) {
-        $cmd .= ' ' . escapeshellarg((string)$a);
-    }
-    $output = [];
-    exec($cmd . ' 2>/dev/null', $output, $rc);
-    $data = json_decode(implode("\n", $output), true);
-    if (!is_array($data)) {
-        return ['ok' => false, 'error' => 'Helper returned no data (rc=' . $rc . ').'];
-    }
-    return $data;
+    return controller_json('tool', $args);
 }
 
 /** Sending-limit tables (emailpanel.throttle, emailpanel.throttle_tracking; moved from iredapd in F-05). */

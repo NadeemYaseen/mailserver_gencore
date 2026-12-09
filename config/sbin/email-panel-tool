@@ -1,6 +1,6 @@
 #!/usr/bin/python3 -I
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Log/session helper for the Email Panel. Runs as root via sudo (www-data).
+"""Log/session helper for the Email Panel. Runs as root via gencore-controller (F-10).
 Every argument is validated here; the PHP side is not trusted.
 
   email-panel-tool track  <term> <days>     mail log search (postfix + amavis)

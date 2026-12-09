@@ -18,7 +18,7 @@ The product repo for **GenCore Mail**, a self-hosted mail platform. How it works
 ## Architecture notes
 - **Site settings:** never hard-code a host, domain, IP, email or timezone. Use `/etc/gencore/site.conf`: PHP `SITE_HOST`/`SITE_DOMAIN`/`SITE_ADMIN`/`SITE_PUBLIC_IPS`/`SITE_OFFICE_NETS` (`panel/site.php`), Python `from gencore_site import SITE`, shell `site KEY default`. New keys need a default.
 - Data: MariaDB `vmail` (iRedMail-style schema: `mailbox`, `domain`, `alias`, `forwardings`…), `emailpanel` (2FA, audit, events, metrics, dmarc, settings), `zcommail` (webmail), `fail2ban` (ban history). The sending-limit tables `throttle`/`throttle_tracking` are in `emailpanel` (moved from `iredapd` in F-05; `iredapd`/`iredadmin` DBs dropped). Schema changes go in `config/sql/<date>-<name>.sql`.
-- The panel performs root actions through sudo helpers in `config/sbin/email-panel-*`. In Docker these become calls to the `controller` service (roadmap v0.1/v0.2).
+- The panel performs root actions through `gencore-controller` (`config/sbin/gencore-controller`, PHP client `panel/controller-lib.php`: `controller_json('tool'|'f2b', [...])`). A new root action = a helper sub-command + an entry in the controller's `HELPERS` allow-list. Never add sudo rules. In Docker the controller is its own container.
 - Rate limits: the panel writes `emailpanel.throttle`, `gencore-ratelimit-sync` (cron, every minute) writes the map for the Rspamd plugin `gencore_limits` and copies usage back. Use the same pattern for DLP rules and allow/block lists.
 
 ## Git and licence

@@ -613,11 +613,11 @@ function format_quota_mb(int $bytes): int {
 
 define('MLMMJ_HELPER', '/usr/local/sbin/email-panel-mlmmj');
 
+/** $args is built from escapeshellarg() pieces (legacy callers); it is split back into arguments, no shell is used. */
 function mlmmj_exec(string $args): string {
-    $cmd = 'sudo ' . escapeshellarg(MLMMJ_HELPER) . ' ' . $args . ' 2>&1';
-    $output = [];
-    exec($cmd, $output, $rc);
-    return trim(implode("\n", $output));
+    require_once __DIR__ . '/controller-lib.php';
+    $r = controller_call('mlmmj', shell_tokens($args));
+    return trim((string)($r['stdout'] ?? ($r['error'] ?? '')));
 }
 
 function generate_mlid(): string {

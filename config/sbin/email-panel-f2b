@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Fail2ban helper for the Email Panel (/panel/fail2ban.php).
 
-Runs as root via sudo (www-data). Every argument is validated here;
+Runs as root via gencore-controller (F-10). Every argument is validated here;
 the PHP side is not trusted.
 
   email-panel-f2b status              -> JSON: jails, bans, whitelist, static firewall drops
