@@ -11,6 +11,11 @@ Release with `tools/release.sh <version>` (it reads the section for that version
 - Config renderer `gencore-render`; every config template uses named placeholders (D-03).
 - Docker stack (`docker/`): images for every service on Debian 13 packages, compose file, and an end-to-end
   smoke test in CI (D-02, first cut).
+- Controller (root actions + scheduled jobs) and guard (fail2ban with nftables bans) containers; logs shared in the
+  same files and format as a single server (D-04).
+- `./gencore install | update | backup | restore | dns`: encrypted portable backups, also from a bare-metal server;
+  install guide `docs/INSTALL.md` (D-05, D-08b).
+- Let's Encrypt in the web container (`ACME=yes`).
 
 ### Changed
 - Scripts, panel and webmail read where the database, Sieve, CalDAV and the SMTP relay are from settings

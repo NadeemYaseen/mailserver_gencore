@@ -75,14 +75,14 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 | ID | Task | Who | Size |
 |---|---|---|---|
 | D-01 | Docker on a separate clean machine for install tests (you); dev server converts at D-11 | You | S |
-| D-02 | Images: postfix, dovecot, rspamd, redis, clamd, mariadb, web(ACME), panel, webmail, dav | Dev | XL | 🟡 `docker/` (one multi-stage Dockerfile on Debian 13 packages, `compose.yml`, `.env.example`); CI smoke test `tools/docker-smoke.sh` passes end to end (AUTH submission, relay refused, LMTP delivery, IMAP, DKIM, both webmails, webmail sign-in, admin, CalDAV). Left: ACME in `web`, clamd profile test, image names `gencore-*` inside (F-13) |
+| D-02 | Images: postfix, dovecot, rspamd, redis, clamd, mariadb, web(ACME), panel, webmail, dav | Dev | XL | 🟡 `docker/` (one multi-stage Dockerfile on Debian 13 packages, `compose.yml`); Let's Encrypt in `web` (`ACME=yes`) + hourly Postfix/Dovecot reload; CI smoke test passes end to end. Left: clamd profile in CI, `gencore-*` names inside (F-13), published images (D-09) |
 | D-03 | ~~Config templating from `.env`~~ ✅ `gencore-render` + named placeholders (round-trip identical to live), `render-defaults.server.env` / `docker/defaults.env`, DB users template, every service endpoint configurable; entrypoints render at start | Dev | L |
-| D-04 | `controller`, `guard` (nftables bans), `cron` containers | Dev | L |
-| D-05 | `./gencore install | update | backup | restore` CLI | Dev | L |
+| D-04 | ~~`controller`, `guard`, `cron`~~ ✅ controller (helpers unchanged via `docker exec` stand-ins; **cron merged in**, its jobs need the same access), guard (fail2ban, host network, nftables prerouting bans, `gencore-banned-db`), rsyslog writes the same log files on a shared volume; all checked in CI | Dev | L |
+| D-05 | ~~`./gencore install | update | backup | restore` CLI~~ ✅ `./gencore` (+ `up/down/status/logs/dns`); install checks Docker/RAM/ports, generates secrets; update keeps `:previous` images and rolls back; guide `docs/INSTALL.md` | Dev | L |
 | D-06 | ~~DB migrations framework~~ ✅ `config/sql/schema/0000-baseline.sql` (checked column-for-column against live) + `config/sbin/gencore-migrate` (checksums, adopts existing installs); tested fresh / re-run / new / edited / adopt | Dev | M |
 | D-07 | **Setup wizard** with live DNS checklist (+ optional Cloudflare API) | Dev | L |
 | D-08 | Panel: Update button; Backup page (download archive, destinations via rclone/SFTP/S3/path, schedule, retention, test restore, alerts) | Dev | L |
-| D-08b | `gencore backup` → encrypted portable `.tar.zst` + manifest; `gencore restore`; optional restic incremental | Dev | L |
+| D-08b | ~~`gencore backup` → encrypted portable archive; `gencore restore`~~ ✅ tar+zstd+GPG AES-256 with manifest; same layout from a bare-metal server (tested on the dev server); restore checks the archive before wiping; CI: backup → wipe → restore keeps mail, DKIM, sign-in. Optional restic incremental: later | Dev | L |
 | D-08c | Setup wizard: "Restore from backup" as first choice | Dev | M |
 | D-09 | Image CI + signing, `ghcr.io/<org>/gencore-*` | Dev | M |
 | D-10 | Full install + restore test on the separate clean machine | You + Dev | M |

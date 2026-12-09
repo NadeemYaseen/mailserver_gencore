@@ -78,7 +78,7 @@ Goal: a working server in 10 minutes, **finished in the browser**.
 | `dav` | Radicale | |
 | `controller` | allow-listed root/service actions | the only container with the Docker socket |
 | `guard` | fail2ban-equivalent, nftables | host network, NET_ADMIN |
-| `cron` | supercronic: alerts, indexer, limits, reports, usage, backup | |
+| ~~`cron`~~ | merged into `controller` (decided 2026-12-10): the jobs need the same service access; plain cron | |
 
 - `./gencore install` asks only for the hostname and admin email, checks ports/RAM/DNS, generates secrets and starts the stack.
 - **Setup wizard** (sign-in page style): admin + 2FA → domain → **live DNS checklist** (A, MX, SPF, DKIM, DMARC, PTR, MTA-STS, autodiscover; optional Cloudflare auto-create) → certificate → test mail.
