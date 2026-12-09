@@ -5,6 +5,9 @@ Release with `tools/release.sh <version>` (it reads the section for that version
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-09
+Foundation release: the code is in git, deployable, reviewed, and its promises are true.
+
 ### Added
 - One settings file for site values: `/etc/gencore/site.conf` (all keys optional).
 - Sending limits are enforced: Rspamd plugin `gencore_limits` applies the panel's per-mailbox, per-domain and default limits (messages per hour/day, recipients per message, message size); live usage shows in the panel.
