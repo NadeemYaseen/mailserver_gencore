@@ -365,12 +365,14 @@ function Phones() {
         <dt>User name</dt><dd><code>{me.primary}</code> (each account separately)</dd>
       </dl>
       <h4>iPhone / iPad</h4>
-      <p class="sm">Settings › Calendar › Accounts › Add Account › Other › <strong>Add CalDAV Account</strong>: server <code>{host}</code>, your email and password. For contacts do the same under Contacts › Accounts with <strong>Add CardDAV Account</strong>.</p>
+      <p class="sm">Quickest: open this page in Safari on the iPhone and <a href={`/app/api/mobileconfig?email=${encodeURIComponent(me.primary)}`} download>download the setup profile</a> for mail, calendar and contacts, then open Settings › Profile Downloaded and enter your password when asked.</p>
+      <p class="sm">By hand: Settings › Calendar › Accounts › Add Account › Other › <strong>Add CalDAV Account</strong>: server <code>{host}</code>, your email and password. For contacts do the same under Contacts › Accounts with <strong>Add CardDAV Account</strong>.</p>
       <h4>Android</h4>
       <p class="sm">Install <strong>DAVx⁵</strong> from the Play Store, choose “Login with URL and user name”, enter <code>{dav}</code>, your email and password, then tick Calendar and Contacts.</p>
       <h4>Thunderbird</h4>
       <p class="sm">Calendar › New Calendar › On the Network, location <code>{dav}</code>. Thunderbird finds your address book the same way.</p>
       <h4>Mail apps (Outlook, Apple Mail, Thunderbird)</h4>
+      <p class="sm">Most apps set themselves up when you enter only your email address and password. If an app asks for the servers:</p>
       <dl class="kv"><dt>Incoming (IMAP)</dt><dd><code>{host}</code>, port 993, SSL/TLS</dd><dt>Outgoing (SMTP)</dt><dd><code>{host}</code>, port 587, STARTTLS</dd><dt>User name</dt><dd>your full email address</dd></dl>
     </Section>
   );

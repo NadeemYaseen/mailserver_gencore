@@ -16,10 +16,11 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
-from . import __version__, auth, calendars, compose, config, contacts, dav, db, events, icons, imap, mime, push, scheduled, sieve
+from . import __version__, autoconfig, auth, calendars, compose, config, contacts, dav, db, events, icons, imap, mime, push, scheduled, sieve
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 API = "/app/api"
+app.include_router(autoconfig.router, prefix=API)  # M-10: client auto-setup (public, no secrets)
 COOKIE_PATH = "/app/"
 
 

@@ -127,6 +127,13 @@ grep 'at least 20' >/dev/null <<<"$r" || fail "webmail accepted a password short
 sql_q "DELETE FROM emailpanel.settings WHERE k = 'pw_min_length'" >/dev/null; rm -f "$WJ"
 dav=$(code -u "$USER1:$PASS" -X PROPFIND -H 'Depth: 0' "https://$HOST/dav/$USER1/")
 [ "$dav" = 207 ] || fail "CalDAV (HTTP $dav)"
+# client auto-setup (M-10): Thunderbird autoconfig (HTTP and HTTPS), Outlook autodiscover, Apple profile
+W="https://$HOST"; wcurl() { curl -sk --resolve "$HOST:443:127.0.0.1" "$@"; }
+r=$(curl -s -H "Host: autoconfig.$DOMAIN" "http://127.0.0.1/mail/config-v1.1.xml?emailaddress=$USER1"); grep -F "<hostname>$HOST</hostname>" >/dev/null <<<"$r" || fail "autoconfig over HTTP: $r"
+r=$(wcurl "$W/.well-known/autoconfig/mail/config-v1.1.xml"); grep -F '<port>993</port>' >/dev/null <<<"$r" || fail "autoconfig over HTTPS: $r"
+r=$(wcurl -X POST --data "<Autodiscover><Request><EMailAddress>$USER1</EMailAddress></Request></Autodiscover>" "$W/Autodiscover/Autodiscover.xml")
+grep -F "<LoginName>$USER1</LoginName>" >/dev/null <<<"$r" || fail "autodiscover: $r"
+r=$(wcurl "$W/app/api/mobileconfig?email=$USER1"); grep -F 'com.apple.mail.managed' >/dev/null <<<"$r" || fail "apple profile"
 echo "web ok"
 echo "== controller, scheduled jobs, logs"
 # panel -> controller (HMAC socket) -> postqueue in the postfix container

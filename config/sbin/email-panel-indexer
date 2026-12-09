@@ -359,6 +359,8 @@ def dns_health(domain):
             "dkim": [t[:80] for t in dig("dkim._domainkey." + domain, "TXT")],
             "dmarc": dig("_dmarc." + domain, "TXT"), "mtasts": mts,
             "tlsrpt": dig("_smtp._tls." + domain, "TXT"),
+            "autoconfig": dig("autoconfig." + domain, "A") + dig("autoconfig." + domain, "CNAME"),
+            "autodiscover": dig("_autodiscover._tcp." + domain, "SRV"),
             "a": dig(domain, "A"), "ns": [ns_probe(n, domain) for n in nss[:6]], "ptr": ptr,
             "caa": dig(domain, "CAA"), "ds": dig(domain, "DS"),
             "mtasts_policy": mta_sts_policy(domain) if mts else None, "ts": int(NOW)}

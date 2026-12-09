@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Mail client auto-setup (M-10), served on HTTP and HTTPS for any host name (autoconfig.<domain> may be a CNAME
+# to this server without its own certificate; Thunderbird tries plain HTTP for it). Answers hold no secrets.
+location = /mail/config-v1.1.xml { rewrite ^ /app/api/autoconfig break; include /etc/nginx/templates/gencore-autoconfig-proxy.inc; }
+location = /.well-known/autoconfig/mail/config-v1.1.xml { rewrite ^ /app/api/autoconfig break; include /etc/nginx/templates/gencore-autoconfig-proxy.inc; }
+location ~* ^/autodiscover/autodiscover\.xml$ { rewrite ^ /app/api/autodiscover break; include /etc/nginx/templates/gencore-autoconfig-proxy.inc; }

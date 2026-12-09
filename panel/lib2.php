@@ -471,6 +471,13 @@ function dns_assess(string $d, ?array $x): array {
         $mtsSt === 'ok' ? '' : "_mta-sts.$d. TXT \"v=STSv1; id=" . date('Ymd') . "01\"\nmta-sts.$d. A " . $mailips[0]];
     $rows[] = ['tlsrpt', 'TLS-RPT', $x['tlsrpt'][0] ?? '', ($x['tlsrpt'] ?? []) ? 'ok' : 'n', ($x['tlsrpt'] ?? []) ? 'Daily reports about encrypted delivery problems.' : 'Not set: you never hear when senders fail to deliver securely.',
         ($x['tlsrpt'] ?? []) ? '' : "_smtp._tls.$d. TXT \"v=TLSRPTv1; " . str_replace('mailto:', 'rua=mailto:', explode(',', $rua)[0]) . '"'];
+    // mail client auto-setup (M-10): Thunderbird/K-9 (autoconfig.<domain>), Outlook (SRV _autodiscover)
+    if (array_key_exists('autoconfig', $x)) {
+        $ac = (bool)($x['autoconfig'] ?? []); $ad = (bool)($x['autodiscover'] ?? []);
+        $rows[] = ['autoconfig', 'Client auto-setup', implode(', ', array_merge($x['autoconfig'] ?? [], $x['autodiscover'] ?? [])), $ac && $ad ? 'ok' : 'n',
+            $ac && $ad ? 'Mail apps (Thunderbird, Outlook, phones) find the server settings from the email address alone.' : 'Optional: with these records, mail apps set themselves up from the email address and password.',
+            $ac && $ad ? '' : implode("\n", array_filter([$ac ? '' : "autoconfig.$d. CNAME $helo.", $ad ? '' : "_autodiscover._tcp.$d. SRV 0 1 443 $helo."]))];
+    }
     // name servers
     $ns = $x['ns'] ?? []; $bad = array_filter($ns, fn($n) => $n['state'] !== 'ok'); $serials = array_unique(array_filter(array_column($ns, 'serial')));
     $rows[] = ['ns', 'Name servers', implode(', ', array_map(fn($n) => $n['ns'] . ($n['state'] === 'ok' ? '' : ' (' . $n['state'] . ')'), $ns)),
