@@ -11,6 +11,7 @@ import { Shortcuts } from './views/Shortcuts';
 import { CalendarView } from './views/Calendar';
 import { PeopleView } from './views/People';
 import { SettingsDialog } from './views/Settings';
+import { chime, startLive, stopLive } from './live';
 
 export function App() {
   const [me, setMe] = useState<Me | null>(null);
@@ -88,6 +89,21 @@ function Shell({ brand }: { brand: Brand | null }) {
     const on = (e: Event) => { setCompose((e as CustomEvent).detail as ComposeReq); setComposeKey((k) => k + 1); };
     addEventListener('gc-compose', on);
     return () => removeEventListener('gc-compose', on);
+  }, []);
+
+  // live updates: refresh views, chime for new inbox mail while the app is open (Settings › Notifications)
+  const soundOn = settings.sound !== false;
+  const sound = useRef(soundOn);
+  sound.current = soundOn;
+  useEffect(() => {
+    startLive((ev) => {
+      // background notifications come from the service worker (web push); it stays quiet while a window is visible
+      if (ev.folder === 'INBOX' && sound.current && document.visibilityState === 'visible') chime();
+    });
+    return stopLive;
+  }, []);
+  useEffect(() => {
+    if (location.hash === '#compose') { history.replaceState(null, '', location.pathname); dispatchEvent(new CustomEvent('gc-compose', { detail: { acct: me.primary } })); }
   }, []);
 
   // global keys: c new message, ? shortcuts, g then i/s/d go to a folder

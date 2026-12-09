@@ -81,13 +81,24 @@ export function MailView({ route, acct }: { route: Route; acct: string }) {
     return () => removeEventListener('gc-sent', on);
   });
 
-  // quiet refresh every minute and when the window gets focus again
+  // live: new mail or changes on this account refresh the list (debounced); a slow poll and window focus as a fallback
   useEffect(() => {
-    const tick = () => { if (document.visibilityState === 'visible') { loadList(true); loadFolders(); } };
-    const t = setInterval(tick, 60000);
-    addEventListener('focus', tick);
-    return () => { clearInterval(t); removeEventListener('focus', tick); };
-  }, [loadList, loadFolders]);
+    let t: number | undefined;
+    const soon = () => { clearTimeout(t); t = window.setTimeout(() => { loadList(true); loadFolders(); }, 400); };
+    const onLive = (e: Event) => { if ((e as CustomEvent).detail?.acct?.toLowerCase() === acct.toLowerCase()) soon(); };
+    const tick = () => { if (document.visibilityState === 'visible') soon(); };
+    const poll = setInterval(tick, 300000);
+    addEventListener('gc-new', onLive); addEventListener('gc-changed', onLive); addEventListener('focus', tick);
+    return () => { clearTimeout(t); clearInterval(poll); removeEventListener('gc-new', onLive); removeEventListener('gc-changed', onLive); removeEventListener('focus', tick); };
+  }, [loadList, loadFolders, acct]);
+
+  // unread inbox count in the window title and the app badge
+  useEffect(() => {
+    const n = folders?.find((f) => f.role === 'inbox')?.unread || 0;
+    document.title = (n ? `(${n}) ` : '') + 'GenCore Mail';
+    const nav = navigator as Navigator & { setAppBadge?: (n: number) => Promise<void>; clearAppBadge?: () => Promise<void> };
+    (n ? nav.setAppBadge?.(n) : nav.clearAppBadge?.())?.catch(() => {});
+  }, [folders]);
 
   const items = list?.items || [];
   const patch = (uids: number[], p: Partial<ListItem>) =>
@@ -164,6 +175,7 @@ export function MailView({ route, acct }: { route: Route; acct: string }) {
       <FolderNav acct={acct} folders={folders} current={q ? '' : folder} />
       <main id="main" class={cx('main mail', pane ? 'with-pane' : 'no-pane', open && 'reading')}>
         <div class="list-col" aria-label="Messages">
+          <h1 class="sr-only">{q ? 'Search results' : curFolder?.label || folder}</h1>
           <div class="toolbar">
             <label class="tb-check" title={allChecked ? 'Clear selection' : 'Select all'}>
               <input type="checkbox" checked={allChecked} ref={(el) => { if (el) el.indeterminate = anyChecked && !allChecked; }}

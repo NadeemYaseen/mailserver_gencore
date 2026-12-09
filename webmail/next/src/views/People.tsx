@@ -66,17 +66,18 @@ export function PeopleView() {
       </nav>
       <main id="main" class={cx('main mail with-pane people', sel && 'reading')}>
         <div class="list-col">
+          <h1 class="sr-only">{tab === 'contacts' ? 'Contacts' : 'Company directory'}</h1>
           <div class="toolbar"><div class="people-search"><Icon name="search" size={18} /><input type="search" placeholder={tab === 'contacts' ? 'Search contacts' : 'Search the directory'} aria-label="Search people" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} /></div></div>
-          <div class="msg-list" role="list">
-            {loading && [0, 1, 2, 3].map((i) => <div class="msg-row skel" key={i}><span class="avatar skel-c" /><span class="skel-lines"><i /><i /></span></div>)}
-            {!loading && !list.length && <div class="empty"><Icon name={tab === 'contacts' ? 'user' : 'people'} size={40} /><p class="muted">{q ? 'Nobody matches.' : tab === 'contacts' ? 'No contacts yet. People you write to are suggested anyway.' : 'The directory is empty.'}</p></div>}
+          <ul class="msg-list people-list">
+            {loading && [0, 1, 2, 3].map((i) => <li class="msg-row skel" key={i}><span class="avatar skel-c" /><span class="skel-lines"><i /><i /></span></li>)}
+            {!loading && !list.length && <li class="empty"><Icon name={tab === 'contacts' ? 'user' : 'people'} size={40} /><p class="muted">{q ? 'Nobody matches.' : tab === 'contacts' ? 'No contacts yet. People you write to are suggested anyway.' : 'The directory is empty.'}</p></li>}
             {list.map((x) => (
-              <button role="listitem" class={cx('person', sel === x.id && 'open')} key={x.id} onClick={() => setSel(x.id)}>
-                <span class="avatar" style={{ background: avatarColor(x.email || x.name) }}>{initials({ name: x.name, email: x.email })}</span>
+              <li key={x.id}><button class={cx('person', sel === x.id && 'open')} aria-current={sel === x.id ? 'true' : undefined} onClick={() => setSel(x.id)}>
+                <span class="avatar" style={{ background: avatarColor(x.email || x.name) }} aria-hidden="true">{initials({ name: x.name, email: x.email })}</span>
                 <span class="p-main"><strong>{x.name || x.email}</strong><span class="muted">{tab === 'contacts' ? x.email || x.sub : x.sub}</span></span>
-              </button>
+              </button></li>
             ))}
-          </div>
+          </ul>
         </div>
         <section class="read-col" aria-label="Details">
           {current && <ContactCard name={current.name} email={current.email} rows={[['Job title', current.title], ['Company', current.company], ['Phone', current.phone], ['Notes', current.notes]]}

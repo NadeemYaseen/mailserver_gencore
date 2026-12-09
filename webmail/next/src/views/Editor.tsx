@@ -20,6 +20,7 @@ interface Props { initial: string; onChange: () => void; onFiles: (f: File[]) =>
 
 export const Editor = forwardRef<EditorHandle, Props>(function Editor({ initial, onChange, onFiles, autoFocus }, ref) {
   const area = useRef<HTMLDivElement>(null);
+  const imgPick = useRef<HTMLInputElement>(null);
   const [, force] = useState(0);
   const [pop, setPop] = useState<'' | 'font' | 'size' | 'color' | 'align'>('');
 
@@ -75,8 +76,8 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor({ initial,
   };
 
   const B = ({ icon, label, on, run, text }: { icon?: string; label: string; on?: boolean; run: () => void; text?: string }) => (
-    <button type="button" class={cx('ed-btn', on && 'on')} title={label} aria-label={label} aria-pressed={on} onMouseDown={(e) => e.preventDefault()} onClick={run}>
-      {icon ? <Icon name={icon} size={18} /> : <span class="ed-t">{text}</span>}
+    <button type="button" class={cx('ed-btn', on && 'on')} title={label} aria-label={icon ? label : undefined} aria-pressed={on} onMouseDown={(e) => e.preventDefault()} onClick={run}>
+      {icon ? <Icon name={icon} size={18} /> : <><span class="ed-t" aria-hidden="true">{text}</span><span class="sr-only">{label}</span></>}
     </button>
   );
 
@@ -117,9 +118,8 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor({ initial,
         </div>
         <span class="ed-sep" />
         <B icon="link" label="Insert link" run={link} />
-        <label class="ed-btn" title="Insert picture" aria-label="Insert picture" onMouseDown={(e) => e.preventDefault()}>
-          <Icon name="image" size={18} /><input type="file" accept="image/*" hidden onChange={(e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) insertImage(f); (e.target as HTMLInputElement).value = ''; }} />
-        </label>
+        <B icon="image" label="Insert picture" run={() => imgPick.current?.click()} />
+        <input ref={imgPick} type="file" accept="image/*" hidden onChange={(e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) insertImage(f); (e.target as HTMLInputElement).value = ''; }} />
         <B text="▦" label="Insert table" run={table} />
         <B icon="eraser" label="Clear formatting" run={() => cmd('removeFormat')} />
         <B icon="undo" label="Undo (Ctrl+Z)" run={() => cmd('undo')} />

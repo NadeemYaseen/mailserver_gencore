@@ -42,7 +42,7 @@
 }
 
 :root[data-theme="dark"] {
-  --accent: #2f7fd6;
+  --accent: #1d68bd;
   --accent-text: #9cc7f5;
   --on-accent: #ffffff;
   --bg: #111316;

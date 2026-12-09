@@ -144,7 +144,7 @@ function MiniMonth({ at, onPick }: { at: Date; onPick: (d: Date) => void }) {
         {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => <span class="mm-dow" key={i}>{d}</span>)}
         {Array.from({ length: 42 }, (_, i) => addDays(start, i)).map((d) => (
           <button key={+d} class={cx('mm-day', d.getMonth() !== m.getMonth() && 'out', sameDay(d, today) && 'today', sameDay(d, at) && 'sel')}
-            onClick={() => onPick(d)} aria-label={d.toDateString()}>{d.getDate()}</button>
+            onClick={() => onPick(d)} aria-label={d.getDate() + ' ' + d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', year: 'numeric' })}>{d.getDate()}</button>
         ))}
       </div>
     </div>

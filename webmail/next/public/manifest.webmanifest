@@ -1,0 +1,20 @@
+{
+  "name": "GenCore Mail",
+  "short_name": "GenCore Mail",
+  "description": "GenCore mail, calendar and contacts",
+  "id": "/app-next/",
+  "start_url": "/app-next/",
+  "scope": "/app-next/",
+  "display": "standalone",
+  "background_color": "#f5f7fb",
+  "theme_color": "#0054a6",
+  "icons": [
+    { "src": "/app-next/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/app-next/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/app-next/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "New message", "url": "/app-next/#compose", "icons": [{ "src": "/app-next/icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Calendar", "url": "/app-next/#/calendar", "icons": [{ "src": "/app-next/icons/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

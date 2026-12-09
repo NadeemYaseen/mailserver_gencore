@@ -5,7 +5,7 @@ const SHELL = 'gc-shell-v1';
 const BASE = self.registration.scope; // …/app-next/
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(SHELL).then((c) => c.addAll([BASE, BASE + 'logo.svg', BASE + 'manifest.webmanifest'])).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(SHELL).then((c) => c.addAll([BASE, BASE + 'logo.svg', BASE + 'manifest.webmanifest', BASE + 'icons/icon-192.png'])).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {

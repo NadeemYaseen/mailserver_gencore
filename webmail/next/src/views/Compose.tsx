@@ -34,6 +34,7 @@ export function Compose({ req, onClose }: { req: ComposeReq; onClose: () => void
   const [sending, setSending] = useState(false);
   const [size, setSize] = useState<'normal' | 'min' | 'max'>('normal');
   const editor = useRef<EditorHandle>(null);
+  const filePick = useRef<HTMLInputElement>(null);
   const dirty = useRef(false);
   const book = useAddressBook();
   const acctOwn = from.split('|')[0];
@@ -260,9 +261,8 @@ export function Compose({ req, onClose }: { req: ComposeReq; onClose: () => void
               {laterChoices().map((c) => <MenuItem key={c.label} onClick={() => sendLater(c.at)}>{c.label}<span class="muted">{c.when}</span></MenuItem>)}
               <MenuItem onClick={() => { const v = prompt('Send at (YYYY-MM-DD HH:MM)', ''); const t = v ? Date.parse(v.replace(' ', 'T')) : NaN; if (!isNaN(t)) sendLater(Math.floor(t / 1000)); else if (v) toast('Use the form 2027-01-31 09:00'); }}>Pick date and time…</MenuItem>
             </Menu>
-            <label class="icon-btn" title="Attach files" aria-label="Attach files">
-              <Icon name="paperclip" /><input type="file" multiple hidden onChange={(e) => { const f = (e.target as HTMLInputElement).files; if (f) upload(f); (e.target as HTMLInputElement).value = ''; }} />
-            </label>
+            <button type="button" class="icon-btn" title="Attach files" aria-label="Attach files" onClick={() => filePick.current?.click()}><Icon name="paperclip" /></button>
+            <input ref={filePick} type="file" multiple hidden onChange={(e) => { const f = (e.target as HTMLInputElement).files; if (f) upload(f); (e.target as HTMLInputElement).value = ''; }} />
             <button class={cx('icon-btn', high && 'on-danger')} aria-pressed={high} title="High importance" aria-label="High importance" onClick={() => setHigh(!high)}><Icon name="alert" /></button>
             <span class="grow" />
             <span class="c-saved muted">{saved === 'saving' ? 'Saving…' : saved === 'saved' ? 'Draft saved' : saved === 'error' ? 'Not saved yet' : ''}</span>
