@@ -5,14 +5,15 @@
 #   tools/docker-smoke.sh            build, start, test, stop and remove everything
 #   KEEP=1 tools/docker-smoke.sh     leave the stack running afterwards
 # Checks: services start; SMTP submission with AUTH; delivery over LMTP; IMAP; DKIM signature; HTTPS for the new and
-# old webmail, the webmail API sign-in, the admin panel; CalDAV.
+# old webmail, the webmail API sign-in, the admin panel; CalDAV; the setup wizard (first administrator, admin networks,
+# sign-in reaches two-step setup); backups from the panel (make, test) and the wizard's restore; ./gencore backup/restore.
 set -euo pipefail
 cd "$(dirname "$0")/../docker"
 DC=(docker compose -p gencore-smoke)
 DOMAIN=gencore.test HOST=mail.gencore.test USER1=alice@gencore.test USER2=bob@gencore.test
 PASS=$(openssl rand -hex 12)
 fail() { echo "FAIL: $*" >&2; "${DC[@]}" ps -a >&2 || true; "${DC[@]}" logs --tail 80 >&2 || true; exit 1; }
-cleanup() { [ "${KEEP:-0}" = 1 ] || { "${DC[@]}" down -v --remove-orphans >/dev/null 2>&1 || true; rm -f .env backup.passphrase; rm -rf "${BK:-/nonexistent}"; }; }
+cleanup() { [ "${KEEP:-0}" = 1 ] || { "${DC[@]}" down -v --remove-orphans >/dev/null 2>&1 || true; rm -f .env backup.passphrase "${J:-/nonexistent}"; rm -rf "${BK:-/nonexistent}"; }; }
 trap cleanup EXIT
 
 export GENCORE_PROJECT=gencore-smoke GENCORE_BACKUP_PASSPHRASE
@@ -22,7 +23,7 @@ echo "== install (./gencore install)"
 ../gencore install --yes --hostname "$HOST" --domain "$DOMAIN" || fail "gencore install"
 
 # every long-running service up (and healthy where it has a check)
-for i in $(seq 90); do
+for _ in $(seq 90); do
   bad=$("${DC[@]}" ps --format '{{.Service}} {{.State}} {{.Health}}' | awk '$2 != "running" || ($3 != "" && $3 != "healthy")' | grep -v '^init ' || true)
   [ -z "$bad" ] && break
   sleep 5
@@ -31,12 +32,41 @@ done
 [ "$("${DC[@]}" ps -a --format '{{.Service}} {{.ExitCode}}' | awk '$1 == "init" {print $2}')" = 0 ] || fail "init did not finish"
 echo "services ready"
 
+echo "== setup wizard"
+J=$(mktemp); W=(curl -sk -b "$J" -c "$J" --resolve "$HOST:443:127.0.0.1")
+csrf() { sed -n 's/.*name="_csrf" value="\([0-9a-f]*\)".*/\1/p' <<<"$1" | head -1; }
+TOKEN=$(grep '^SETUP_TOKEN=' .env | cut -d= -f2)
+[[ "$TOKEN" =~ ^[0-9a-f]{32}$ ]] || fail "install did not create a setup code"
+p=$("${W[@]}" -L "https://$HOST/admin")
+grep 'Setup code' >/dev/null <<<"$p" || fail "a fresh install does not open the setup wizard"
+p=$("${W[@]}" -L -d "_csrf=$(csrf "$p")&step=code&code=wrong" "https://$HOST/admin/setup.php")
+grep 'not correct' >/dev/null <<<"$p" || fail "wizard accepted a wrong setup code"
+p=$("${W[@]}" -L -d "_csrf=$(csrf "$p")&step=code&code=$TOKEN" "https://$HOST/admin/setup.php")
+grep 'How do you want to start' >/dev/null <<<"$p" || fail "wizard: the setup code was refused"
+grep 'Restore from a GenCore backup' >/dev/null <<<"$p" || fail "wizard: no restore choice"
+ADMIN=admin@$DOMAIN APASS=$(openssl rand -hex 10)
+p=$("${W[@]}" -L "https://$HOST/admin/setup.php?s=admin")
+p=$("${W[@]}" -L -d "_csrf=$(csrf "$p")&step=admin&email=$ADMIN&name=Admin&password=$APASS&password2=$APASS" "https://$HOST/admin/setup.php?s=admin")
+grep 'Who may open the admin panel' >/dev/null <<<"$p" || fail "wizard: administrator not created ($(grep -o 'msg err[^<]*<[^<]*' <<<"$p" | head -1))"
+p=$("${W[@]}" -L --data-urlencode "_csrf=$(csrf "$p")" -d step=access --data-urlencode $'nets=10.0.0.0/8\n172.16.0.0/12\n192.168.0.0/16\n127.0.0.1' "https://$HOST/admin/setup.php?s=access")
+grep 'DNS records for' >/dev/null <<<"$p" || fail "wizard: admin networks not saved"
+"${DC[@]}" exec -T web cat /etc/nginx/snippets/gencore-admin-allow.conf | grep 'from the setup wizard' >/dev/null || fail "wizard networks not applied in nginx"
+p=$("${W[@]}" -L "https://$HOST/admin/setup.php?s=https")
+grep 'self-signed' >/dev/null <<<"$p" || fail "wizard: certificate step"
+p=$("${W[@]}" -L "https://$HOST/admin/setup.php?s=finish")
+p=$("${W[@]}" -L -d "_csrf=$(csrf "$p")&step=finish" "https://$HOST/admin/setup.php")
+p=$("${W[@]}" -L -d "step=password&email=$ADMIN&password=$APASS" "https://$HOST/admin/login.php")
+grep 'Set up two-step sign-in' >/dev/null <<<"$p" || fail "the new administrator cannot sign in"
+p=$(curl -sk --resolve "$HOST:443:127.0.0.1" -o /dev/null -w '%{redirect_url}' "https://$HOST/admin/setup.php")
+[[ "$p" == */admin/login.php ]] || fail "the setup wizard is still open after Finish ($p)"
+echo "wizard ok"
+
 echo "== mailboxes"
 HASH=$("${DC[@]}" exec -T dovecot doveadm pw -s ARGON2ID -p "$PASS")
 ROOTPW=$(grep '^DB_ROOT_PASSWORD=' .env | cut -d= -f2)
 sql() { "${DC[@]}" exec -T -e MYSQL_PWD="$ROOTPW" mariadb mariadb -u root vmail -e "$1"; }
 sql_q() { "${DC[@]}" exec -T -e MYSQL_PWD="$ROOTPW" mariadb mariadb -u root -N -B -e "$1"; }
-sql "INSERT INTO domain (domain, transport, active, created) VALUES ('$DOMAIN', 'lmtp:unix:private/dovecot-lmtp', 1, NOW())"
+sql "INSERT IGNORE INTO domain (domain, transport, active, created) VALUES ('$DOMAIN', 'lmtp:unix:private/dovecot-lmtp', 1, NOW())"
 for u in $USER1 $USER2; do
   l=${u%@*}
   sql "INSERT INTO mailbox (username, password, name, language, mailboxformat, mailboxfolder, storagebasedirectory, storagenode, maildir, quota, domain, transport, created, modified, active)
@@ -107,6 +137,37 @@ sleep 2
 [ "$(sql_q "SELECT COUNT(*) FROM fail2ban.banned WHERE ip='203.0.113.9'")" = 1 ] || fail "ban not recorded in the database"
 "${DC[@]}" exec -T guard fail2ban-client set dovecot unbanip 203.0.113.9 >/dev/null
 echo "guard ok"
+
+echo "== backups from the panel, restore from the wizard (panel -> controller -> gencore-backup)"
+ctl() { "${DC[@]}" exec -T panel php -r 'require "/opt/www/email-admin/controller-lib.php"; echo json_encode(controller_json($argv[1], array_slice($argv, 2)));' -- "$@"; }
+job_wait() {   # until the background job ends; prints its JSON
+  local j _
+  for _ in $(seq 120); do j=$(ctl backup job); grep '"state":"running"' >/dev/null <<<"$j" || { echo "$j"; return; }; sleep 2; done
+  echo "$j"
+}
+ctl backup start create | grep '"ok":true' >/dev/null || fail "panel: backup did not start"
+j=$(job_wait); grep '"state":"ok"' >/dev/null <<<"$j" || fail "panel backup: $j"
+name=$(sed -n 's/.*"file":"\([^"]*\)".*/\1/p' <<<"$j")
+ctl backup list | grep "$name" >/dev/null || fail "backup not listed"
+"${DC[@]}" exec -T panel test -r "/var/backups/gencore/$name" || fail "panel cannot read the backup for download"
+ctl backup start verify "$name" >/dev/null; j=$(job_wait)
+grep '"state":"ok"' >/dev/null <<<"$j" && grep '"messages":[1-9]' >/dev/null <<<"$j" || fail "backup test: $j"
+sql "INSERT INTO domain (domain, transport, active, created) VALUES ('later.test', 'lmtp:unix:private/dovecot-lmtp', 1, NOW())"
+ctl backup start restore "$name" "wrong-passphrase" >/dev/null; j=$(job_wait)
+grep '"state":"failed"' >/dev/null <<<"$j" || fail "restore accepted a wrong passphrase: $j"
+[ "$(sql_q "SELECT COUNT(*) FROM vmail.domain WHERE domain='later.test'")" = 1 ] || fail "a refused restore changed data"
+ctl backup start restore "$name" "$(cat backup.passphrase)" >/dev/null; j=$(job_wait)
+grep '"state":"ok"' >/dev/null <<<"$j" || fail "wizard restore: $j"
+[ "$(sql_q "SELECT COUNT(*) FROM vmail.domain WHERE domain='later.test'")" = 0 ] || fail "restore did not bring back the backup's data"
+for _ in $(seq 60); do
+  bad=$("${DC[@]}" ps --format '{{.Service}} {{.State}} {{.Health}}' | awk '$2 != "running" || ($3 != "" && $3 != "healthy")' | grep -v '^init ' || true)
+  [ -z "$bad" ] && break; sleep 3
+done
+[ -z "$bad" ] || fail "services after the wizard restore: $bad"
+n=$("${DC[@]}" exec -T dovecot doveadm -f flow mailbox status -u "$USER2" messages INBOX | sed 's/.*messages=//')
+[ "${n:-0}" -ge 1 ] || fail "mail lost in the wizard restore (INBOX messages: $n)"
+[ "$(code -X POST -H 'X-ZM: 1' -H 'Content-Type: application/json' -d "{\"email\":\"$USER1\",\"password\":\"$PASS\",\"remember\":false}" "https://$HOST/app/api/login")" = 200 ] || fail "webmail sign-in after the wizard restore"
+echo "panel backup and wizard restore ok"
 
 echo "== backup, wipe, restore (./gencore backup / restore)"
 dkim_before=$("${DC[@]}" exec -T rspamd cat "/var/lib/rspamd/dkim/$DOMAIN.dkim.txt")

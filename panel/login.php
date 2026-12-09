@@ -15,6 +15,10 @@ if (isset($_GET['logout'])) {
     exit;
 }
 if (!empty($_SESSION['admin_user']) && empty($_SESSION['show_recovery'])) { header('Location: /admin'); exit; }
+// a fresh install has no administrator yet: the setup wizard creates the first one (D-07)
+try {
+    if ((int)db()->query('SELECT (SELECT COUNT(*) FROM mailbox WHERE isglobaladmin = 1) + (SELECT COUNT(*) FROM admin)')->fetchColumn() === 0) { header('Location: setup.php'); exit; }
+} catch (Throwable $e) {}
 
 $error = '';
 $info = isset($_GET['expired']) ? 'Your session ended after an hour without activity. Please sign in again.' : (isset($_GET['bye']) ? 'You are signed out.' : '');
@@ -136,51 +140,7 @@ $ok_all = $svc && !array_filter($svc, fn($s) => $s !== 'active');
 <script>(function(){var t=null;try{t=localStorage.getItem('ep-theme');}catch(e){}if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-bs-theme',t);})();</script>
 <link rel="stylesheet" href="vendor/tabler/css/tabler.min.css?v=1.7.4">
 <link rel="stylesheet" href="style.css?v=<?= filemtime(__DIR__ . '/style.css') ?>">
-<style>
-body.auth{min-height:100vh;display:grid;grid-template-columns:minmax(320px,44%) 1fr;background:var(--bg);color:var(--text);font:14px/1.5 var(--f-ui);margin:0}
-.brandside{background:var(--side);color:var(--side-text);padding:44px 48px;display:flex;flex-direction:column;gap:28px;position:relative;overflow:hidden}
-.brandside::after{content:"";position:absolute;inset:auto -120px -160px auto;width:420px;height:420px;border-radius:50%;border:1px solid #1f2b44;box-shadow:0 0 0 60px rgba(37,99,235,.05),0 0 0 120px rgba(37,99,235,.035)}
-.bs-logo{display:flex;gap:12px;align-items:center;color:var(--side-strong);font-weight:700;font-size:18px}
-.bs-logo small{display:block;font-weight:500;font-size:12px;color:var(--side-text)}
-.bs-h{color:#fff;font-size:28px;line-height:1.2;letter-spacing:-.02em;margin:24px 0 0;max-width:15ch}
-.bs-p{max-width:46ch;margin:0}
-.bs-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px;max-width:48ch}
-.bs-list li{display:flex;gap:12px;align-items:flex-start}
-.bs-list svg{flex:none;color:#7aa3f2;margin-top:2px}
-.bs-list b{color:var(--side-strong);font-weight:600;display:block}
-.bs-foot{margin-top:auto;font-size:12px;display:flex;flex-direction:column;gap:6px;position:relative;z-index:1}
-.bs-foot .srv{display:flex;align-items:center;gap:8px;font-family:var(--f-mono);font-size:12px;color:var(--side-strong)}
-.formside{display:flex;align-items:center;justify-content:center;padding:40px max(20px,env(safe-area-inset-right,0px)) 40px max(20px,env(safe-area-inset-left,0px))}
-.authcard{width:100%;max-width:420px;display:flex;flex-direction:column;gap:18px}
-.authsteps{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--muted)}
-.authsteps span{display:flex;align-items:center;gap:6px}
-.authsteps i{width:20px;height:20px;border-radius:50%;border:1.5px solid var(--border);display:inline-grid;place-items:center;font-style:normal;font-size:11px;font-weight:700}
-.authsteps .on i{background:var(--accent);border-color:var(--accent);color:#fff}
-.authsteps .done i{background:var(--success);border-color:var(--success);color:#fff}
-.authsteps .ln{flex:1;height:1px;background:var(--border)}
-.authcard h1{font-size:24px;margin:0;letter-spacing:-.01em}
-.authcard .lead{color:var(--muted);margin:-8px 0 0;font-size:14px;font-weight:400}
-.f{display:flex;flex-direction:column;gap:6px}
-.f label{font-weight:600;font-size:13px;display:flex;justify-content:space-between}
-.f input{padding:11px 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);font:inherit;font-size:15px;width:100%}
-.f input:focus{outline:2px solid var(--accent);outline-offset:0;border-color:var(--accent)}
-.pw{position:relative}
-.pw input{padding-right:64px}
-.pw button{position:absolute;right:6px;top:6px;border:0;background:var(--surface-2);color:var(--muted);border-radius:6px;padding:5px 9px;font:500 12px var(--f-ui);cursor:pointer}
-.caps{font-size:12px;color:var(--warning)}
-.otp{font:600 26px var(--f-mono)!important;letter-spacing:.35em;text-align:center}
-.go{width:100%;justify-content:center;padding:11px 14px!important;font-size:14.5px!important}
-.msg{border-radius:8px;padding:10px 12px;font-size:13px;display:flex;gap:8px;align-items:flex-start}
-.msg.err{background:var(--danger-bg);color:var(--danger)} .msg.inf{background:var(--info-bg);color:var(--accent-text)} .msg.warn{background:var(--warning-bg);color:var(--warning)}
-.qr{display:flex;justify-content:center;background:#fff;border-radius:10px;padding:10px;border:1px solid var(--border)}
-.qr svg{width:200px;height:200px}
-.secret{font:13px var(--f-mono);background:var(--surface-2);border:1px dashed var(--border);border-radius:8px;padding:10px;text-align:center;word-break:break-all;user-select:all}
-.codes{display:grid;grid-template-columns:1fr 1fr;gap:8px;font:15px var(--f-mono)}
-.codes span{background:var(--surface-2);border:1px solid var(--border);border-radius:6px;padding:8px;text-align:center;user-select:all}
-.meta{font-size:12px;color:var(--muted);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;border-top:1px solid var(--border);padding-top:14px}
-.linkbtn{background:none;border:0;color:var(--accent-text);font:inherit;cursor:pointer;padding:0}
-@media (max-width:860px){body.auth{grid-template-columns:1fr}.brandside{padding:24px}.bs-h,.bs-p,.bs-list{display:none}.brandside::after{display:none}}
-</style>
+<link rel="stylesheet" href="auth.css?v=<?= filemtime(__DIR__ . '/auth.css') ?>">
 </head>
 <body class="auth">
 <aside class="brandside" aria-label="About this system">

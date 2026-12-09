@@ -1,0 +1,305 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# gencore-backup: GenCore's portable encrypted backups (roadmap D-08, D-08b, D-08c). One file per backup:
+# tar + zstd + GPG AES-256 holding manifest.json, settings.env, db/<database>.sql and vol/<data>/.
+# Used by the panel's Backup page and setup wizard (through gencore-controller), by cron, and by ./gencore.
+#
+#   gencore-backup list                      archives as JSON
+#   gencore-backup create                    make one now (prints JSON with the file name)
+#   gencore-backup verify NAME [PASSFILE]    decrypt and read it all; prints the manifest as JSON
+#   gencore-backup delete NAME
+#   gencore-backup prune KEEP                keep the newest KEEP archives
+#   gencore-backup scheduled                 cron, hourly: the daily backup at the hour set in the panel
+#   gencore-backup start create|verify|restore [NAME] [PASSPHRASE]   run in the background (panel)
+#   gencore-backup job                       state of the background job as JSON
+#   gencore-backup restore NAME [PASSFILE]   Docker only: replace all data and databases with the backup
+#
+# Two modes. Docker (inside the controller container, GENCORE_PROJECT set): the data volumes are mounted at
+# /vol/<name>, databases are reached as root through /root/.my.cnf. Server (a bare-metal GenCore host, as root):
+# the same archive from the host paths, so a server can move onto Docker with `./gencore restore`.
+# NAME is a file in the backup folder or in the upload folder (uploads from the setup wizard).
+set -euo pipefail
+umask 077
+
+if [ -n "${GENCORE_PROJECT:-}" ] || [ -s /run/gencore-project ]; then MODE=docker; else MODE=server; fi
+if [ $MODE = docker ]; then
+  DIR=${GENCORE_BACKUP_DIR:-/var/backups/gencore}
+  PASSFILE=${GENCORE_BACKUP_PASSFILE:-/etc/gencore/backup.passphrase}
+else
+  DIR=${GENCORE_BACKUP_DIR:-/var/backups/gencore-archives}
+  PASSFILE=${GENCORE_BACKUP_PASSFILE:-/root/.gencore-backup-passphrase}
+fi
+INCOMING=${GENCORE_BACKUP_INCOMING:-/var/lib/gencore/incoming}
+STATE=/var/lib/gencore
+JOB=$STATE/backup-job.json
+DBS=(vmail emailpanel zcommail fail2ban)
+VOLS=(vmail rspamd dav webmail-data vapid certs letsencrypt guard-conf settings)   # Docker: /vol/<name>
+STOP=(postfix dovecot rspamd dav webmail)                                        # stopped during a restore
+WWW_GID=33                                                                       # www-data: the panel offers downloads
+VERSION_FILE=/usr/share/gencore/VERSION
+
+die() { echo "gencore-backup: $*" >&2; exit 1; }
+jstr() { python3 -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$1"; }
+version() { cat "$VERSION_FILE" 2>/dev/null || echo dev; }
+site() { sed -n "s/^$1=//p" /etc/gencore/site.conf 2>/dev/null | tail -1; }
+hostname_() { local h; h=$(site HOSTNAME); [ -n "$h" ] || h=${MAIL_HOSTNAME:-$(hostname -f)}; echo "$h"; }
+valid_name() { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,200}\.tar\.zst\.gpg$ ]] || die "not a backup file name: $1"; }
+path_of() {   # NAME -> full path (backup folder, then uploads)
+  valid_name "$1"
+  if [ -f "$DIR/$1" ]; then echo "$DIR/$1"; elif [ -f "$INCOMING/$1" ]; then echo "$INCOMING/$1"; else die "no such backup: $1"; fi
+}
+setting() { mariadb -N -B emailpanel -e "SELECT v FROM settings WHERE k = '$1'" 2>/dev/null | head -1; }
+setting_set() { local v=${2//\\/\\\\}; v=${v//\'/\\\'}; mariadb emailpanel -e "REPLACE INTO settings (k, v) VALUES ('$1', '$v')"; }
+event() {   # SEVERITY TITLE BODY: an alert for the panel (sent by email-panel-alerts)
+  local t=${2//\'/\\\'} b=${3//\'/\\\'}
+  mariadb emailpanel -e "INSERT INTO events (ts, kind, dedupe, severity, title, body) VALUES (UNIX_TIMESTAMP(), 'backup', 'backup:$(date +%F)', '$1', '$t', '$b')" 2>/dev/null || true
+}
+decrypt() { gpg --batch --quiet --pinentry-mode loopback --passphrase-file "$2" -d "$1"; }
+need_pass() { [ -s "$1" ] || die "no backup passphrase ($1)"; }
+
+# ── create ─────────────────────────────────────────────────────────────────────────────────────────────────────
+cmd_create() {
+  need_pass "$PASSFILE"
+  install -d -m 0750 -g $WWW_GID "$DIR"
+  local host stage name d
+  host=$(hostname_)
+  stage=$(mktemp -d); trap 'rm -rf "$stage"' RETURN
+  mkdir -p "$stage/db" "$stage/vol"
+  name="gencore-backup-$host-$(date +%Y%m%d-%H%M%S).tar.zst.gpg"
+  for d in "${DBS[@]}"; do
+    mariadb-dump --single-transaction --routines --triggers --databases "$d" > "$stage/db/$d.sql"
+  done
+  printf '{"format": 1, "product": "GenCore Mail", "version": "%s", "source": "%s", "hostname": "%s", "created": "%s"}\n' \
+    "$(version)" "$MODE" "$host" "$(date -u +%FT%TZ)" > "$stage/manifest.json"
+  if [ $MODE = docker ]; then
+    env | grep -E '^(MAIL_HOSTNAME|PRIMARY_DOMAIN|ADMIN_EMAIL|MAIL_DOMAINS|TIMEZONE|PUBLIC_IPS|ADMIN_ALLOW|ACME|ACME_EMAIL|ACME_EXTRA_NAMES|CLAMAV)=' \
+      | sort > "$stage/settings.env" || true
+    local parts=() v
+    for v in "${VOLS[@]}"; do [ -d "/vol/$v" ] && parts+=("vol/$v"); done
+    tar -C "$stage" -cf - manifest.json settings.env db -C / --exclude='*.sock' --exclude='*.pid' "${parts[@]}" \
+      | zstd -q -T0 -10 | gpg --batch --yes --quiet --pinentry-mode loopback --passphrase-file "$PASSFILE" \
+          --symmetric --cipher-algo AES256 -o "$DIR/$name.part"
+  else
+    local dom domains
+    dom=$(site PRIMARY_DOMAIN); dom=${dom:-${host#*.}}
+    domains=$(sed -n 's/^domains *= *//p' /etc/zcom-mail/config.ini 2>/dev/null | head -1)
+    { echo "MAIL_HOSTNAME=$host"; echo "PRIMARY_DOMAIN=$dom"; echo "ADMIN_EMAIL=$(site ADMIN_EMAIL)"
+      echo "MAIL_DOMAINS=${domains:-$dom}"; echo "TIMEZONE=$(site TIMEZONE)"; echo "PUBLIC_IPS=$(site PUBLIC_IPS)"; } > "$stage/settings.env"
+    mkdir -p "$stage/vol/certs" "$stage/vol/vapid"
+    if [ -s "/etc/letsencrypt/live/$host/fullchain.pem" ]; then
+      cp -L "/etc/letsencrypt/live/$host/fullchain.pem" "/etc/letsencrypt/live/$host/privkey.pem" "$stage/vol/certs/"
+    fi
+    cp -p /etc/zcom-mail/vapid_private.pem /etc/zcom-mail/vapid_public.txt "$stage/vol/vapid/" 2>/dev/null || true
+    local parts=()
+    [ -d /var/vmail ] && parts+=(var/vmail)
+    [ -d /var/lib/rspamd/dkim ] && parts+=(var/lib/rspamd/dkim)
+    [ -d /var/lib/radicale ] && parts+=(var/lib/radicale)
+    [ -d /var/lib/zcom-mail ] && parts+=(var/lib/zcom-mail)
+    tar -C "$stage" -cf - manifest.json settings.env db vol -C / --exclude='*.sock' \
+        --transform='s,^var/vmail,vol/vmail,;s,^var/lib/rspamd/dkim,vol/rspamd/dkim,;s,^var/lib/radicale,vol/dav,;s,^var/lib/zcom-mail,vol/webmail-data,' \
+        "${parts[@]}" \
+      | zstd -q -T0 -10 | gpg --batch --yes --quiet --pinentry-mode loopback --passphrase-file "$PASSFILE" \
+          --symmetric --cipher-algo AES256 -o "$DIR/$name.part"
+  fi
+  chgrp $WWW_GID "$DIR/$name.part"; chmod 0640 "$DIR/$name.part"
+  mv "$DIR/$name.part" "$DIR/$name"
+  printf '{"ok": true, "file": %s, "size": %d}\n' "$(jstr "$name")" "$(stat -c %s "$DIR/$name")"
+}
+
+# ── list / verify / delete / prune ─────────────────────────────────────────────────────────────────────────────
+cmd_list() {
+  python3 - "$DIR" "$INCOMING" <<'EOF'
+import json, os, sys
+out = []
+for where, d in (("backups", sys.argv[1]), ("uploads", sys.argv[2])):
+    try:
+        names = os.listdir(d)
+    except OSError:
+        continue
+    for n in names:
+        if n.endswith(".tar.zst.gpg"):
+            st = os.stat(os.path.join(d, n))
+            out.append({"name": n, "size": st.st_size, "mtime": int(st.st_mtime), "where": where})
+out.sort(key=lambda x: -x["mtime"])
+print(json.dumps({"ok": True, "dir": sys.argv[1], "archives": out}))
+EOF
+}
+
+cmd_verify() {   # NAME [PASSFILE]
+  local f pf=${2:-$PASSFILE} tmp
+  f=$(path_of "$1"); need_pass "$pf"
+  tmp=$(mktemp -d); trap 'rm -rf "$tmp"' RETURN
+  # read every byte: GPG checks the integrity code at the end, tar and zstd check the structure
+  decrypt "$f" "$pf" 2>"$tmp/err" | zstd -q -d 2>/dev/null | tar -tvf - > "$tmp/list" 2>/dev/null \
+    || die "cannot open $1: wrong passphrase or damaged file ($(head -c 300 "$tmp/err" | tr '\n' ' '))"
+  decrypt "$f" "$pf" | zstd -q -d | tar -C "$tmp" -xf - manifest.json settings.env 2>/dev/null || true
+  [ -s "$tmp/manifest.json" ] || die "$1 has no manifest: not a GenCore backup"
+  python3 - "$tmp/manifest.json" "$tmp/list" "$tmp/settings.env" <<'EOF'
+import json, sys
+m = json.load(open(sys.argv[1]))
+keep = {"MAIL_HOSTNAME", "PRIMARY_DOMAIN", "ADMIN_EMAIL", "MAIL_DOMAINS", "TIMEZONE", "PUBLIC_IPS"}
+settings = {}
+try:
+    for line in open(sys.argv[3]):
+        k, _, v = line.strip().partition("=")
+        if k in keep: settings[k] = v
+except OSError:
+    pass
+files = mail = 0; size = 0; dbs = []
+for line in open(sys.argv[2]):
+    p = line.split(None, 5)
+    if len(p) < 6: continue
+    name = p[5].strip()
+    if p[0].startswith("-"):
+        files += 1; size += int(p[2])
+        if name.startswith("vol/vmail/") and ("/cur/" in name or "/new/" in name): mail += 1
+        if name.startswith("db/") and name.endswith(".sql"): dbs.append(name[3:-4])
+print(json.dumps({"ok": True, "manifest": m, "settings": settings, "files": files, "bytes": size, "messages": mail, "databases": dbs}))
+EOF
+}
+
+cmd_delete() { local f; f=$(path_of "$1"); rm -f "$f"; echo '{"ok": true}'; }
+
+cmd_prune() {
+  local keep=${1:-7} n=0 f
+  [[ "$keep" =~ ^[0-9]+$ ]] && [ "$keep" -ge 1 ] || die "keep must be 1 or more"
+  # names are checked (no spaces) when created
+  # shellcheck disable=SC2012
+  ls -1t "$DIR"/gencore-backup-*.tar.zst.gpg 2>/dev/null | while read -r f; do
+    n=$((n + 1)); [ $n -le "$keep" ] || rm -f "$f"
+  done
+  echo '{"ok": true}'
+}
+
+cmd_scheduled() {
+  [ "$(setting backup_auto)" != 0 ] || exit 0
+  local hour keep last
+  hour=$(setting backup_hour); hour=${hour:-3}
+  keep=$(setting backup_keep); keep=${keep:-7}
+  [ "$((10#$(date +%H)))" = "$((10#$hour))" ] || exit 0
+  last=$(setting backup_last_day)
+  [ "$last" != "$(date +%F)" ] || exit 0
+  setting_set backup_last_day "$(date +%F)"
+  local out
+  if out=$("$0" create 2>&1) && out=$(tail -1 <<<"$out") && [[ "$out" == '{"ok": true'* ]]; then
+    cmd_prune "$keep" >/dev/null
+    setting_set backup_last "{\"ok\": true, \"ts\": $(date +%s), \"result\": $out}"
+    echo "scheduled backup done: $out"
+  else
+    setting_set backup_last "{\"ok\": false, \"ts\": $(date +%s), \"error\": $(jstr "$out")}"
+    event high "Nightly backup failed on $(hostname_)" "$out"
+    echo "scheduled backup FAILED: $out" >&2; exit 1
+  fi
+}
+
+# ── restore (Docker) ───────────────────────────────────────────────────────────────────────────────────────────
+svc_ids() {   # container ids of the given compose services
+  local s
+  for s in "$@"; do
+    docker ps -aq -f "label=com.docker.compose.project=$GENCORE_PROJECT" -f "label=com.docker.compose.service=$s"
+  done | tr '\n' ' '
+}
+
+step() { echo "$*"; [ -z "${JOB_ACTIVE:-}" ] || python3 - "$JOB" "$*" <<'EOF'
+import json, sys
+p = sys.argv[1]
+try: j = json.load(open(p))
+except Exception: j = {}
+j["step"] = sys.argv[2]
+json.dump(j, open(p, "w"))
+EOF
+}
+
+cmd_restore() {   # NAME [PASSFILE]
+  [ $MODE = docker ] || die "restore runs on a Docker install (./gencore restore); a server is restored by moving it to Docker"
+  GENCORE_PROJECT=${GENCORE_PROJECT:-$(cat /run/gencore-project)}
+  local f pf=${2:-$PASSFILE} stage v
+  f=$(path_of "$1"); need_pass "$pf"
+  stage=$(mktemp -d); trap 'rm -rf "$stage"' RETURN
+  step "checking the backup"
+  decrypt "$f" "$pf" 2>/dev/null | zstd -q -d | tar -C "$stage" -xf - manifest.json db \
+    || die "cannot open the backup (wrong passphrase or damaged file); nothing was changed"
+  [ -s "$stage/manifest.json" ] && ls "$stage"/db/*.sql >/dev/null 2>&1 || die "not a GenCore backup; nothing was changed"
+
+  step "stopping mail services"
+  local ids; ids=$(svc_ids "${STOP[@]}")
+  # shellcheck disable=SC2086
+  [ -z "$ids" ] || docker stop -t 20 $ids >/dev/null
+  step "replacing mail and data"
+  for v in "${VOLS[@]}"; do [ -d "/vol/$v" ] && find "/vol/$v" -mindepth 1 -delete; done
+  decrypt "$f" "$pf" | zstd -q -d | tar -C / -xpf - --numeric-owner --wildcards 'vol/*' 2>"$stage/tar.err" || {
+    grep -v 'Cannot open\|Not found in archive\|Exiting with failure' "$stage/tar.err" >&2 || true; }
+  step "replacing the databases"
+  local d n
+  for d in "$stage"/db/*.sql; do
+    n=$(basename "$d" .sql)
+    [[ "$n" =~ ^[a-z0-9_]+$ ]] || continue
+    mariadb -e "DROP DATABASE IF EXISTS \`$n\`"
+    mariadb < "$d"
+  done
+  step "updating the database schema and users"
+  local init; init=$(svc_ids init)
+  [ -z "$init" ] || docker start -a "$init" >/dev/null 2>&1 || die "init failed after the restore: ./gencore logs init"
+  step "starting mail services"
+  # shellcheck disable=SC2086
+  [ -z "$ids" ] || docker start $ids >/dev/null
+  gencore-in web gencore-web-apply >/dev/null 2>&1 || true      # admin networks from the backup, new certificate
+  gencore-ratelimit-sync >/dev/null 2>&1 || true
+  rm -f "$INCOMING"/upload-*.tar.zst.gpg 2>/dev/null || true
+  step "done"
+  printf '{"ok": true, "manifest": %s}\n' "$(cat "$stage/manifest.json")"
+}
+
+# ── background jobs for the panel ──────────────────────────────────────────────────────────────────────────────
+cmd_start() {   # create | verify NAME [PASSPHRASE] | restore NAME PASSPHRASE
+  local what=${1:?} name=${2:-} pass=${3:-} pf=""
+  case "$what" in create) ;; verify|restore) path_of "$name" >/dev/null;; *) die "unknown job $what";; esac
+  install -d -m 0700 "$STATE"
+  exec 9>"$STATE/backup-job.lock"
+  flock -n 9 || die "another backup job is running"
+  if [ -n "$pass" ]; then pf=$STATE/job.pass; printf '%s' "$pass" > "$pf"; fi
+  printf '{"job": "%s", "name": %s, "state": "running", "step": "starting", "started": %d}\n' "$what" "$(jstr "$name")" "$(date +%s)" > "$JOB"
+  (
+    # fd 9 (the lock) stays open until the job ends
+    set +e
+    export JOB_ACTIVE=1
+    case "$what" in
+      create) out=$("$0" create 2>&1) ;;
+      *) out=$("$0" "$what" "$name" ${pf:+"$pf"} 2>&1) ;;
+    esac
+    rc=$?
+    rm -f "$STATE/job.pass"
+    python3 - "$JOB" "$rc" "$out" <<'EOF'
+import json, sys, time
+p, rc, out = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+try: j = json.load(open(p))
+except Exception: j = {}
+last = out.strip().splitlines()[-1] if out.strip() else ""
+try: res = json.loads(last)
+except ValueError: res = None
+j.update(state="ok" if rc == 0 and res and res.get("ok") else "failed", ended=int(time.time()))
+if j["state"] == "ok": j["result"] = res
+else: j["error"] = out.strip()[-800:]
+json.dump(j, open(p, "w"))
+EOF
+    [ "$what" != create ] || [ "$rc" != 0 ] || cmd_prune "$(setting backup_keep || echo 7)" >/dev/null 2>&1 || true
+  ) </dev/null >/dev/null 2>&1 &
+  disown
+  echo '{"ok": true, "started": true}'
+}
+
+cmd_job() { if [ -s "$JOB" ]; then cat "$JOB"; else echo '{"state": "none"}'; fi; }
+
+cmd=${1:-}; shift || true
+case "$cmd" in
+  list) cmd_list;;
+  create) cmd_create;;
+  verify) cmd_verify "$@";;
+  delete) cmd_delete "$@";;
+  prune) cmd_prune "$@";;
+  scheduled) cmd_scheduled;;
+  start) cmd_start "$@";;
+  job) cmd_job;;
+  restore) cmd_restore "$@";;
+  *) sed -n '3,20p' "$0" >&2; exit 2;;
+esac

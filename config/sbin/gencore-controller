@@ -36,6 +36,9 @@ HELPERS = {   # helper -> (path, allowed first arguments, timeout)
     "f2b": ("/usr/local/sbin/email-panel-f2b", {"status", "ban", "unban", "ignore-add", "ignore-del"}, 120),
     "mlmmj": ("/usr/local/sbin/email-panel-mlmmj",
               {"create", "delete", "update-subscribers", "set-control", "list-subscribers", "read-control"}, 120),
+    # backups (D-08): long jobs run in the background ("start"), the panel polls "job"
+    "backup": ("/usr/local/sbin/gencore-backup", {"list", "verify", "delete", "start", "job"}, 120),
+    "setup": ("/usr/local/sbin/gencore-setup", {"status", "dkim", "admin-allow", "acme"}, 60),
 }
 
 _seen = {}   # nonce -> expiry
@@ -96,7 +99,8 @@ class Handler(socketserver.StreamRequestHandler):
                 return self.reply({"error": err})
             path, _, timeout = HELPERS[req["helper"]]
             r = subprocess.run([path, *args], capture_output=True, text=True, timeout=timeout,
-                               env={"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8"})
+                               env={"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8",
+                                    "HOME": "/root"})
             log("ran %s %s rc=%d" % (req["helper"], args[0], r.returncode))
             self.reply({"rc": r.returncode, "stdout": r.stdout})
         except subprocess.TimeoutExpired:

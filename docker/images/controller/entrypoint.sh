@@ -18,6 +18,9 @@ render gencore/site.conf.example /etc/gencore/site.conf 0644
 (umask 077; printf '[client]\nhost=mariadb\nuser=root\npassword=%s\n' "$DB_ROOT_PASSWORD" > /root/.my.cnf)
 install -d /var/lib/email-panel /var/cache/email-panel /var/log/dovecot /var/log/zcom-mail /var/lib/gencore
 install -d -o vmail -g vmail /var/vmail
+install -d -m 0750 -g www-data /var/backups/gencore
+install -d -m 0770 -g www-data /var/lib/gencore/incoming
+[ -s /etc/gencore/backup.passphrase ] || log "warning: no backup passphrase (docker/backup.passphrase): backups cannot run"
 
 (umask 077; cat > /etc/cron.d/gencore <<CRON
 SHELL=/bin/bash
@@ -34,6 +37,7 @@ GENCORE_PROJECT=$GENCORE_PROJECT
 7 * * * * root gencore-in -u www-data panel php /opt/www/email-admin/usage-cli.php >/dev/null 2>&1
 40 3 * * * root gencore-purge-deleted >>/proc/1/fd/1 2>&1
 5 * * * * root gencore-cert-reload >>/proc/1/fd/1 2>&1
+20 * * * * root HOME=/root gencore-backup scheduled >>/proc/1/fd/1 2>&1
 15 0 * * * root logrotate -s /var/lib/gencore/logrotate.state /etc/gencore/logrotate.conf >>/proc/1/fd/1 2>&1
 CRON
 )

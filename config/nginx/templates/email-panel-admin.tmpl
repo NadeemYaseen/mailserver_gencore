@@ -6,6 +6,16 @@ location = /admin {
     fastcgi_pass __PHP_FPM__;
     fastcgi_param SCRIPT_FILENAME /opt/www/email-admin/home.php;
 }
+# Setup wizard: from anywhere. setup.php itself only works without an administrator (setup code from ./gencore install)
+# or for a signed-in super admin; large uploads are backups for "Restore from backup".
+location = /admin/setup.php {
+    client_max_body_size 4g;
+    client_body_timeout 300s;
+    fastcgi_read_timeout 900s;
+    include fastcgi_params;
+    fastcgi_pass __PHP_FPM__;
+    fastcgi_param SCRIPT_FILENAME /opt/www/email-admin/setup.php;
+}
 location /admin/ {
     include /etc/nginx/snippets/gencore-admin-allow.conf;   # office
     allow 127.0.0.1;
@@ -21,6 +31,14 @@ location /admin/ {
     location = /admin/config.php { deny all; }
     location ~ ^/admin/(lib2|layout|functions|ext-lib|f2b-config|config|sec-lib|sec-config|ext-config|report-lib|report-cli|[a-z-]*-cli|[a-z-]*-lib)\.php$ { deny all; }
 
+    # backup downloads can be large: stream them instead of buffering
+    location = /admin/backup.php {
+        fastcgi_pass __PHP_FPM__;
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME /opt/www/email-admin/backup.php;
+        fastcgi_buffering off;
+        fastcgi_read_timeout 900s;
+    }
     location ~ ^/admin/(.+\.php)$ {
         alias /opt/www/email-admin/$1;
         fastcgi_pass __PHP_FPM__;
@@ -28,6 +46,12 @@ location /admin/ {
         fastcgi_param SCRIPT_FILENAME /opt/www/email-admin/$1;
     }
 
+    # the sign-in and setup styles, for the wizard (public)
+    location ~ ^/admin/((style|auth)\.css|vendor/tabler/css/tabler\.min\.css)$ {
+        allow all;
+        alias /opt/www/email-admin/$1;
+        expires 7d;
+    }
     location ~ ^/admin/(.+\.(css|js|png|jpg|ico|svg))$ {
         alias /opt/www/email-admin/$1;
         expires 7d;

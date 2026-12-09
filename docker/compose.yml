@@ -109,7 +109,11 @@ services:
     build: { <<: *build, target: panel }
     image: ${GENCORE_IMAGE_PREFIX:-gencore}/panel:${GENCORE_VERSION:-dev}
     environment: { GENCORE_SERVICE: panel, GENCORE_CONTROLLER_KEY: /etc/gencore/keys/controller.key }
-    volumes: [controller-run:/run/gencore, controller-key:/etc/gencore/keys:ro]
+    volumes:
+      - controller-run:/run/gencore
+      - controller-key:/etc/gencore/keys:ro
+      - incoming:/var/lib/gencore/incoming                    # backups uploaded in the setup wizard
+      - ${GENCORE_BACKUP_DIR:-../backups}:/var/backups/gencore:ro   # downloads from the Backup page
     depends_on: { init: { condition: service_completed_successfully }, controller: { condition: service_started } }
 
   web:
@@ -118,7 +122,7 @@ services:
     image: ${GENCORE_IMAGE_PREFIX:-gencore}/web:${GENCORE_VERSION:-dev}
     environment: { GENCORE_SERVICE: web }
     ports: ["80:80", "443:443"]
-    volumes: [certs:/etc/gencore/tls, acme:/var/www/html, letsencrypt:/etc/letsencrypt]
+    volumes: [certs:/etc/gencore/tls, acme:/var/www/html, letsencrypt:/etc/letsencrypt, settings:/var/lib/gencore/settings:ro]
     networks: { gencore: { ipv4_address: 172.30.0.10 } }
     depends_on: { init: { condition: service_completed_successfully }, webmail: { condition: service_started }, panel: { condition: service_started }, dav: { condition: service_started } }
 
@@ -136,6 +140,20 @@ services:
       - vmail:/var/vmail
       - guard-conf:/etc/fail2ban/jail.d
       - certs:/etc/gencore/tls:ro
+      - settings:/var/lib/gencore/settings                     # setup wizard: admin networks, Let's Encrypt switch
+      # backups (gencore-backup): the folder, the passphrase written by ./gencore install, uploads, and the data
+      - ${GENCORE_BACKUP_DIR:-../backups}:/var/backups/gencore
+      - ./backup.passphrase:/etc/gencore/backup.passphrase:ro
+      - incoming:/var/lib/gencore/incoming
+      - vmail:/vol/vmail
+      - rspamd:/vol/rspamd
+      - dav:/vol/dav
+      - webmail-data:/vol/webmail-data
+      - vapid:/vol/vapid
+      - certs:/vol/certs
+      - letsencrypt:/vol/letsencrypt
+      - guard-conf:/vol/guard-conf
+      - settings:/vol/settings
     depends_on: { init: { condition: service_completed_successfully } }
 
   guard:
@@ -174,3 +192,5 @@ volumes:
   controller-key: {}
   guard-conf: {}
   guard-data: {}
+  settings: {}
+  incoming: {}

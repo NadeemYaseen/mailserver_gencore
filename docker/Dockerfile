@@ -13,6 +13,7 @@ COPY config/sbin/gencore-render /usr/local/sbin/gencore-render
 COPY config/python/gencore_site.py config/python/epgeo.py /usr/lib/python3/dist-packages/
 COPY config /usr/share/gencore/config
 COPY docker/defaults.env /usr/share/gencore/docker-defaults.env
+COPY VERSION /usr/share/gencore/VERSION
 COPY docker/lib/gencore-entry.sh /usr/local/lib/gencore-entry.sh
 RUN groupadd -g 2000 vmail && useradd -u 2000 -g 2000 -d /var/vmail -s /usr/sbin/nologin vmail \
     && groupadd -g 2100 zcommail && useradd -u 2100 -g 2100 -d /var/lib/zcom-mail -s /usr/sbin/nologin zcommail
@@ -93,6 +94,7 @@ COPY panel /opt/www/email-admin
 RUN find /opt/www/email-admin -name '*.example' -delete
 COPY webmail/web /opt/zcom-mail/web
 COPY --from=webmail-next /src/dist /opt/zcom-mail/web-next
+COPY docker/images/web/apply-settings.sh /usr/local/sbin/gencore-web-apply
 COPY docker/images/web/entrypoint.sh /entrypoint.sh
 EXPOSE 80 443
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s CMD nginx -t -q || exit 1
@@ -108,7 +110,7 @@ COPY docker/images/init/entrypoint.sh /entrypoint.sh
 FROM docker:27-cli AS docker-cli
 FROM base AS controller
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      python3-pymysql cron logrotate mariadb-client mariadb-client-compat whois dnsutils procps \
+      python3-pymysql cron logrotate mariadb-client mariadb-client-compat whois dnsutils procps zstd gnupg \
     && rm -rf /var/lib/apt/lists/* && rm -f /etc/cron.d/* /etc/cron.daily/*
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
 COPY config/sbin/ /usr/local/sbin/

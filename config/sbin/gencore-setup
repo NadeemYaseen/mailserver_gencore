@@ -1,0 +1,78 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# gencore-setup: root actions for the panel's setup wizard (roadmap D-07), through gencore-controller.
+#
+#   gencore-setup status                 JSON: install mode, certificate, Let's Encrypt switch, admin networks
+#   gencore-setup dkim DOMAIN            JSON: the DKIM TXT record value to publish
+#   gencore-setup admin-allow NET...     Docker: who may open /admin (replaces ADMIN_ALLOW), nginx reloaded
+#   gencore-setup acme on                Docker: ask the web container for a Let's Encrypt certificate
+#
+# Docker settings live on the "settings" volume (/var/lib/gencore/settings), read by the web container.
+# On a bare-metal server the nginx allow list and certbot are managed by hand: those actions are refused there.
+set -euo pipefail
+if [ -s /run/gencore-project ]; then MODE=docker; else MODE=server; fi
+SETTINGS=/var/lib/gencore/settings
+CERT=/etc/gencore/tls/fullchain.pem
+
+die() { printf '{"ok": false, "error": %s}\n' "$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$*")"; exit 1; }
+docker_only() { [ $MODE = docker ] || die "On this server this is managed by hand (see the install guide)."; }
+
+case "${1:-}" in
+  status)
+    cert=$CERT
+    if [ $MODE = server ]; then
+      h=$(sed -n 's/^HOSTNAME=//p' /etc/gencore/site.conf 2>/dev/null | tail -1); h=${h:-$(hostname -f)}
+      cert=/etc/letsencrypt/live/$h/fullchain.pem
+    fi
+    issuer=$(openssl x509 -in "$cert" -noout -issuer 2>/dev/null | sed 's/^issuer=//' || true)
+    subject=$(openssl x509 -in "$cert" -noout -subject 2>/dev/null | sed 's/^subject=//' || true)
+    end=$(openssl x509 -in "$cert" -noout -enddate 2>/dev/null | sed 's/^notAfter=//' || true)
+    acme=no; [ -f "$SETTINGS/acme" ] && acme=yes
+    allow=""; [ -f "$SETTINGS/admin-allow" ] && allow=$(tr '\n' ' ' < "$SETTINGS/admin-allow")
+    python3 - "$MODE" "$issuer" "$subject" "$end" "$acme" "$allow" <<'EOF'
+import json, sys
+mode, issuer, subject, end, acme, allow = sys.argv[1:]
+self_signed = bool(issuer) and issuer == subject
+print(json.dumps({"ok": True, "mode": mode, "cert": {"issuer": issuer, "subject": subject, "expires": end,
+                  "self_signed": self_signed, "letsencrypt": "Let's Encrypt" in issuer},
+                  "acme": acme == "yes", "admin_allow": allow.split()}))
+EOF
+    ;;
+  dkim)
+    d=${2:-}
+    [[ "$d" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] || die "not a domain: $d"
+    if [ $MODE = docker ]; then txt=$(gencore-in rspamd cat "/var/lib/rspamd/dkim/$d.dkim.txt" 2>/dev/null || true)
+    else txt=$(cat "/var/lib/rspamd/dkim/$d.dkim.txt" 2>/dev/null || true); fi
+    [ -n "$txt" ] || die "no DKIM key for $d yet"
+    # the file may hold one quoted string or several (BIND style): join them
+    val=$(tr -d '\n' <<<"$txt" | sed 's/^[^"]*"//; s/"[^"]*$//; s/"[[:space:]]*"//g')
+    python3 -c 'import json,sys; print(json.dumps({"ok": True, "name": "dkim._domainkey." + sys.argv[1], "value": sys.argv[2]}))' "$d" "$val"
+    ;;
+  admin-allow)
+    docker_only; shift
+    [ $# -ge 1 ] || die "give at least one network"
+    nets=$(python3 - "$@" <<'EOF'
+import ipaddress, sys
+out = []
+for a in sys.argv[1:]:
+    try:
+        out.append(str(ipaddress.ip_network(a, strict=False)))
+    except ValueError:
+        sys.exit("bad network: " + a)
+print("\n".join(dict.fromkeys(out)))
+EOF
+) || die "not a network or IP address"
+    install -d -m 0755 "$SETTINGS"
+    printf '%s\n' "$nets" > "$SETTINGS/admin-allow.new"; chmod 0644 "$SETTINGS/admin-allow.new"
+    mv "$SETTINGS/admin-allow.new" "$SETTINGS/admin-allow"
+    gencore-in web gencore-web-apply >/dev/null || die "saved, but nginx could not be reloaded"
+    echo '{"ok": true}'
+    ;;
+  acme)
+    docker_only
+    [ "${2:-}" = on ] || die "usage: acme on"
+    install -d -m 0755 "$SETTINGS"; : > "$SETTINGS/acme"; chmod 0644 "$SETTINGS/acme"
+    echo '{"ok": true}'
+    ;;
+  *) die "unknown action";;
+esac

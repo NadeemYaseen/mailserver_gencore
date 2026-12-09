@@ -32,6 +32,8 @@ function p2_icon(string $n, int $size = 18): string {
         'users' => '<path d="M9 7m-4 0a4 4 0 1 0 8 0a4 4 0 1 0-8 0"/><path d="M3 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2"/><path d="M16 3.13a4 4 0 0 1 0 7.75M21 21v-2a4 4 0 0 0-3-3.85"/>',
         'arrow' => '<path d="M5 12h14M13 18l6-6M13 6l6 6"/>',
         'cog' => '<path d="M10.33 4.32c.43-1.76 2.93-1.76 3.35 0a1.72 1.72 0 0 0 2.57 1.06c1.54-.94 3.31.83 2.37 2.37a1.72 1.72 0 0 0 1.07 2.57c1.75.43 1.75 2.93 0 3.35a1.72 1.72 0 0 0-1.07 2.57c.94 1.54-.83 3.31-2.37 2.37a1.72 1.72 0 0 0-2.57 1.07c-.43 1.75-2.93 1.75-3.35 0a1.72 1.72 0 0 0-2.57-1.07c-1.54.94-3.31-.83-2.37-2.37a1.72 1.72 0 0 0-1.06-2.57c-1.76-.43-1.76-2.93 0-3.35a1.72 1.72 0 0 0 1.06-2.57c-.94-1.54.83-3.31 2.37-2.37c1 .61 2.3.07 2.57-1.06"/><path d="M9 12a3 3 0 1 0 6 0a3 3 0 0 0-6 0"/>',
+        'archive' => '<path d="M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v1a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M5 8v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>',
+        'check' => '<path d="M9 11l3 3l8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/>',
         'lock' => '<path d="M5 13a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-6"/><path d="M11 16a1 1 0 1 0 2 0a1 1 0 0 0-2 0"/><path d="M8 11V7a4 4 0 1 1 8 0v4"/>',
         'sun' => '<path d="M12 12m-4 0a4 4 0 1 0 8 0a4 4 0 1 0-8 0"/><path d="M3 12h1m8-9v1m8 8h1m-9 8v1M5.6 5.6l.7.7m12.1-.7l-.7.7m0 11.4l.7.7m-12.1-.7l-.7.7"/>',
         'moon' => '<path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446A9 9 0 1 1 12 2.992z"/>',
@@ -119,7 +121,9 @@ function layout_start(string $title, string $active_page = '', array $opt = []):
           <?= $nav('aliasesv1', 'forwards.php', 'arrow', 'Aliases') ?>
           <?= $nav('shared', 'shared.php', 'users', 'Shared mailboxes') ?>
           <?= $nav('domainadmin', 'domain-admin.php', 'cog', 'Domain settings') ?>
-          <?php if (is_super_admin()): ?><?= $nav('admins', 'admins.php', 'lock', 'Panel admins') ?><?php endif; ?>
+          <?php if (is_super_admin()): ?><?= $nav('admins', 'admins.php', 'lock', 'Panel admins') ?>
+          <?= $nav('backup', 'backup.php', 'archive', 'Backups') ?>
+          <?= $nav('setup', 'setup.php?s=dns', 'check', 'Setup checklist') ?><?php endif; ?>
           <?php endif; ?>
         </ul>
         <div class="sidebar-user">

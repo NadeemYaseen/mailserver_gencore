@@ -6,9 +6,7 @@ render nginx/site.conf /etc/nginx/sites-enabled/gencore.conf
 render nginx/templates /etc/nginx/templates
 render nginx/conf.d /etc/nginx/conf.d
 render nginx/snippets/zcom-mail-app-access.conf /etc/nginx/snippets/zcom-mail-app-access.conf
-# who may open /admin: ADMIN_ALLOW (spaces or commas), default the private ranges
-{ echo "# from ADMIN_ALLOW in .env"; for n in $(echo "${ADMIN_ALLOW:-10.0.0.0/8 172.16.0.0/12 192.168.0.0/16}" | tr ',' ' '); do echo "allow $n;"; done; } \
-  > /etc/nginx/snippets/gencore-admin-allow.conf
+gencore-web-apply --no-reload      # who may open /admin
 install -d /var/www/html
 wait_file "$TLS_CERT"
 nginx -t -q
@@ -29,7 +27,16 @@ acme() {
 }
 nginx -g 'daemon off;' & ngx=$!
 trap 'kill $ngx 2>/dev/null; wait $ngx; exit 0' TERM INT
-if [ "${ACME:-no}" = yes ]; then
-  ( sleep 5; while true; do acme || log "certificate request failed; retrying in 12 h"; sleep 43200; done ) &
-fi
+# on with ACME=yes in .env, or from the setup wizard (a flag on the settings volume, checked every 30 s)
+(
+  sleep 5
+  while true; do
+    if [ "${ACME:-no}" = yes ] || [ -f /var/lib/gencore/settings/acme ]; then
+      acme || log "certificate request failed; retrying in 12 h"
+      sleep 43200
+    else
+      sleep 30
+    fi
+  done
+) &
 wait $ngx

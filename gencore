@@ -6,21 +6,26 @@
 #   ./gencore up | down | status | logs [service]
 #   ./gencore update                   new images (git pull first if you use git), migrations, health check, rollback
 #   ./gencore dns                      the DNS records to publish
+#   ./gencore setup                    the link to the setup wizard (with its one-time code)
 #   ./gencore backup  [--out DIR] [--passphrase-file FILE]
 #   ./gencore restore FILE [--passphrase-file FILE] [--yes]
 #
 # Backups are one encrypted file (tar + zstd + GPG AES-256): databases, mail, DKIM keys, calendars and contacts,
 # webmail data, push keys, certificates and settings, with a manifest. The same command on a bare-metal GenCore
 # server (no Docker) makes the same kind of archive, so `restore` can move such a server onto Docker.
-# Passphrase: --passphrase-file, else GENCORE_BACKUP_PASSPHRASE, else docker/backup.passphrase (created by install;
-# keep a copy somewhere else: without it a backup cannot be opened).
+# Passphrase: docker/backup.passphrase (created by install; keep a copy somewhere else: without it a backup cannot be
+# opened). restore also takes --passphrase-file or GENCORE_BACKUP_PASSPHRASE.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 D=$ROOT/docker
 ENV=$D/.env
 PROJECT=${GENCORE_PROJECT:-gencore}
 DC=(docker compose -f "$D/compose.yml" --project-directory "$D" -p "$PROJECT")
-VOLUMES=(vmail rspamd dav webmail-data vapid certs letsencrypt controller-key guard-conf maps)
+VOLUMES=(vmail rspamd dav webmail-data vapid certs letsencrypt guard-conf settings)   # as in gencore-backup
+SECRETS=(DB_ROOT_PASSWORD DB_PASS_VMAIL DB_PASS_VMAILADMIN DB_PASS_ZCOMMAIL DB_PASS_PANEL DB_PASS_EXT DB_PASS_F2B
+         DB_PASS_ALERT DB_PASS_MAINT RSPAMD_UI_PASSWORD SETUP_TOKEN)
+SETTINGS=(MAIL_HOSTNAME PRIMARY_DOMAIN ADMIN_EMAIL MAIL_DOMAINS TIMEZONE PUBLIC_IPS ADMIN_ALLOW ACME ACME_EMAIL
+          ACME_EXTRA_NAMES CLAMAV)
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'gencore: %s\n' "$*" >&2; exit 1; }
@@ -29,6 +34,24 @@ envval() { grep -m1 "^$1=" "$ENV" 2>/dev/null | cut -d= -f2-; }
 rnd() { openssl rand -hex 16; }
 version() { cat "$ROOT/VERSION" 2>/dev/null || echo dev; }
 docker_mode() { command -v docker >/dev/null 2>&1 && [ -f "$ENV" ]; }
+setenv() {   # setenv FILE KEY VALUE
+  local v=$3; v=${v//\\/\\\\}; v=${v//#/\\#}; v=${v//&/\\&}
+  if grep -q "^$2=" "$1"; then sed -i "s#^$2=.*#$2=$v#" "$1"; else echo "$2=$3" >> "$1"; fi
+}
+new_env() {   # .env from the example with fresh secrets
+  local k
+  (umask 077; cp "$D/.env.example" "$ENV.new")
+  for k in "${SECRETS[@]}"; do setenv "$ENV.new" "$k" "$(rnd)"; done
+  setenv "$ENV.new" GENCORE_VERSION "$(version)"
+  ! grep -q '=__[A-Z_]*__$' "$ENV.new" || die "internal: a secret was not filled"
+}
+save_passphrase() {   # the controller reads docker/backup.passphrase
+  [ -s "$D/backup.passphrase" ] && return
+  (umask 077
+   if [ -n "${1:-}" ]; then cp "$1" "$D/backup.passphrase"
+   elif [ -n "${GENCORE_BACKUP_PASSPHRASE:-}" ]; then printf '%s' "$GENCORE_BACKUP_PASSPHRASE" > "$D/backup.passphrase"
+   else openssl rand -base64 33 > "$D/backup.passphrase"; fi)
+}
 
 passfile() {   # prints a passphrase file path (a temp copy when it comes from the environment)
   if [ -n "${PASSFILE:-}" ]; then [ -s "$PASSFILE" ] || die "passphrase file $PASSFILE is empty"; echo "$PASSFILE"; return; fi
@@ -75,25 +98,21 @@ cmd_install() {
   done
   [ ${#busy[@]} -eq 0 ] || { say "ports already in use: ${busy[*]} (another mail or web server?)"; [ $yes = 1 ] || { read -rp "Continue anyway? [y/N] " a; [ "$a" = y ] || exit 1; }; }
 
-  umask 077
-  sed -e "s#^MAIL_HOSTNAME=.*#MAIL_HOSTNAME=$host#" -e "s#^PRIMARY_DOMAIN=.*#PRIMARY_DOMAIN=$domain#" \
-      -e "s#^ADMIN_EMAIL=.*#ADMIN_EMAIL=$email#" -e "s#^MAIL_DOMAINS=.*#MAIL_DOMAINS=$domain#" \
-      -e "s#^GENCORE_VERSION=.*#GENCORE_VERSION=$(version)#" "$D/.env.example" > "$ENV.new"
-  local k
-  for k in DB_ROOT_PASSWORD DB_PASS_VMAIL DB_PASS_VMAILADMIN DB_PASS_ZCOMMAIL DB_PASS_PANEL DB_PASS_EXT DB_PASS_F2B \
-           DB_PASS_ALERT DB_PASS_MAINT RSPAMD_UI_PASSWORD; do
-    sed -i "s#^$k=.*#$k=$(rnd)#" "$ENV.new"
-  done
-  ! grep -q '=__[A-Z_]*__$' "$ENV.new" || die "internal: a secret was not filled"
+  new_env
+  setenv "$ENV.new" MAIL_HOSTNAME "$host"; setenv "$ENV.new" PRIMARY_DOMAIN "$domain"
+  setenv "$ENV.new" ADMIN_EMAIL "$email"; setenv "$ENV.new" MAIL_DOMAINS "$domain"
   mv "$ENV.new" "$ENV"
-  [ -s "$D/backup.passphrase" ] || openssl rand -base64 33 > "$D/backup.passphrase"
-  umask 022
+  save_passphrase
   say "settings written to docker/.env; backup passphrase in docker/backup.passphrase (keep a copy elsewhere)"
 
   "${DC[@]}" up -d --build
   wait_ready || { "${DC[@]}" ps; die "the stack did not start; see ./gencore logs"; }
-  say ""; say "GenCore Mail is running: https://$host/  (admin: https://$host/admin)"
-  cmd_dns
+  say ""
+  say "GenCore Mail is running. Finish the setup in your browser:"
+  say ""
+  say "    https://$host/admin/setup.php?code=$(envval SETUP_TOKEN)"
+  say ""
+  say "(until DNS points here, use https://<this server's IP>/admin/setup.php and accept the temporary certificate)"
 }
 
 cmd_dns() {
@@ -109,7 +128,7 @@ DNS records for $dom:
   dkim._domainkey.$dom.  TXT   "${dkim:-(run again once the stack is up)}"
   _dmarc.$dom.           TXT   "v=DMARC1; p=none; rua=mailto:postmaster@$dom"
   Reverse DNS (PTR) of $ip -> $host  (ask your hosting provider)
-Then set ACME=yes in docker/.env and run ./gencore up for a Let's Encrypt certificate.
+The setup wizard checks them and gets a Let's Encrypt certificate (./gencore setup prints its link).
 EOF
 }
 
@@ -137,85 +156,32 @@ cmd_update() {
 }
 
 # ── backup ──────────────────────────────────────────────────────────────────────────────────────────────────────
-manifest() {   # manifest SOURCE HOST
-  printf '{"format": 1, "product": "GenCore Mail", "version": "%s", "source": "%s", "hostname": "%s", "created": "%s"}\n' \
-    "$(version)" "$1" "$2" "$(date -u +%FT%TZ)"
-}
-
+# One implementation for the panel, the nightly job and this command: gencore-backup (in the controller on Docker,
+# from this checkout on a bare-metal server).
 cmd_backup() {
-  local out="$ROOT/backups"
+  local out="" pf_opt=""
   while [ $# -gt 0 ]; do case "$1" in
-    --out) out=$2; shift 2;; --passphrase-file) PASSFILE=$2; shift 2;; *) die "unknown option $1";; esac; done
-  mkdir -p "$out"; out=$(cd "$out" && pwd)
-  local pf; pf=$(passfile)
-  STAGE=$(mktemp -d); chmod 700 "$STAGE"; local stage=$STAGE
-  trap 'rm -rf "$STAGE"' EXIT
-  mkdir -p "$stage/db" "$stage/vol"
-  local name dbs=(vmail emailpanel zcommail fail2ban)
+    --out) out=$2; shift 2;; --passphrase-file) pf_opt=$2; shift 2;; *) die "unknown option $1";; esac; done
   if docker_mode; then
-    local host; host=$(envval MAIL_HOSTNAME)
-    name="gencore-backup-$host-$(date +%Y%m%d-%H%M%S).tar.zst.gpg"
-    say "databases"
-    local d
-    for d in "${dbs[@]}"; do
-      "${DC[@]}" exec -T mariadb sh -c 'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" exec mariadb-dump -u root --single-transaction --routines --triggers --databases "$1"' _ "$d" > "$stage/db/$d.sql"
-    done
-    cp "$ENV" "$stage/settings.env"
-    manifest docker "$host" > "$stage/manifest.json"
-    say "mail and data volumes -> $out/$name"
-    local mounts=() v
-    for v in "${VOLUMES[@]}"; do mounts+=(-v "${PROJECT}_$v:/vol/$v:ro"); done
-    # created inside the helper container as root: private from the start, then handed to whoever runs this
-    docker run --rm --entrypoint /bin/bash "${mounts[@]}" -v "$stage:/stage:ro" -v "$out:/out" -v "$pf:/pass:ro" \
-      "$(envval GENCORE_IMAGE_PREFIX)/init:$(envval GENCORE_VERSION)" -c '
-        set -euo pipefail
-        umask 077
-        tar -C /stage -cf - manifest.json settings.env db -C / --exclude="*.sock" vol | zstd -q -T0 -10 \
-          | gpg --batch --yes --quiet --pinentry-mode loopback --passphrase-file /pass --symmetric --cipher-algo AES256 -o "/out/$1"
-        chown "$2" "/out/$1"' _ "$name" "$(id -u):$(id -g)"
+    [ -z "$pf_opt" ] || die "on Docker backups use docker/backup.passphrase"
+    local res name bdir
+    res=$("${DC[@]}" exec -T controller gencore-backup create | tail -1) || die "backup failed: ./gencore logs controller"
+    name=$(sed -n 's/.*"file": "\([^"]*\)".*/\1/p' <<<"$res")
+    [ -n "$name" ] || die "backup failed: $res"
+    bdir=$(envval GENCORE_BACKUP_DIR); bdir=${bdir:-../backups}; [[ "$bdir" = /* ]] || bdir=$D/$bdir
+    if [ -n "$out" ] && [ "$(readlink -f "$out")" != "$(readlink -f "$bdir")" ]; then
+      mkdir -p "$out"
+      (umask 077; "${DC[@]}" exec -T controller cat "/var/backups/gencore/$name" > "$out/$name")
+      say "backup: $out/$name ($(du -h "$out/$name" | cut -f1))"
+    else
+      say "backup: $bdir/$name"
+    fi
   else
-    backup_server "$stage" "$out" "$pf"; return
+    [ "$(id -u)" = 0 ] || die "run as root"
+    need mariadb-dump "MariaDB client"; need zstd "apt install zstd"; need gpg "apt install gnupg"
+    local pf=$pf_opt; [ -n "$pf" ] || { PASSFILE=""; pf=$(passfile 2>/dev/null || echo /root/.gencore-backup-passphrase); }
+    GENCORE_BACKUP_DIR=${out:-/var/backups/gencore-archives} GENCORE_BACKUP_PASSFILE=$pf "$ROOT/config/sbin/gencore-backup" create
   fi
-  say "backup: $out/$name ($(du -h "$out/$name" | cut -f1))"
-}
-
-# A bare-metal GenCore server (before Docker): the same archive layout from the host paths.
-backup_server() {
-  local stage=$1 out=$2 pf=$3
-  [ "$(id -u)" = 0 ] || die "run as root"
-  need mariadb-dump "MariaDB client"; need zstd "apt install zstd"; need gpg "apt install gnupg"
-  # shellcheck disable=SC1091
-  . /etc/gencore/site.conf 2>/dev/null || true
-  local host=${HOSTNAME:-$(hostname -f)} dom=${PRIMARY_DOMAIN:-}
-  dom=${dom:-${host#*.}}
-  local name d
-  name="gencore-backup-$host-$(date +%Y%m%d-%H%M%S).tar.zst.gpg"
-  say "databases"
-  for d in vmail emailpanel zcommail fail2ban; do
-    mariadb-dump --single-transaction --routines --triggers --databases "$d" > "$stage/db/$d.sql"
-  done
-  local domains; domains=$(sed -n 's/^domains *= *//p' /etc/zcom-mail/config.ini 2>/dev/null | head -1)
-  { echo "MAIL_HOSTNAME=$host"; echo "PRIMARY_DOMAIN=$dom"; echo "ADMIN_EMAIL=${ADMIN_EMAIL:-postmaster@$dom}"
-    echo "MAIL_DOMAINS=${domains:-$dom}"; echo "TIMEZONE=${TIMEZONE:-UTC}"; echo "PUBLIC_IPS=${PUBLIC_IPS:-}"; } > "$stage/settings.env"
-  manifest server "$host" > "$stage/manifest.json"
-  mkdir -p "$stage/vol/certs" "$stage/vol/vapid"
-  if [ -s "/etc/letsencrypt/live/$host/fullchain.pem" ]; then
-    cp -L "/etc/letsencrypt/live/$host/fullchain.pem" "$stage/vol/certs/fullchain.pem"
-    cp -L "/etc/letsencrypt/live/$host/privkey.pem" "$stage/vol/certs/privkey.pem"
-  fi
-  cp -p /etc/zcom-mail/vapid_private.pem /etc/zcom-mail/vapid_public.txt "$stage/vol/vapid/" 2>/dev/null || true
-  say "mail and data -> $out/$name"
-  local parts=()
-  [ -d /var/vmail ] && parts+=(var/vmail)
-  [ -d /var/lib/rspamd/dkim ] && parts+=(var/lib/rspamd/dkim)
-  [ -d /var/lib/radicale ] && parts+=(var/lib/radicale)
-  [ -d /var/lib/zcom-mail ] && parts+=(var/lib/zcom-mail)
-  tar -C "$stage" -cf - manifest.json settings.env db vol \
-      -C / --transform='s,^var/vmail,vol/vmail,;s,^var/lib/rspamd/dkim,vol/rspamd/dkim,;s,^var/lib/radicale,vol/dav,;s,^var/lib/zcom-mail,vol/webmail-data,' \
-      "${parts[@]}" \
-    | zstd -q -T0 -10 | gpg --batch --yes --pinentry-mode loopback --passphrase-file "$pf" --symmetric --cipher-algo AES256 -o "$out/$name"
-  chmod 600 "$out/$name"
-  say "backup: $out/$name ($(du -h "$out/$name" | cut -f1))"
 }
 
 # ── restore ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -235,11 +201,7 @@ cmd_restore() {
   trap 'rm -rf "$STAGE"' EXIT
 
   # the images must exist to unpack with them
-  if [ ! -f "$ENV" ]; then
-    umask 077; cp "$D/.env.example" "$ENV"
-    local k; for k in DB_ROOT_PASSWORD DB_PASS_VMAIL DB_PASS_VMAILADMIN DB_PASS_ZCOMMAIL DB_PASS_PANEL DB_PASS_EXT \
-      DB_PASS_F2B DB_PASS_ALERT DB_PASS_MAINT RSPAMD_UI_PASSWORD; do sed -i "s#^$k=.*#$k=$(rnd)#" "$ENV"; done; umask 022
-  fi
+  if [ ! -f "$ENV" ]; then new_env; mv "$ENV.new" "$ENV"; fi
   local img; img="$(envval GENCORE_IMAGE_PREFIX)/init:$(envval GENCORE_VERSION)"
   docker image inspect "$img" >/dev/null 2>&1 || "${DC[@]}" build init
 
@@ -250,6 +212,7 @@ cmd_restore() {
     gpg --batch --quiet --pinentry-mode loopback --passphrase-file /pass -d /in | zstd -q -d | tar -C /stage -xf - manifest.json settings.env db' \
     || die "cannot open the backup (wrong passphrase or damaged file); nothing was changed"
   [ -s "$stage/manifest.json" ] || die "not a GenCore backup (no manifest); nothing was changed"
+  save_passphrase "$pf"       # a new server keeps the passphrase it was restored with
 
   # 2. replace the data
   say "stopping the stack and clearing its data"
@@ -264,17 +227,13 @@ cmd_restore() {
   local src; src=$(sed -n 's/.*"source": "\([a-z]*\)".*/\1/p' "$stage/manifest.json")
   say "backup of $(sed -n 's/.*"hostname": "\([^"]*\)".*/\1/p' "$stage/manifest.json") ($src, $(sed -n 's/.*"created": "\([^"]*\)".*/\1/p' "$stage/manifest.json"))"
 
-  # settings: a Docker backup brings its whole .env; a server backup brings names and domains (new secrets kept)
-  if [ "$src" = docker ]; then
-    umask 077; cp "$stage/settings.env" "$ENV"; umask 022
-  else
-    local k val
-    for k in MAIL_HOSTNAME PRIMARY_DOMAIN ADMIN_EMAIL MAIL_DOMAINS TIMEZONE PUBLIC_IPS; do
-      val=$(grep -m1 "^$k=" "$stage/settings.env" | cut -d= -f2- || true)
-      [ -n "$val" ] && sed -i "s#^$k=.*#$k=$val#" "$ENV"
-    done
-    # a server's certificate is under certs/ already (fullchain.pem, privkey.pem)
-  fi
+  # settings: names, domains and options from the backup; this server's own secrets are kept
+  local k val
+  for k in "${SETTINGS[@]}"; do
+    grep -q "^$k=" "$stage/settings.env" || continue
+    val=$(grep -m1 "^$k=" "$stage/settings.env" | cut -d= -f2-)
+    setenv "$ENV" "$k" "$val"
+  done
 
   say "databases"
   "${DC[@]}" up -d mariadb
@@ -298,7 +257,8 @@ case "$cmd" in
   logs) "${DC[@]}" logs --tail 200 -f "$@";;
   update) cmd_update "$@";;
   dns) cmd_dns;;
+  setup) say "https://$(envval MAIL_HOSTNAME)/admin/setup.php?code=$(envval SETUP_TOKEN)";;
   backup) cmd_backup "$@";;
   restore) cmd_restore "$@";;
-  *) sed -n '3,17p' "$0"; exit 2;;
+  *) sed -n '3,18p' "$0"; exit 2;;
 esac

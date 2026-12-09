@@ -1,0 +1,2 @@
+# GenCore backups (gencore-backup): the nightly archive at the hour set on the panel's Backup page (default 03:00)
+20 * * * * root /usr/local/sbin/gencore-backup scheduled >> /var/log/gencore-backup.log 2>&1
