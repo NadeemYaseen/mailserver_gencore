@@ -79,7 +79,8 @@ code() { curl -sk -o /dev/null -w '%{http_code}' --resolve "$HOST:443:127.0.0.1"
 [ "$(code "https://$HOST/app-next/")" = 200 ] || fail "new webmail"
 [ "$(code "https://$HOST/app/")" = 200 ] || fail "old webmail"
 [ "$(code -L "https://$HOST/admin")" = 200 ] || fail "admin panel"
-curl -skL --resolve "$HOST:443:127.0.0.1" "https://$HOST/admin" | grep -qi "<form" || fail "admin sign-in form"
+page=$(curl -skL --resolve "$HOST:443:127.0.0.1" "https://$HOST/admin")      # not piped into grep -q: SIGPIPE + pipefail
+grep -qi "<form" <<<"$page" || fail "admin sign-in form"
 [ "$(code -X POST -H 'X-ZM: 1' -H 'Content-Type: application/json' -d "{\"email\":\"$USER1\",\"password\":\"$PASS\",\"remember\":false}" "https://$HOST/app/api/login")" = 200 ] || fail "webmail sign-in"
 [ "$(code -X POST -H 'X-ZM: 1' -H 'Content-Type: application/json' -d "{\"email\":\"$USER1\",\"password\":\"wrong-$PASS\",\"remember\":false}" "https://$HOST/app/api/login")" != 200 ] || fail "wrong password accepted"
 dav=$(code -u "$USER1:$PASS" -X PROPFIND -H 'Depth: 0' "https://$HOST/dav/$USER1/")
@@ -88,8 +89,8 @@ echo "web ok"
 echo "== controller, scheduled jobs, logs"
 # panel -> controller (HMAC socket) -> postqueue in the postfix container
 q=$("${DC[@]}" exec -T panel php -r 'require "/opt/www/email-admin/controller-lib.php"; echo json_encode(controller_json("tool", ["queue"]));')
-echo "$q" | grep -q '"ok":true' || fail "controller queue call: $q"
-"${DC[@]}" exec -T panel php -r 'require "/opt/www/email-admin/controller-lib.php"; echo json_encode(controller_call("nope", []));' | grep -q error || fail "controller accepted an unknown helper"
+echo "$q" | grep '"ok":true' >/dev/null || fail "controller queue call: $q"
+"${DC[@]}" exec -T panel php -r 'require "/opt/www/email-admin/controller-lib.php"; echo json_encode(controller_call("nope", []));' | grep error >/dev/null || fail "controller accepted an unknown helper"
 "${DC[@]}" exec -T controller grep -q "postfix/smtpd" /var/log/mail.log || fail "mail.log on the shared volume"
 "${DC[@]}" exec -T controller grep -q "imap-login" /var/log/dovecot/imap.log || fail "dovecot imap.log on the shared volume"
 "${DC[@]}" exec -T controller bash -c 'export GENCORE_DB_HOST=mariadb GENCORE_DB_USER=gencore_maint GENCORE_DB_PASSWORD=$DB_PASS_MAINT; email-panel-indexer && email-panel-alerts' || fail "indexer/alerts run"
@@ -98,11 +99,11 @@ echo "$q" | grep -q '"ok":true' || fail "controller queue call: $q"
 echo "controller ok"
 
 echo "== guard"
-"${DC[@]}" exec -T guard fail2ban-client status | grep -q 'postfix, dovecot' || "${DC[@]}" exec -T guard fail2ban-client status | grep -q 'dovecot' || fail "fail2ban jails"
+"${DC[@]}" exec -T guard fail2ban-client status | grep 'postfix, dovecot' >/dev/null || "${DC[@]}" exec -T guard fail2ban-client status | grep 'dovecot' >/dev/null || fail "fail2ban jails"
 "${DC[@]}" exec -T guard fail2ban-client set dovecot banip 203.0.113.9 >/dev/null
 sleep 2
-"${DC[@]}" exec -T guard nft list ruleset | grep -q '203.0.113.9' || fail "ban not in nftables"
-"${DC[@]}" exec -T guard nft list ruleset | grep -q 'hook prerouting' || fail "ban chain is not in prerouting"
+"${DC[@]}" exec -T guard nft list ruleset | grep '203.0.113.9' >/dev/null || fail "ban not in nftables"
+"${DC[@]}" exec -T guard nft list ruleset | grep 'hook prerouting' >/dev/null || fail "ban chain is not in prerouting"
 [ "$(sql_q "SELECT COUNT(*) FROM fail2ban.banned WHERE ip='203.0.113.9'")" = 1 ] || fail "ban not recorded in the database"
 "${DC[@]}" exec -T guard fail2ban-client set dovecot unbanip 203.0.113.9 >/dev/null
 echo "guard ok"
