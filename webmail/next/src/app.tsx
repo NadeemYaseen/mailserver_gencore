@@ -2,15 +2,15 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { api, ApiError, setUnauthorizedHandler, type Brand, type Me } from './api';
 import { Icon } from './icons';
-import { Ctx, href, themeOf, useApp as useCtx, useRoute, useSettings, useSystemTheme, type Toast } from './state';
+import { Ctx, href, themeOf, useApp as useCtx, useRoute, useSettings, useSystemTheme, type Route, type Toast } from './state';
 import { avatarColor, cx, initials } from './util';
 import { SignIn } from './views/SignIn';
 import { MailView } from './views/Mail';
-import { Placeholder } from './views/Placeholder';
 import { Compose, type ComposeReq } from './views/Compose';
 import { Shortcuts } from './views/Shortcuts';
 import { CalendarView } from './views/Calendar';
 import { PeopleView } from './views/People';
+import { SettingsDialog } from './views/Settings';
 
 export function App() {
   const [me, setMe] = useState<Me | null>(null);
@@ -76,6 +76,9 @@ function Shell({ brand }: { brand: Brand | null }) {
   const { me, settings, setSetting } = useCtx();
   const collapsed = !!settings.navCollapsed;
   const [mobileNav, setMobileNav] = useState(false);
+  // Settings opens over the mail view the user came from
+  const lastMail = useRef<Route>({ view: 'mail' });
+  if (route.view === 'mail') lastMail.current = route;
   useEffect(() => setMobileNav(false), [route.view, route.folder, route.acct]);
 
   // compose: one window; opened by the Compose button, reply/forward buttons, drafts, mailto links
@@ -111,7 +114,7 @@ function Shell({ brand }: { brand: Brand | null }) {
   const toggleNav = () => (matchMedia('(max-width: 760px)').matches ? setMobileNav(!mobileNav) : setSetting('navCollapsed', !collapsed));
 
   return (
-    <div class={cx('shell', collapsed && 'nav-collapsed', mobileNav && 'nav-open')}>
+    <div class={cx('shell', collapsed && 'nav-collapsed', mobileNav && 'nav-open', settings.density === 'compact' && 'compact')}>
       <a class="skip" href="#main">Skip to content</a>
       <TopBar brand={brand} onMenu={toggleNav} />
       <nav class="rail" aria-label="Apps">
@@ -120,10 +123,10 @@ function Shell({ brand }: { brand: Brand | null }) {
         <RailItem icon="people" label="People" to="#/people" on={route.view === 'people'} />
       </nav>
       <div class="scrim" onClick={() => setMobileNav(false)} />
-      {route.view === 'mail' && <MailView route={route} acct={route.acct || me.primary} />}
+      {(route.view === 'mail' || route.view === 'settings') && <MailView route={route.view === 'mail' ? route : lastMail.current} acct={(route.view === 'mail' ? route : lastMail.current).acct || me.primary} />}
       {route.view === 'calendar' && <CalendarView />}
       {route.view === 'people' && <PeopleView />}
-      {route.view === 'settings' && <Placeholder title="Settings" icon="settings" />}
+      {route.view === 'settings' && <SettingsDialog section={route.section || 'accounts'} back={href(lastMail.current)} />}
       {keysHelp && <Shortcuts onClose={() => setKeysHelp(false)} />}
       {compose && <Compose key={composeKey} req={compose} onClose={() => setCompose(null)} />}
     </div>

@@ -146,12 +146,12 @@ export function Compose({ req, onClose }: { req: ComposeReq; onClose: () => void
     if (!to.length && !cc.length && !bcc.length) return 'Add at least one recipient.';
     if (atts.some((a) => a.pct !== undefined)) return 'Wait for the attachments to finish uploading.';
     const txt = (editor.current?.text() || '').toLowerCase();
-    if (/\b(attached|attachment|enclosed)\b/.test(txt.split('wrote:')[0]) && !atts.length && !confirm('You wrote about an attachment, but nothing is attached. Send anyway?')) return 'cancel';
-    if (!subject.trim() && !confirm('Send without a subject?')) return 'cancel';
+    if (settings.warnAttach !== false && /\b(attached|attachment|enclosed)\b/.test(txt.split('wrote:')[0]) && !atts.length && !confirm('You wrote about an attachment, but nothing is attached. Send anyway?')) return 'cancel';
+    if (settings.warnSubject !== false && !subject.trim() && !confirm('Send without a subject?')) return 'cancel';
     return '';
   };
 
-  /** Send after a 5-second undo window; the draft is saved first, so nothing is lost if the tab closes. */
+  /** Send after the undo window (Settings › Writing, default 5 s); the draft is saved first, so nothing is lost if the tab closes. */
   const send = async () => {
     const p = problems();
     if (p) { if (p !== 'cancel') toast(p); return; }
@@ -161,8 +161,9 @@ export function Compose({ req, onClose }: { req: ComposeReq; onClose: () => void
     await saveDraft();
     const b = body();
     let undone = false;
+    const wait = Math.max(0, Math.min(30, Number(settings.undoSend ?? 5))) * 1000;
     onClose();
-    toast('Sending…', { label: 'Undo', run: () => { undone = true; if (b.draftUid) dispatchEvent(new CustomEvent('gc-compose', { detail: { acct: acctOwn, mode: 'draft', folder: draftFolder.current, uid: b.draftUid } })); } });
+    if (wait) toast('Sending…', { label: 'Undo', run: () => { undone = true; if (b.draftUid) dispatchEvent(new CustomEvent('gc-compose', { detail: { acct: acctOwn, mode: 'draft', folder: draftFolder.current, uid: b.draftUid } })); } });
     setTimeout(async () => {
       if (undone) return;
       try {
@@ -173,7 +174,7 @@ export function Compose({ req, onClose }: { req: ComposeReq; onClose: () => void
       } catch (e) {
         toast((e instanceof ApiError ? e.message : 'Sending failed') + ' Your message is in Drafts.');
       }
-    }, 5000);
+    }, wait);
   };
 
   const sendLater = async (at: number) => {

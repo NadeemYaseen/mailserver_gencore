@@ -33,6 +33,13 @@ export interface Message {
 export interface ConvItem { folder: string; uid: number; from: Addr[]; to: Addr[]; cc: Addr[]; subject: string; date: string; seen: boolean; msgid: string; preview: string }
 
 export interface Contact { id: string; etag: string; uid: string; name: string; email: string; company: string; title: string; phone: string; notes: string }
+export interface Rule {
+  id: string; name: string; on: boolean; match: 'any' | 'all'; stop: boolean;
+  conditions: { from: string[]; to: string[]; subject: string[]; body: string[]; attachment: boolean };
+  actions: { moveTo: string | null; markRead: boolean; flag: boolean; forwardTo: string[]; delete: boolean };
+}
+export interface AutoReply { on: boolean; range: boolean; from: string; to: string; subject: string; internal: string; externalOn: boolean; external: string; days: number }
+export interface SieveState { script: string | null; rules: Rule[]; autoreply: Partial<AutoReply>; blocked: string[]; companyRules: unknown[]; otherRules: unknown[] }
 export type ContactIn = Pick<Contact, 'name' | 'email' | 'company' | 'title' | 'phone' | 'notes'>;
 export interface AttRef { acct: string; folder: string; uid: number; part: number }
 export interface OutAttachment { upload?: string; ref?: AttRef; name: string; size: number; type?: string }
@@ -141,6 +148,14 @@ export const api = {
   addContact: (c: ContactIn) => post<{ id: string }>('/contacts', c),
   updateContact: (id: string, c: ContactIn) => put<{ ok: boolean }>('/contacts/' + encodeURIComponent(id), c),
   deleteContact: (id: string) => del<{ ok: boolean }>('/contacts/' + encodeURIComponent(id)),
+  addAccount: (email: string, password: string) => post<Me>('/accounts', { email, password }),
+  removeAccount: (acct: string) => del<Me>('/accounts/' + encodeURIComponent(acct)),
+  changePassword: (email: string, current: string, next: string) => post<{ ok: boolean }>('/password', { email, current, new: next }),
+  sieve: (acct: string) => get<SieveState>(acctPath(acct) + '/sieve'),
+  saveSieve: (acct: string, st: Pick<SieveState, 'rules' | 'autoreply' | 'blocked'>) => put<SieveState>(acctPath(acct) + '/sieve', st),
+  pushKey: () => get<{ key: string }>('/push/key'),
+  pushSubscribe: (subscription: PushSubscriptionJSON) => post<{ ok: boolean; accounts: number }>('/push/subscribe', { subscription }),
+  pushUnsubscribe: (endpoint: string) => post('/push/unsubscribe', { endpoint }),
   directory: () => get<{ items: Account[] }>('/directory'),
   /** Upload one file (raw body). Progress through XHR, which fetch cannot report. */
   upload: (acct: string, file: File, onProgress?: (pct: number) => void) => new Promise<{ id: string; name: string; type: string; size: number }>((resolve, reject) => {
