@@ -7,6 +7,7 @@ import { avatarColor, cx, initials } from './util';
 import { SignIn } from './views/SignIn';
 import { MailView } from './views/Mail';
 import { Placeholder } from './views/Placeholder';
+import { Compose, type ComposeReq } from './views/Compose';
 
 export function App() {
   const [me, setMe] = useState<Me | null>(null);
@@ -74,6 +75,15 @@ function Shell({ brand }: { brand: Brand | null }) {
   const [mobileNav, setMobileNav] = useState(false);
   useEffect(() => setMobileNav(false), [route.view, route.folder, route.acct]);
 
+  // compose: one window; opened by the Compose button, reply/forward buttons, drafts, mailto links
+  const [compose, setCompose] = useState<ComposeReq | null>(null);
+  const [composeKey, setComposeKey] = useState(0);
+  useEffect(() => {
+    const on = (e: Event) => { setCompose((e as CustomEvent).detail as ComposeReq); setComposeKey((k) => k + 1); };
+    addEventListener('gc-compose', on);
+    return () => removeEventListener('gc-compose', on);
+  }, []);
+
   const toggleNav = () => (matchMedia('(max-width: 760px)').matches ? setMobileNav(!mobileNav) : setSetting('navCollapsed', !collapsed));
 
   return (
@@ -90,6 +100,7 @@ function Shell({ brand }: { brand: Brand | null }) {
       {route.view === 'calendar' && <Placeholder title="Calendar" icon="calendar" />}
       {route.view === 'people' && <Placeholder title="People" icon="people" />}
       {route.view === 'settings' && <Placeholder title="Settings" icon="settings" />}
+      {compose && <Compose key={composeKey} req={compose} onClose={() => setCompose(null)} />}
     </div>
   );
 }

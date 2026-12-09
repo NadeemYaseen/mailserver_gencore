@@ -32,6 +32,16 @@ export interface Message {
 }
 export interface ConvItem { folder: string; uid: number; from: Addr[]; to: Addr[]; cc: Addr[]; subject: string; date: string; seen: boolean; msgid: string; preview: string }
 
+export interface Contact { id: string; etag: string; uid: string; name: string; email: string; company: string; title: string; phone: string; notes: string }
+export interface AttRef { acct: string; folder: string; uid: number; part: number }
+export interface OutAttachment { upload?: string; ref?: AttRef; name: string; size: number; type?: string }
+export interface OutMail {
+  to: Addr[]; cc: Addr[]; bcc: Addr[]; subject: string; html: string; high?: boolean; attachments: OutAttachment[];
+  inReplyTo?: string; references?: string; replyOf?: { folder: string; uid: number }; mode?: string; draftUid?: number | null; sendAs?: string;
+}
+export interface Quote { html: string; messageId: string; references: string; subject: string; date: string; from: Addr[]; to: Addr[]; cc: Addr[]; replyTo: Addr[]; attachments: OutAttachment[] }
+export interface DraftState extends Partial<OutMail> { html: string; attachments: OutAttachment[]; draftUid: number; from: string }
+
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
@@ -100,6 +110,30 @@ export const api = {
   unsnooze: (acct: string, uids: number[]) => post(acctPath(acct) + '/unsnooze', { uids }),
   markRead: (acct: string, folder: string) => post(acctPath(acct) + '/markread', { folder }),
   empty: (acct: string, folder: string) => post(acctPath(acct) + '/empty', { folder }),
+  quote: (acct: string, folder: string, uid: number) => get<Quote>(acctPath(acct) + '/quote' + qs({ folder, uid })),
+  openDraft: (acct: string, folder: string, uid: number) => get<DraftState>(acctPath(acct) + '/draft' + qs({ folder, uid })),
+  saveDraft: (acct: string, body: OutMail) => post<{ draftUid: number | null; folder: string; attachments: OutAttachment[] | null }>(acctPath(acct) + '/draft', body),
+  discard: (acct: string, draftUid?: number | null) => post(acctPath(acct) + '/discard', { draftUid: draftUid ?? null }),
+  send: (acct: string, body: OutMail) => post<{ ok: boolean; refused: Record<string, unknown> }>(acctPath(acct) + '/send', body),
+  schedule: (acct: string, body: OutMail & { sendAt: number }) => post<{ ok: boolean; id: number; sendAt: number }>(acctPath(acct) + '/schedule', body),
+  contacts: () => get<{ items: Contact[] }>('/contacts'),
+  directory: () => get<{ items: Account[] }>('/directory'),
+  /** Upload one file (raw body). Progress through XHR, which fetch cannot report. */
+  upload: (acct: string, file: File, onProgress?: (pct: number) => void) => new Promise<{ id: string; name: string; type: string; size: number }>((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open('POST', API + acctPath(acct) + '/upload');
+    x.setRequestHeader('X-ZM', '1');
+    x.setRequestHeader('X-File-Name', encodeURIComponent(file.name));
+    x.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
+    x.upload.onprogress = (e) => e.lengthComputable && onProgress?.(Math.round((e.loaded / e.total) * 100));
+    x.onload = () => {
+      let d: any = null;
+      try { d = JSON.parse(x.responseText); } catch { /* not JSON */ }
+      x.status >= 200 && x.status < 300 ? resolve(d) : reject(new ApiError(x.status, d?.detail || 'Upload failed'));
+    };
+    x.onerror = () => reject(new ApiError(0, 'Upload failed: you appear to be offline.'));
+    x.send(file);
+  }),
   attachmentUrl: (acct: string, folder: string, uid: number, part: number, inline = false) =>
     API + acctPath(acct) + '/attachment' + qs({ folder, uid, part, inline: inline ? 1 : 0 }),
 };

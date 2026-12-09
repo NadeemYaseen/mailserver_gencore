@@ -31,6 +31,7 @@ export function MailView({ route, acct }: { route: Route; acct: string }) {
   const reqId = useRef(0);
   const pane = settings.readingPane !== 'off';
   const curFolder = folders?.find((f) => f.name === folder);
+  const role = curFolder?.role;
   const isInbox = (curFolder?.role || (folder === 'INBOX' ? 'inbox' : '')) === 'inbox' && !q;
 
   const loadFolders = useCallback(() => {
@@ -56,6 +57,13 @@ export function MailView({ route, acct }: { route: Route; acct: string }) {
   useEffect(() => { setFolders(null); loadFolders(); }, [loadFolders]);
   useEffect(() => { setPage(0); setChecked(new Set()); setOpen(null); }, [acct, folder, q, tab, filter]);
   useEffect(() => { loadList(); }, [loadList]);
+
+  // after sending, Sent and Drafts change
+  useEffect(() => {
+    const on = () => { loadFolders(); if (role === 'sent' || role === 'drafts') loadList(true); };
+    addEventListener('gc-sent', on);
+    return () => removeEventListener('gc-sent', on);
+  });
 
   // quiet refresh every minute and when the window gets focus again
   useEffect(() => {
@@ -121,6 +129,7 @@ export function MailView({ route, acct }: { route: Route; acct: string }) {
   };
 
   const openRow = (it: ListItem) => {
+    if (role === 'drafts' && !q) { dispatchEvent(new CustomEvent('gc-compose', { detail: { acct, mode: 'draft', folder: it.folder || folder, uid: it.uid } })); return; }
     const thread = it.thread && it.thread.length > 1 ? it.thread : (it.count || 1) > 1 ? [it.uid] : undefined;
     setOpen({ folder: it.folder || folder, uid: it.uid, thread });
     if (!it.seen) { patch([it.uid], { seen: true, unread: 0 }); bumpUnread(-(it.unread || 1)); }
@@ -133,7 +142,6 @@ export function MailView({ route, acct }: { route: Route; acct: string }) {
   const allChecked = anyChecked && items.every((i) => checked.has(i.uid));
   const sel = target();
   const selItems = items.filter((i) => checked.has(i.uid));
-  const role = curFolder?.role;
 
   return (
     <>
