@@ -165,15 +165,17 @@ cmd_backup() {
     say "mail and data volumes -> $out/$name"
     local mounts=() v
     for v in "${VOLUMES[@]}"; do mounts+=(-v "${PROJECT}_$v:/vol/$v:ro"); done
+    # created inside the helper container as root: private from the start, then handed to whoever runs this
     docker run --rm --entrypoint /bin/bash "${mounts[@]}" -v "$stage:/stage:ro" -v "$out:/out" -v "$pf:/pass:ro" \
       "$(envval GENCORE_IMAGE_PREFIX)/init:$(envval GENCORE_VERSION)" -c '
         set -euo pipefail
-        tar -C /stage -cf - manifest.json settings.env db -C / vol | zstd -q -T0 -10 \
-          | gpg --batch --yes --pinentry-mode loopback --passphrase-file /pass --symmetric --cipher-algo AES256 -o "/out/$1"' _ "$name"
+        umask 077
+        tar -C /stage -cf - manifest.json settings.env db -C / --exclude="*.sock" vol | zstd -q -T0 -10 \
+          | gpg --batch --yes --quiet --pinentry-mode loopback --passphrase-file /pass --symmetric --cipher-algo AES256 -o "/out/$1"
+        chown "$2" "/out/$1"' _ "$name" "$(id -u):$(id -g)"
   else
     backup_server "$stage" "$out" "$pf"; return
   fi
-  chmod 600 "$out/$name"
   say "backup: $out/$name ($(du -h "$out/$name" | cut -f1))"
 }
 
