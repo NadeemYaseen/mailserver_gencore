@@ -33,6 +33,7 @@ GENCORE_PROJECT=$GENCORE_PROJECT
 0 9 * * 1 root gencore-in -u www-data panel php /opt/www/email-admin/report-cli.php >>/proc/1/fd/1 2>&1
 7 * * * * root gencore-in -u www-data panel php /opt/www/email-admin/usage-cli.php >/dev/null 2>&1
 40 3 * * * root gencore-purge-deleted >>/proc/1/fd/1 2>&1
+5 * * * * root gencore-cert-reload >>/proc/1/fd/1 2>&1
 15 0 * * * root logrotate -s /var/lib/gencore/logrotate.state /etc/gencore/logrotate.conf >>/proc/1/fd/1 2>&1
 CRON
 )
@@ -41,6 +42,7 @@ export GENCORE_DB_HOST=mariadb GENCORE_DB_USER=gencore_maint GENCORE_DB_PASSWORD
 export GENCORE_LIMITS_MAP=/var/lib/gencore/maps/gencore_limits.map
 wait_for mariadb 3306
 gencore-ratelimit-sync || log "first rate-limit sync failed (retried every minute)"
+gencore-cert-reload || true
 
 pids=()
 stop() { kill "${pids[@]}" 2>/dev/null || true; wait; exit 0; }

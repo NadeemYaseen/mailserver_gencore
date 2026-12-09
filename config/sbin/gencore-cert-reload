@@ -1,0 +1,16 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Reload Postfix and Dovecot when the TLS certificate has changed (Docker: run hourly by the controller; the web
+# container renews it). Single server: certbot's deploy hook does this instead.
+set -euo pipefail
+CERT=${TLS_CERT:-/etc/gencore/tls/fullchain.pem}
+STATE=/var/lib/gencore/cert.sha256
+[ -s "$CERT" ] || exit 0
+now=$(sha256sum "$CERT" | cut -d' ' -f1)
+[ "$(cat "$STATE" 2>/dev/null)" = "$now" ] && exit 0
+if [ -f "$STATE" ]; then
+  gencore-in postfix postfix reload
+  gencore-in dovecot doveadm reload
+  echo "certificate changed: postfix and dovecot reloaded"
+fi
+echo "$now" > "$STATE"

@@ -118,7 +118,7 @@ services:
     image: ${GENCORE_IMAGE_PREFIX:-gencore}/web:${GENCORE_VERSION:-dev}
     environment: { GENCORE_SERVICE: web }
     ports: ["80:80", "443:443"]
-    volumes: [certs:/etc/gencore/tls:ro, acme:/var/www/html]
+    volumes: [certs:/etc/gencore/tls, acme:/var/www/html, letsencrypt:/etc/letsencrypt]
     networks: { gencore: { ipv4_address: 172.30.0.10 } }
     depends_on: { init: { condition: service_completed_successfully }, webmail: { condition: service_started }, panel: { condition: service_started }, dav: { condition: service_started } }
 
@@ -135,6 +135,7 @@ services:
       - maps:/var/lib/gencore/maps
       - vmail:/var/vmail
       - guard-conf:/etc/fail2ban/jail.d
+      - certs:/etc/gencore/tls:ro
     depends_on: { init: { condition: service_completed_successfully } }
 
   guard:
@@ -163,6 +164,7 @@ volumes:
   maps: {}
   certs: {}
   acme: {}
+  letsencrypt: {}
   dav: {}
   clamav: {}
   webmail-data: {}

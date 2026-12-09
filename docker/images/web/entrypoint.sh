@@ -12,4 +12,24 @@ render nginx/snippets/zcom-mail-app-access.conf /etc/nginx/snippets/zcom-mail-ap
 install -d /var/www/html
 wait_file "$TLS_CERT"
 nginx -t -q
-exec nginx -g 'daemon off;'
+
+# Let's Encrypt (ACME=yes once DNS points here; the setup wizard switches it on). HTTP-01 through this nginx.
+acme() {
+  local names=("-d" "$MAIL_HOSTNAME") n
+  for n in ${ACME_EXTRA_NAMES:-}; do names+=("-d" "$n"); done
+  certbot certonly --webroot -w /var/www/html --non-interactive --agree-tos --keep-until-expiring \
+    -m "${ACME_EMAIL:-$ADMIN_EMAIL}" --cert-name gencore --expand "${names[@]}" ${ACME_STAGING:+--staging} || return 1
+  local live=/etc/letsencrypt/live/gencore
+  if ! cmp -s "$live/fullchain.pem" "$TLS_CERT"; then
+    install -m 0644 "$live/fullchain.pem" "$TLS_CERT.new" && install -m 0640 "$live/privkey.pem" "$TLS_KEY.new"
+    mv "$TLS_KEY.new" "$TLS_KEY" && mv "$TLS_CERT.new" "$TLS_CERT"
+    nginx -s reload
+    log "certificate installed for ${names[*]//-d /}"     # postfix/dovecot pick it up through the controller's hourly check
+  fi
+}
+nginx -g 'daemon off;' & ngx=$!
+trap 'kill $ngx 2>/dev/null; wait $ngx; exit 0' TERM INT
+if [ "${ACME:-no}" = yes ]; then
+  ( sleep 5; while true; do acme || log "certificate request failed; retrying in 12 h"; sleep 43200; done ) &
+fi
+wait $ngx

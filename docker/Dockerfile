@@ -10,7 +10,7 @@ ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8 PYTHONDONTWRITEBYTECODE=1
 RUN apt-get update && apt-get install -y --no-install-recommends python3 ca-certificates openssl tini \
     && rm -rf /var/lib/apt/lists/*
 COPY config/sbin/gencore-render /usr/local/sbin/gencore-render
-COPY config/python/gencore_site.py config/python/epgeo.py /usr/local/lib/python3/dist-packages/
+COPY config/python/gencore_site.py config/python/epgeo.py /usr/lib/python3/dist-packages/
 COPY config /usr/share/gencore/config
 COPY docker/defaults.env /usr/share/gencore/docker-defaults.env
 COPY docker/lib/gencore-entry.sh /usr/local/lib/gencore-entry.sh
@@ -112,6 +112,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* && rm -f /etc/cron.d/* /etc/cron.daily/*
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
 COPY config/sbin/ /usr/local/sbin/
+RUN chmod 0755 /usr/local/sbin/*
 COPY docker/controller/gencore-in /usr/local/bin/gencore-in
 # stand-ins at the paths the helpers call: the real programs run in their own containers
 COPY docker/controller/shims/postqueue docker/controller/shims/postsuper docker/controller/shims/postcat docker/controller/shims/sendmail /usr/sbin/
