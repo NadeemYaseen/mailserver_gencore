@@ -209,7 +209,8 @@ cmd_restore() {
   say "checking the backup"
   docker run --rm --entrypoint /bin/bash -v "$stage:/stage" -v "$file:/in:ro" -v "$pf:/pass:ro" "$img" -c '
     set -euo pipefail
-    gpg --batch --quiet --pinentry-mode loopback --passphrase-file /pass -d /in | zstd -q -d | tar -C /stage -xf - manifest.json settings.env db' \
+    gpg --batch --quiet --pinentry-mode loopback --passphrase-file /pass -d /in | zstd -q -d | tar -C /stage -xf - manifest.json settings.env db
+    chown -R "$1" /stage' _ "$(id -u):$(id -g)" \
     || die "cannot open the backup (wrong passphrase or damaged file); nothing was changed"
   [ -s "$stage/manifest.json" ] || die "not a GenCore backup (no manifest); nothing was changed"
   save_passphrase "$pf"       # a new server keeps the passphrase it was restored with
