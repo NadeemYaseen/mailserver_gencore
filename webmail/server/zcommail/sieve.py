@@ -238,7 +238,7 @@ def generate(st, acct):
             acts.append("fileinto :create %s%s;" % ("" if not flags else ":flags [%s] " % ", ".join(flags), q(dest or "INBOX")))
         if r["stop"]:
             acts.append("stop;")
-        out.append("# rule:[%s]" % r["name"].replace("]", ")").replace("\n", " "))
+        out.append("# rule:[%s]" % r["name"].replace("]", ")").replace("\r", " ").replace("\n", " "))
         out.append("if %s\n{\n%s\n}" % (test, "\n".join("\t" + x for x in acts)))
     out.append(END)
     return "\n".join(out), req

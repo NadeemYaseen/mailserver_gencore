@@ -44,9 +44,9 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 | F-03 | Settings source: DB `settings` + env; remove hard-coded domain/IPs/hosts in 18 files | Dev | L | |
 | F-04 | ~~**Sending limits enforced**~~ ✅ Rspamd plugin `gencore_limits` + `gencore-ratelimit-sync` (map + usage); tested rcpts/size/rate on demo | Dev | M | done 2026-12-09 |
 | F-05 | Retire iRedAPD leftovers (move `throttle` into `emailpanel`; drop `iredadmin`) | Dev | M | F-04 |
-| F-06 | Security review: panel (auth, CSRF, SQL, uploads), sudo helpers, webmail API | Dev | L | |
-| F-07 | Fix review findings (high/medium) | Dev | L | F-06 |
-| F-08 | WebAuthn: audit or replace with a maintained library | Dev | M | F-06 |
+| F-06 | ~~Security review~~ ✅ `docs/SECURITY-REVIEW.md` | Dev | L | done 2026-12-09 |
+| F-07 | ~~Fix review findings (high/medium)~~ ✅ all fixed; open items scheduled (F-09, F-10, F-03) | Dev | L | done 2026-12-09 |
+| F-08 | ~~WebAuthn audit~~ ✅ sound, kept (see SECURITY-REVIEW) | Dev | M | done 2026-12-09 |
 | F-09 | Password hashing SSHA512 → ARGON2ID, re-hash on login (Dovecot + panel + webmail change-password) | Dev | M | |
 | F-10 | Controller service (allow-listed actions, HMAC) replacing `email-panel-tool/-f2b/-mlmmj` | Dev | L | |
 | F-11 | ~~Hide the mailing-list UI~~ ✅ `FEATURE_MAILLISTS` (off) hides menu, domain card and page | Dev | S | done 2026-12-09 |
