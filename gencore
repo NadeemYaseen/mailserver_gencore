@@ -5,6 +5,9 @@
 #   ./gencore install [--hostname mail.example.com] [--email you@example.com] [--domain example.com] [--yes]
 #   ./gencore up | down | status | logs [service]
 #   ./gencore update                   new images (git pull first if you use git), migrations, health check, rollback
+#
+# Images are built here from this checkout, or pulled from a registry when GENCORE_IMAGE_PREFIX names one (set it for
+# install, e.g. GENCORE_IMAGE_PREFIX=ghcr.io/<owner>/gencore ./gencore install ...; released versions are signed).
 #   ./gencore dns                      the DNS records to publish
 #   ./gencore setup                    the link to the setup wizard (with its one-time code)
 #   ./gencore backup  [--out DIR] [--passphrase-file FILE]
@@ -34,6 +37,8 @@ envval() { { grep -m1 "^$1=" "$ENV" 2>/dev/null || true; } | cut -d= -f2-; }   #
 rnd() { openssl rand -hex 16; }
 version() { cat "$ROOT/VERSION" 2>/dev/null || echo dev; }
 docker_mode() { command -v docker >/dev/null 2>&1 && [ -f "$ENV" ]; }
+registry() { [[ "$(envval GENCORE_IMAGE_PREFIX)" == */* ]]; }   # published images (D-09) instead of local builds
+start_stack() { if registry; then "${DC[@]}" pull --quiet && "${DC[@]}" up -d --no-build; else "${DC[@]}" up -d --build; fi; }
 setenv() {   # setenv FILE KEY VALUE
   local v=$3; v=${v//\\/\\\\}; v=${v//#/\\#}; v=${v//&/\\&}
   if grep -q "^$2=" "$1"; then sed -i "s#^$2=.*#$2=$v#" "$1"; else echo "$2=$3" >> "$1"; fi
@@ -43,6 +48,7 @@ new_env() {   # .env from the example with fresh secrets
   (umask 077; cp "$D/.env.example" "$ENV.new")
   for k in "${SECRETS[@]}"; do setenv "$ENV.new" "$k" "$(rnd)"; done
   setenv "$ENV.new" GENCORE_VERSION "$(version)"
+  [ -z "${GENCORE_IMAGE_PREFIX:-}" ] || setenv "$ENV.new" GENCORE_IMAGE_PREFIX "$GENCORE_IMAGE_PREFIX"
   ! grep -q '=__[A-Z_]*__$' "$ENV.new" || die "internal: a secret was not filled"
 }
 save_passphrase() {   # the controller reads docker/backup.passphrase
@@ -105,7 +111,7 @@ cmd_install() {
   save_passphrase
   say "settings written to docker/.env; backup passphrase in docker/backup.passphrase (keep a copy elsewhere)"
 
-  "${DC[@]}" up -d --build
+  start_stack
   wait_ready || { "${DC[@]}" ps; die "the stack did not start; see ./gencore logs"; }
   say ""
   say "GenCore Mail is running. Finish the setup in your browser:"
@@ -143,9 +149,15 @@ cmd_update() {
     docker image inspect "$img" >/dev/null 2>&1 && docker tag "$img" "${img%:*}:previous"
   done
   if [ -d "$ROOT/.git" ] && [ "${GENCORE_NO_PULL:-0}" != 1 ]; then git -C "$ROOT" pull --ff-only; fi
-  "${DC[@]}" build && "${DC[@]}" up -d      # init runs the database migrations before the services start
+  if registry; then   # published images: move to the version of this checkout (a released tag)
+    setenv "$ENV" GENCORE_VERSION "$(version)"
+    "${DC[@]}" pull --quiet && "${DC[@]}" up -d --no-build
+  else
+    "${DC[@]}" build && "${DC[@]}" up -d      # init runs the database migrations before the services start
+  fi
   if wait_ready 60; then say "updated to $(version)"; return; fi
   say "health check failed: rolling back to the previous images" >&2
+  setenv "$ENV" GENCORE_VERSION "$ver"
   for svc in "${services[@]}"; do
     img="$(envval GENCORE_IMAGE_PREFIX)/$svc"
     docker image inspect "$img:previous" >/dev/null 2>&1 && docker tag "$img:previous" "$img:$ver"

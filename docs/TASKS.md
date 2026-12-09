@@ -84,7 +84,7 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 | D-08 | 🟡 Panel **Backup page** done (`panel/backup.php`: archives, download, test, delete, back up now, nightly schedule + retention, failure alert; `config/sbin/gencore-backup`). Left: **Update button**; off-site destinations (rclone/SFTP/S3) | Dev | L |
 | D-08b | ~~`gencore backup` → encrypted portable archive; `gencore restore`~~ ✅ tar+zstd+GPG AES-256 with manifest; same layout from a bare-metal server (tested on the dev server); restore checks the archive before wiping; CI: backup → wipe → restore keeps mail, DKIM, sign-in. Optional restic incremental: later | Dev | L |
 | D-08c | ~~Setup wizard: "Restore from backup" as first choice~~ ✅ upload or pick from `backups/`, check with the passphrase (shows host, date, messages, domain warnings), type RESTORE, live progress; CI: wrong passphrase changes nothing, restore brings data back | Dev | M |
-| D-09 | Image CI + signing, `ghcr.io/<org>/gencore-*` | Dev | M |
+| D-09 | ~~Image CI + signing, `ghcr.io/<org>/gencore-*`~~ ✅ `.github/workflows/release.yml`: on a tag `vX.Y.Z` (must match `VERSION`) runs the smoke test, then pushes all 10 images to `ghcr.io/<owner>/gencore/<service>:<version>` (+ `latest` for final releases), cosign keyless signatures; `./gencore install/update` pull instead of build when `GENCORE_IMAGE_PREFIX` names a registry (INSTALL.md). First real run: at the first release tag | Dev | M |
 | D-10 | Full install + restore test on the separate clean machine | You + Dev | M |
 | D-11 | Convert the dev server: final archive → remove bare-metal setup → `./gencore install` → restore | You + Ops | M |
 

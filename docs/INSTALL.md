@@ -30,6 +30,22 @@ Until DNS points at the server the certificate is self-signed (open the wizard b
 - Webmail: `https://mail.example.com/app/` (new app: `/app-next/`)
 - Admin panel: `https://mail.example.com/admin` (allowed networks: `ADMIN_ALLOW` in `docker/.env`)
 
+### From published images (no build on the server)
+
+Released versions are published to `ghcr.io/<owner>/gencore/<service>` and signed with cosign (keyless). Check out the
+release tag and point the installer at the registry:
+
+```sh
+git checkout v0.2.0
+GENCORE_IMAGE_PREFIX=ghcr.io/<owner>/gencore ./gencore install --hostname mail.example.com --email you@example.com
+cosign verify ghcr.io/<owner>/gencore/web:0.2.0 \
+  --certificate-identity-regexp 'https://github.com/<owner>/.*/release.yml@refs/tags/v.*' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+`./gencore update` after `git checkout <newer tag>` pulls that version's images (and rolls back if they do not start).
+For a private repository, `docker login ghcr.io` first.
+
 ## Everyday commands
 | Command | What it does |
 |---|---|
