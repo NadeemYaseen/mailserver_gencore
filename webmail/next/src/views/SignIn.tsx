@@ -1,14 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Sign-in: brand panel on the left (a strip on phones), the form on the right. Same layout family as the admin panel's sign-in.
+// Sign-in for mailbox users: the first app's centred card, refined (soft brand background, show password, what is included).
 import { useState } from 'preact/hooks';
 import { api, ApiError, type Brand, type Me } from '../api';
 import { Icon } from '../icons';
-
-const FEATURES = [
-  { icon: 'mail', title: 'Mail that arrives as it happens', text: 'New messages appear in a second, with snooze, send later and undo send.' },
-  { icon: 'calendar', title: 'Calendar and contacts included', text: 'Meetings, invitations and the company directory, synced to your phone.' },
-  { icon: 'shield', title: 'On your organisation’s own server', text: 'Your mail stays here: encrypted connections, spam and virus filtering.' },
-];
 
 export function SignIn({ brand, onSignedIn }: { brand: Brand | null; onSignedIn: (m: Me) => void }) {
   const [email, setEmail] = useState('');
@@ -33,27 +27,16 @@ export function SignIn({ brand, onSignedIn }: { brand: Brand | null; onSignedIn:
 
   return (
     <div class="signin">
-      <aside class="signin-brand">
-        <div class="sb-logo">
-          <img src={import.meta.env.BASE_URL + 'logo.svg'} alt="" width={36} height={36} />
-          <div><strong>{app}</strong><span>{brand?.org || 'GenCore'}</span></div>
-        </div>
-        <div class="sb-main">
-          <h2>Your mail, calendar and contacts in one place</h2>
-          <ul>
-            {FEATURES.map((f) => (
-              <li key={f.icon}><span class="sb-ic"><Icon name={f.icon} size={18} /></span><div><strong>{f.title}</strong><span>{f.text}</span></div></li>
-            ))}
-          </ul>
-        </div>
-        <p class="sb-foot"><span class="sb-dot" aria-hidden="true" />{location.hostname} · secure connection</p>
-        <span class="sb-ring r1" aria-hidden="true" /><span class="sb-ring r2" aria-hidden="true" />
-      </aside>
-
-      <main class="signin-pane">
+      <span class="si-glow g1" aria-hidden="true" /><span class="si-glow g2" aria-hidden="true" />
+      <main class="signin-card">
         <form class="signin-form" onSubmit={submit}>
-          <h1>Sign in</h1>
-          <p class="muted">Use your work email address and mail password.</p>
+          <div class="signin-head">
+            <img src={import.meta.env.BASE_URL + 'logo.svg'} alt="" width={48} height={48} />
+            <div>
+              <h1>{app}</h1>
+              <p class="muted">Sign in with your work email</p>
+            </div>
+          </div>
           <label class="field">
             <span>Email address</span>
             <input type="email" autocomplete="username" required autofocus placeholder={'name@' + domain}
@@ -73,12 +56,15 @@ export function SignIn({ brand, onSignedIn }: { brand: Brand | null; onSignedIn:
           </label>
           {err && <div class="form-err" role="alert">{err}</div>}
           <button class="btn primary block lg" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
-          <p class="signin-foot muted">
-            {new Date().toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}
-            {brand?.support && <> · Need help? <a href={'mailto:' + brand.support}>{brand.support}</a></>}
-          </p>
         </form>
+        <div class="signin-apps" aria-label="Included">
+          <span><Icon name="mail" size={16} />Mail</span><span><Icon name="calendar" size={16} />Calendar</span><span><Icon name="people" size={16} />Contacts</span>
+        </div>
       </main>
+      <p class="signin-foot muted">
+        For {brand?.org || 'GenCore'} mailboxes{brand?.support && <> · Need help? <a href={'mailto:' + brand.support}>{brand.support}</a></>}
+        <br /><span class="si-secure"><Icon name="shield" size={13} />Secure connection to {location.hostname}</span>
+      </p>
     </div>
   );
 }
