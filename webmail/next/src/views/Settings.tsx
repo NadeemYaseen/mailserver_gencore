@@ -13,7 +13,7 @@ import { notifyState, setNotifications } from '../push';
 const SECTIONS: [string, string][] = [
   ['accounts', 'Accounts'], ['signatures', 'Signatures'], ['writing', 'Writing'], ['autoreply', 'Automatic replies'], ['rules', 'Rules'],
   ['junk', 'Junk email'], ['appearance', 'Appearance'], ['notifications', 'Notifications'], ['phones', 'Phones & other apps'],
-  ['apppasswords', 'App passwords'],
+  ['twostep', 'Two-step sign-in'], ['apppasswords', 'App passwords'],
 ];
 
 export function SettingsDialog({ section, back }: { section: string; back: string }) {
@@ -43,6 +43,7 @@ export function SettingsDialog({ section, back }: { section: string; back: strin
             {cur === 'appearance' && <Appearance />}
             {cur === 'notifications' && <Notifications />}
             {cur === 'phones' && <Phones />}
+            {cur === 'twostep' && <TwoStep />}
             {cur === 'apppasswords' && <AppPasswords />}
           </div>
         </div>
@@ -116,15 +117,18 @@ function ChangePassword({ email, onDone }: { email: string; onDone: () => void }
 function AddAccount({ onDone }: { onDone: () => void }) {
   const { toast, refreshMe } = useApp();
   const [email, setEmail] = useState(''); const [pw, setPw] = useState(''); const [busy, setBusy] = useState(false);
+  const [code, setCode] = useState(''); const [needCode, setNeedCode] = useState(false);
   const submit = async (e: Event) => {
     e.preventDefault(); setBusy(true);
-    try { await api.addAccount(email.trim(), pw); await refreshMe(); toast('Account added'); onDone(); } catch (x) { toast(err(x)); } finally { setBusy(false); }
+    try { await api.addAccount(email.trim(), pw, code); await refreshMe(); toast('Account added'); onDone(); }
+    catch (x) { if (x instanceof ApiError && x.status === 428) setNeedCode(true); else toast(err(x)); } finally { setBusy(false); }
   };
   return (
     <form class="set-card" onSubmit={submit}>
       <strong>Add another mailbox</strong>
       <label class="field"><span>Email address</span><input type="email" required autoFocus value={email} onInput={(e) => setEmail((e.target as HTMLInputElement).value)} /></label>
       <label class="field"><span>Password</span><input type="password" required value={pw} onInput={(e) => setPw((e.target as HTMLInputElement).value)} /></label>
+      {needCode && <label class="field"><span>Code from the authenticator app</span><input inputMode="numeric" autocomplete="one-time-code" required autoFocus value={code} onInput={(e) => setCode((e.target as HTMLInputElement).value)} /></label>}
       <div class="ev-actions"><button class="btn primary" disabled={busy}>{busy ? 'Checking…' : 'Add'}</button><button type="button" class="btn outline" onClick={onDone}>Cancel</button></div>
     </form>
   );
@@ -421,6 +425,56 @@ function AppPasswords() {
         <label class="field"><span>New app password for</span><input required maxLength={100} placeholder="e.g. iPhone, Outlook at the office" value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} /></label>
         <div class="ev-actions"><button class="btn primary" disabled={busy}>{busy ? 'Making…' : 'Make app password'}</button></div>
       </form>}
+    </Section>
+  );
+}
+
+// ── two-step sign-in (M-04) ──
+function TwoStep() {
+  const { me, toast } = useApp();
+  const [acct, setAcct] = useState(me.primary);
+  const [st, setSt] = useState<{ enabled: boolean; since: number; recovery_left: number } | null>(null);
+  const [setup, setSetup] = useState<{ secret: string; uri: string; qr: string } | null>(null);
+  const [codes, setCodes] = useState<string[] | null>(null);
+  const [code, setCode] = useState(''); const [busy, setBusy] = useState(false); const [off, setOff] = useState(false);
+  const load = () => api.twofa(acct).then(setSt).catch((e) => toast(err(e)));
+  useEffect(() => { setSt(null); setSetup(null); setCodes(null); setOff(false); setCode(''); load(); }, [acct]);
+  const run = async (fn: () => Promise<void>) => { setBusy(true); try { await fn(); } catch (x) { toast(err(x)); } finally { setBusy(false); } };
+  return (
+    <Section title="Two-step sign-in" intro="After your password, this app also asks for a code from an authenticator app on your phone (Google Authenticator, Microsoft Authenticator, 2FAS, …). Someone who learns your password still cannot sign in here.">
+      {me.accounts.length > 1 && <label class="field"><span>Mailbox</span>
+        <select value={acct} onChange={(e) => setAcct((e.target as HTMLSelectElement).value)}>{me.accounts.map((a) => <option key={a.email} value={a.email}>{a.email}</option>)}</select></label>}
+      {st === null ? <p class="muted sm">Loading…</p> : codes ? (
+        <div class="set-card" role="status">
+          <strong>Two-step sign-in is on. Save these recovery codes</strong>
+          <p class="sm">Each works once, if your phone is lost. Keep them somewhere safe (printed, or in a password manager). They are shown only now.</p>
+          <pre class="mono" style={{ userSelect: 'all', columns: 2 }}>{codes.join('\n')}</pre>
+          <div class="ev-actions"><button class="btn outline" onClick={() => { navigator.clipboard?.writeText(codes.join('\n')).then(() => toast('Copied'), () => {}); }}>Copy</button>
+            <button class="btn primary" onClick={() => { setCodes(null); load(); }}>I saved them</button></div>
+        </div>
+      ) : st.enabled ? (
+        <div class="set-card">
+          <div class="acct-row"><div class="grow"><strong>On</strong> <span class="pill info">since {new Date(st.since * 1000).toLocaleDateString()}</span>
+            <div class="muted sm">{st.recovery_left} recovery code{st.recovery_left === 1 ? '' : 's'} left.</div></div>
+            {!off && <button class="btn sm ghost danger-text" onClick={() => setOff(true)}>Turn off</button>}</div>
+          {off && <form class="set-sub" onSubmit={(e) => { e.preventDefault(); run(async () => { await api.twofaDisable(acct, code); toast('Two-step sign-in is off'); setOff(false); setCode(''); load(); }); }}>
+            <label class="field"><span>Code from the app (or a recovery code) to confirm</span><input inputMode="numeric" autocomplete="one-time-code" required value={code} onInput={(e) => setCode((e.target as HTMLInputElement).value)} /></label>
+            <div class="ev-actions"><button class="btn primary" disabled={busy}>Turn off</button><button type="button" class="btn outline" onClick={() => setOff(false)}>Cancel</button></div></form>}
+        </div>
+      ) : setup ? (
+        <form class="set-card" onSubmit={(e) => { e.preventDefault(); run(async () => { const r = await api.twofaConfirm(acct, code); setCodes(r.recovery); setSetup(null); setCode(''); }); }}>
+          <strong>1. Scan this with your authenticator app</strong>
+          {setup.qr ? <div class="qr" style={{ width: 200, background: '#fff', padding: 8, borderRadius: 8 }} dangerouslySetInnerHTML={{ __html: setup.qr }} /> : null}
+          <p class="sm">Or enter this key by hand: <code style={{ userSelect: 'all' }}>{setup.secret}</code> (time-based). On this phone: <a href={setup.uri}>open in an authenticator app</a>.</p>
+          <strong>2. Enter the 6-digit code it shows</strong>
+          <label class="field"><span>Code</span><input inputMode="numeric" autocomplete="one-time-code" required maxLength={6} value={code} onInput={(e) => setCode((e.target as HTMLInputElement).value)} /></label>
+          <div class="ev-actions"><button class="btn primary" disabled={busy}>Turn on</button><button type="button" class="btn outline" onClick={() => setSetup(null)}>Cancel</button></div>
+        </form>
+      ) : (
+        <div class="set-card"><div class="acct-row"><div class="grow"><strong>Off</strong><div class="muted sm">Only your password protects this mailbox here.</div></div>
+          <button class="btn primary" disabled={busy} onClick={() => run(async () => { setSetup(await api.twofaStart(acct)); setCode(''); })}>Turn on</button></div>
+          <p class="muted sm">Phones and mail programs keep using your mailbox password (or an app password): they are not asked for codes. The older app at /app cannot ask for a code: use this app once it is on.</p></div>
+      )}
     </Section>
   );
 }

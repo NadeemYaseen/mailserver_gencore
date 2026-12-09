@@ -17,7 +17,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
-from . import __version__, autoconfig, auth, calendars, compose, config, contacts, dav, db, events, icons, imap, mime, push, scheduled, sieve
+from . import __version__, autoconfig, auth, twofa, calendars, compose, config, contacts, dav, db, events, icons, imap, mime, push, scheduled, sieve
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 API = "/app/api"
@@ -128,6 +128,19 @@ class LoginIn(BaseModel):
     email: str
     password: str
     remember: bool = False
+    code: str = ""        # two-step sign-in code, when the mailbox has it on (M-04)
+
+
+def _second_step(email, code, ip):
+    """After the right password: the authenticator (or recovery) code, for mailboxes with two-step sign-in on."""
+    if not twofa.enabled(email):
+        return
+    if not code.strip():
+        raise HTTPException(428, "Enter the 6-digit code from your authenticator app")
+    if not twofa.verify(email, code):
+        auth.record_attempt(email, ip, False)
+        auth.log("failed-2fa", email, ip)
+        raise HTTPException(401, "That code is not right")
 
 
 def _verify(email, password, ip):
@@ -161,6 +174,42 @@ def _is_app_password(email, password):
                       (email, password)) is not None
     except Exception:  # noqa: BLE001 - table missing (migration 0004 not applied): no app passwords exist
         return False
+
+
+class CodeIn(BaseModel):
+    code: str
+
+
+@app.get(API + "/a/{acct}/2fa")
+def twofa_status(sa=Depends(account)):
+    return twofa.status(sa[1])
+
+
+@app.post(API + "/a/{acct}/2fa/start")
+def twofa_start(sa=Depends(account)):
+    try:
+        return twofa.start(sa[1])
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post(API + "/a/{acct}/2fa/confirm")
+def twofa_confirm(body: CodeIn, request: Request, sa=Depends(account)):
+    try:
+        codes = twofa.confirm(sa[1], body.code)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    auth.log("2fa-on", sa[1], client_ip(request))
+    return {"ok": True, "recovery": codes}
+
+
+@app.post(API + "/a/{acct}/2fa/disable")
+def twofa_disable(body: CodeIn, request: Request, sa=Depends(account)):
+    if not twofa.verify(sa[1], body.code):
+        raise HTTPException(400, "That code is not right")
+    twofa.disable(sa[1])
+    auth.log("2fa-off", sa[1], client_ip(request))
+    return {"ok": True}
 
 
 class AppPasswordIn(BaseModel):
@@ -213,6 +262,7 @@ def brand():
 def login(body: LoginIn, request: Request, response: Response):
     email, ip = body.email.strip().lower(), client_ip(request)
     _verify(email, body.password, ip)
+    _second_step(email, body.code, ip)
     _upgrade_hash(email, body.password, ip)
     cookie, life = auth.create(email, body.password, ip, request.headers.get("user-agent"), body.remember)
     auth.log("login", email, ip)
@@ -335,6 +385,7 @@ def put_settings(body: SettingsIn, s=Depends(session)):
 class AccountIn(BaseModel):
     email: str
     password: str
+    code: str = ""
 
 
 class PasswordIn(BaseModel):
@@ -462,6 +513,7 @@ def add_account(body: AccountIn, request: Request, s=Depends(session)):
     if email in s.accounts:
         raise HTTPException(409, "This account is already added")
     _verify(email, body.password, client_ip(request))
+    _second_step(email, body.code, client_ip(request))
     auth.add_account(s, email, body.password)
     auth.log("account-added", email, client_ip(request), "by=%s" % s.primary)
     return me_payload(auth.load(request.cookies.get(config.COOKIE_NAME)))

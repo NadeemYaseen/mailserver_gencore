@@ -59,7 +59,7 @@ FROM base AS webmail
 RUN apt-get update && apt-get install -y --no-install-recommends \
       python3-fastapi python3-uvicorn python3-pymysql python3-cryptography python3-http-ece python3-py-vapid \
       python3-imapclient python3-icalendar python3-recurring-ical-events python3-vobject python3-nh3 python3-argon2 \
-      python3-pydantic python3-starlette python3-multipart \
+      python3-pydantic python3-starlette python3-multipart qrencode \
     && rm -rf /var/lib/apt/lists/*
 COPY webmail/server/zcommail /opt/gencore/webmail/zcommail
 COPY docker/images/webmail/entrypoint.sh /entrypoint.sh
@@ -68,7 +68,7 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=30s CMD python3 -c "impor
 # ── admin panel (PHP-FPM) ─────────────────────────────────────────────────────────────────────────────────────
 FROM base AS panel
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      php8.4-fpm php8.4-mysql php8.4-curl php8.4-mbstring php8.4-intl php8.4-xml php8.4-zip php8.4-gmp \
+      php8.4-fpm php8.4-mysql php8.4-curl php8.4-mbstring php8.4-intl php8.4-xml php8.4-zip php8.4-gmp qrencode \
     && rm -rf /var/lib/apt/lists/* \
     && sed -i 's#^listen = .*#listen = 9000#; s#^;clear_env = no#clear_env = no#' /etc/php/8.4/fpm/pool.d/www.conf \
     && sed -i 's#^error_log = .*#error_log = /proc/self/fd/2#' /etc/php/8.4/fpm/php-fpm.conf

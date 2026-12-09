@@ -11,6 +11,8 @@ export function SignIn({ brand, onSignedIn }: { brand: Brand | null; onSignedIn:
   const [remember, setRemember] = useState(true);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [code, setCode] = useState('');
+  const [needCode, setNeedCode] = useState(false);   // two-step sign-in: the password was right, now the code
   const domain = brand?.domains?.[0] || 'example.com';
   const app = brand?.app || 'GenCore Mail';
 
@@ -18,10 +20,12 @@ export function SignIn({ brand, onSignedIn }: { brand: Brand | null; onSignedIn:
     e.preventDefault();
     setBusy(true); setErr('');
     try {
-      onSignedIn(await api.login(email.trim(), password, remember));
+      onSignedIn(await api.login(email.trim(), password, remember, needCode ? code : ''));
     } catch (x) {
+      if (x instanceof ApiError && x.status === 428) { setNeedCode(true); setCode(''); return; }
       setErr(x instanceof ApiError ? x.message : 'Sign-in failed.');
-      setPassword('');
+      if (needCode && x instanceof ApiError && x.status === 401 && /code/.test(x.message)) { setCode(''); return; }
+      setPassword(''); setNeedCode(false); setCode('');
     } finally { setBusy(false); }
   };
 
@@ -37,6 +41,17 @@ export function SignIn({ brand, onSignedIn }: { brand: Brand | null; onSignedIn:
               <p class="muted">Sign in with your work email</p>
             </div>
           </div>
+          {needCode ? <>
+          <p class="muted">Two-step sign-in is on for <strong>{email.trim()}</strong>. Enter the code from your authenticator app, or one of your recovery codes.</p>
+          <label class="field">
+            <span>Code</span>
+            <input inputMode="numeric" autocomplete="one-time-code" required autofocus maxLength={12} placeholder="123456"
+              value={code} onInput={(e) => setCode((e.target as HTMLInputElement).value)} />
+          </label>
+          {err && <div class="form-err" role="alert">{err}</div>}
+          <button class="btn primary block lg" disabled={busy}>{busy ? 'Checking…' : 'Sign in'}</button>
+          <button type="button" class="btn ghost block" onClick={() => { setNeedCode(false); setPassword(''); setErr(''); }}>Back</button>
+          </> : <>
           <label class="field">
             <span>Email address</span>
             <input type="email" autocomplete="username" required autofocus placeholder={'name@' + domain}
@@ -56,6 +71,7 @@ export function SignIn({ brand, onSignedIn }: { brand: Brand | null; onSignedIn:
           </label>
           {err && <div class="form-err" role="alert">{err}</div>}
           <button class="btn primary block lg" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+          </>}
         </form>
         <div class="signin-apps" aria-label="Included">
           <span><Icon name="mail" size={16} />Mail</span><span><Icon name="calendar" size={16} />Calendar</span><span><Icon name="people" size={16} />Contacts</span>

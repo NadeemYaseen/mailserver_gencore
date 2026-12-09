@@ -169,6 +169,28 @@ id=$(wj "https://$HOST/app/api/a/$USER1/app-passwords" | python3 -c 'import json
 wj -X DELETE "https://$HOST/app/api/a/$USER1/app-passwords/$id" >/dev/null
 imap_ok "$APW" && fail "a removed app password still works"
 echo "app passwords ok"
+# two-step sign-in (M-04): turn on with a TOTP code, sign-in then needs a code (recovery codes work once), turn off
+r=$(wj -X POST "https://$HOST/app/api/a/$USER1/2fa/start")
+grep -F '<svg' >/dev/null <<<"$r" || fail "2FA setup has no QR code: ${r:0:200}"
+SECRET=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["secret"].replace(" ", ""))' "$r")
+totp() { python3 -c 'import base64,hmac,hashlib,struct,sys,time
+k=base64.b32decode(sys.argv[1]+"="*(-len(sys.argv[1])%8)); h=hmac.new(k,struct.pack(">Q",int(time.time())//30),hashlib.sha1).digest(); o=h[19]&15
+print("%06d"%((struct.unpack(">I",h[o:o+4])[0]&0x7fffffff)%1000000))' "$1"; }
+r=$(wj -X POST -d "{\"code\":\"$(totp "$SECRET")\"}" "https://$HOST/app/api/a/$USER1/2fa/confirm")
+mapfile -t REC < <(python3 -c 'import json,sys; print("\n".join(json.loads(sys.argv[1])["recovery"]))' "$r" 2>/dev/null) || true
+[ ${#REC[@]} -eq 10 ] || fail "2FA not turned on: $r"
+login() {   # sign-in status code; waits out nginx's sign-in rate limit (10/min, burst 5)
+  local c; for _ in 1 2 3 4 5 6; do
+    c=$(code -X POST -H 'X-ZM: 1' -H 'Content-Type: application/json' -d "{\"email\":\"$USER1\",\"password\":\"$PASS\",\"code\":\"$1\"}" "https://$HOST/app/api/login")
+    [ "$c" = 429 ] || break; sleep 7
+  done; echo "$c"; }
+[ "$(login '')" = 428 ] || fail "sign-in without the code was not stopped"
+[ "$(login 000000)" = 401 ] || fail "a wrong code was accepted"
+[ "$(login "${REC[0]}")" = 200 ] || fail "a recovery code did not work"
+[ "$(login "${REC[0]}")" = 401 ] || fail "a recovery code worked twice"
+r=$(wj -X POST -d "{\"code\":\"${REC[1]}\"}" "https://$HOST/app/api/a/$USER1/2fa/disable"); grep '"ok":true' >/dev/null <<<"$r" || fail "2FA not turned off: $r"
+[ "$(login '')" = 200 ] || fail "sign-in still asks for a code after turning 2FA off"
+echo "two-step sign-in ok"
 rm -f "$WJ"
 dav=$(code -u "$USER1:$PASS" -X PROPFIND -H 'Depth: 0' "https://$HOST/dav/$USER1/")
 [ "$dav" = 207 ] || fail "CalDAV (HTTP $dav)"
