@@ -73,11 +73,13 @@ location ^~ /app/ {
     add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
 }
 
-# CalDAV / CardDAV (Radicale) for ZCOM Mail, phones and Thunderbird; same mail passwords. Office only for now.
+# CalDAV / CardDAV (Radicale) for GenCore Mail, phones and Thunderbird; same mail passwords.
+# Public since 2026-12-09: protected by Radicale auth (2 s delay on failure), fail2ban jail gencore-dav and a rate limit.
 location = /.well-known/caldav  { return 301 /dav/; }
 location = /.well-known/carddav { return 301 /dav/; }
 location ^~ /dav/ {
-    include /etc/nginx/snippets/gencore-admin-allow.conf; allow 127.0.0.1; allow ::1; deny all;
+    limit_req zone=gencore_dav burst=60 nodelay;
+    limit_req_status 429;
     proxy_pass http://127.0.0.1:5232/;
     proxy_set_header X-Script-Name /dav;
     proxy_set_header Host $host;

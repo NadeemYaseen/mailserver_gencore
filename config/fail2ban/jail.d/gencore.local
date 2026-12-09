@@ -1,5 +1,5 @@
 [DEFAULT]
-ignoreip  = 127.0.0.1/8 ::1 192.168.0.0/16 10.0.0.0/8 172.16.0.0/12 103.151.46.0/23 2400:3fa0::/32
+ignoreip    = 127.0.0.1/8 ::1 192.168.0.0/16 10.0.0.0/8 172.16.0.0/12
 banaction = nftables-multiport
 bantime   = 3600
 findtime  = 600
@@ -35,3 +35,13 @@ findtime = 3600
 bantime  = 86400
 action   = nftables-multiport[name=zcom-mail, port="80,443", protocol=tcp]
            banned_db[name=zcom-mail, port="80,443", protocol=tcp]
+
+[gencore-dav]
+enabled  = true
+filter   = gencore-dav
+backend  = systemd
+maxretry = 10
+findtime = 3600
+bantime  = 86400
+action   = nftables-multiport[name=gencore-dav, port="80,443", protocol=tcp]
+           banned_db[name=gencore-dav, port="80,443", protocol=tcp]

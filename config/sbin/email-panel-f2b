@@ -17,12 +17,12 @@ import sys
 
 F2B = "/usr/bin/fail2ban-client"
 NFT = "/usr/sbin/nft"
-JAIL_LOCAL = "/etc/fail2ban/jail.local"
+JAIL_LOCAL = "/etc/fail2ban/jail.d/gencore.local"
 
 # Never allow these to be banned from the GUI (office, own servers, private, CGNAT).
 PROTECTED = [ipaddress.ip_network(n) for n in (
     "127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
-    "100.64.0.0/10", "103.151.46.0/23", "2400:3fa0:0:100::/56", "2400:3fa0:0:200::/56", "157.20.147.0/24", "125.62.90.0/24",
+    "100.64.0.0/10",
 )]
 
 
@@ -123,7 +123,7 @@ def parse_net(s):
 
 
 def write_ignoreip(nets):
-    """Rewrite the ignoreip line in jail.local (backup first), test config, roll back on error."""
+    """Rewrite the ignoreip line in JAIL_LOCAL (backup first), test config, roll back on error."""
     import shutil
     import time as _t
     with open(JAIL_LOCAL, encoding="utf-8") as f:
@@ -136,7 +136,7 @@ def write_ignoreip(nets):
             found = True
             break
     if not found:
-        fail("ignoreip line not found in jail.local")
+        fail("ignoreip line not found in " + JAIL_LOCAL)
     bak = "%s.bak-panel-%s" % (JAIL_LOCAL, _t.strftime("%Y%m%d-%H%M%S"))
     shutil.copy2(JAIL_LOCAL, bak)
     with open(JAIL_LOCAL, "w", encoding="utf-8") as f:
@@ -197,8 +197,13 @@ def ignore_change(action, raw):
             except ValueError:
                 return x
         write_ignoreip([x for x in cur if normz(x) != cidr])
+        # fail2ban keeps a single host without its /32 or /128, so try every spelling
+        forms = {norm[cidr], cidr}
+        if net.prefixlen == net.max_prefixlen:
+            forms.add(str(net.network_address))
         for j in jails():
-            run([F2B, "set", j, "delignoreip", norm[cidr]])
+            for f in forms:
+                run([F2B, "set", j, "delignoreip", f])
         out({"ok": True, "message": "Removed %s from the whitelist (applied to all jails, no restart)." % cidr})
 
 

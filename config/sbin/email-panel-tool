@@ -29,11 +29,11 @@ DAYS_ALLOWED = {1, 3, 7, 14, 35}
 EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+=-]{1,64}@[A-Za-z0-9.-]{1,190}\.[A-Za-z]{2,24}$")
 TERM_RE = re.compile(r"^[A-Za-z0-9@._+=:-]{3,200}$")
 
-OFFICE = [ipaddress.ip_network(n) for n in ("103.151.46.0/23", "2400:3fa0:0:100::/56", "2400:3fa0:0:200::/56")]
+OFFICE = [ipaddress.ip_network(n) for n in ("192.168.0.0/16", "163.61.136.162/32", "223.123.10.70/32")]  # TODO F-03: from settings
 MS_CLOUD = [ipaddress.ip_network(n) for n in (
     "40.92.0.0/15", "40.96.0.0/13", "40.104.0.0/15", "40.107.0.0/16",
     "52.96.0.0/14", "52.100.0.0/14", "104.47.0.0/17", "2603:1000::/24")]
-LOCAL = [ipaddress.ip_network(n) for n in ("127.0.0.0/8", "::1/128", "157.20.147.248/32")]
+LOCAL = [ipaddress.ip_network(n) for n in ("127.0.0.0/8", "::1/128")]
 CGNAT = [ipaddress.ip_network("100.64.0.0/10")]
 # The offline GeoIP DB is stale for some re-assigned blocks (it says Brazil for Jazz's 187.78.128.0/19).
 KNOWN = [(ipaddress.ip_network(n), label) for n, label in (

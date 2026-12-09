@@ -21,6 +21,8 @@ const P2_JAILS = [
     'roundcube'       => ['Webmail sign-in', 'Wrong passwords on webmail'],
     'nginx-http-auth' => ['Web password prompts', 'Wrong passwords on protected web pages'],
     'pregreet'        => ['Spam bots', 'Servers that talk before being greeted (a spam-bot trait)'],
+    'zcom-mail'       => ['Webmail sign-in', 'Wrong passwords on GenCore Mail (web app)'],
+    'gencore-dav'     => ['Calendar & contacts sync', 'Wrong passwords on CalDAV / CardDAV (phones, Thunderbird)'],
 ];
 
 function until2(?int $ts): string {
@@ -410,9 +412,9 @@ function scope_rejects(array $rej): array {
 }
 
 // ── DMARC (shared by dmarc.php and the weekly report) ──
-/** The office network: IPv4 /23 plus the two IPv6 /56s the MX10K routes to the office router (2400:3fa0::1:2). */
+/** The office networks and this server's public IP. TODO F-03: move to settings. */
 const OFFICE_NETS = ['192.168.0.0/16', '163.61.136.162/32', '223.123.10.70/32'];
-const DMARC_OURS = ['157.20.147.0/24', '157.20.146.0/24', '103.151.46.0/23', '2400:3fa0::e248/128'];
+const DMARC_OURS = ['163.61.136.162/32'];
 const DMARC_FWD = '/Google|Microsoft|Outlook|Yahoo|Oath|Zoho|Apple|iCloud|Mimecast|Proofpoint|Barracuda|Cisco|IronPort|Amazon|Fastmail|GMX|Yandex|mail\.ru/i';
 
 /** One sending source (source_ip, src, n, ok) -> [class, label]: ok = our server, i = relayed and passes, w = forwarded, b = unknown. */
@@ -444,7 +446,7 @@ function dmarc_summary(int $from, int $to): array {
  */
 function dns_assess(string $d, ?array $x): array {
     $x = $x ?? [];
-    $mailips = array_keys($x['ptr'] ?? []); if (!$mailips) $mailips = ['157.20.147.248'];
+    $mailips = array_keys($x['ptr'] ?? []); if (!$mailips) $mailips = ['163.61.136.162'];
     $helo = 'mail.azzmedical.info';
     $rows = [];
     // MX

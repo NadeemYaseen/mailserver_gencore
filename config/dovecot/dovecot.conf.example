@@ -1,8 +1,8 @@
 # Gen Core mail server (azzmedical.info) - Dovecot 2.4, built 2026-12-07 from the ZCOM config
 dovecot_config_version = 2.4.0
 dovecot_storage_version = 2.4.0
-default_client_limit = 4096
-default_process_limit = 500
+default_client_limit = 10240
+default_process_limit = 2000
 default_vsz_limit = unlimited
 listen = * [::]
 protocols = pop3 imap sieve lmtp

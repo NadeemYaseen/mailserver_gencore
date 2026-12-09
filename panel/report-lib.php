@@ -182,7 +182,7 @@ function rpt_build(string $mode = 'week'): array {
         $repcard = '<div style="font-size:13px;color:#182433;margin:0 0 8px"><b>' . $n($d['rep']['n']) . '</b> deliveries to <b>' . $n($d['rep']['domains']) . '</b> domains were refused because of this server&rsquo;s sending reputation or a blocklist ('
             . rpt_delta($d['rep']['n'], (int)$d['rep_prev'], true) . ').</div>'
             . $tbl(['Receiving domain', 'Refused', 'What they said'], array_map(fn($r) => [$e($r['dom']), $n($r['n']), '<span style="color:#667382;font-size:12px">' . $e($why($r['why'])) . '</span>'], $d['rep']['rows']), [1 => 'right'], [0 => '30%', 1 => '10%'])
-            . '<div style="font-size:12px;color:#667382;margin-top:8px">Usually caused by a burst of bulk or spam mail (a stolen password, a mass mailing). Avoid bulk sending from this server; it recovers after 1–2 weeks of normal, clean volume. Check 157.20.147.248 at talosintelligence.com.</div>';
+            . '<div style="font-size:12px;color:#667382;margin-top:8px">Usually caused by a burst of bulk or spam mail (a stolen password, a mass mailing). Avoid bulk sending from this server; it recovers after 1–2 weeks of normal, clean volume. Check 163.61.136.162 at talosintelligence.com.</div>';
     } else {
         $repcard = '<div style="font-size:13px;color:#2fb344"><b>Good:</b> <span style="color:#182433">no receiving server refused our mail for reputation or blocklist reasons.</span></div>';
     }

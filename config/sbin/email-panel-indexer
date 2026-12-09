@@ -299,7 +299,7 @@ def dig(name, rtype, server=None):
 
 
 def dnsbl_check():
-    ip = "157.20.147.248"
+    ip = "163.61.136.162"
     rev = ".".join(reversed(ip.split(".")))
     lists = ["b.barracudacentral.org", "bl.spamcop.net", "psbl.surriel.com", "bl.mailspike.net", "ix.dnsbl.manitu.net",
              "dnsbl.dronebl.org", "bl.blocklist.de", "all.s5h.net", "bl.spameatingmonkey.net", "db.wpbl.info",
@@ -450,7 +450,7 @@ def main():
         return
     cfg = configparser.ConfigParser()
     cfg.read(CONF)
-    db = pymysql.connect(host="127.0.0.1", user=cfg["db"]["user"], password=__CHANGE_ME__"db"]["password"],
+    db = pymysql.connect(host="127.0.0.1", user=cfg["db"]["user"], password=cfg["db"]["password"],
                          database="emailpanel", charset="utf8mb4", autocommit=False)
     cur = db.cursor()
     try:

@@ -57,7 +57,7 @@ if ($disabled) $att[] = ['w', count($disabled) . ' disabled mailboxes hold ' . f
 if ($idle || $never) $att[] = ['w', count($idle) . ' idle 30+ days, ' . count($never) . ' never signed in', 'Unused active accounts are easy targets.', 'domains.php'];
 $f2b = json_decode((string)@file_get_contents('/var/cache/email-panel/f2b-status.json'), true) ?: [];
 foreach ($f2b['ignoreip'] ?? [] as $n) {
-    if (in_array($n, ['127.0.0.1', '127.0.0.0/8', '::1', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '103.151.46.0/23', '2400:3fa0:0:100::/56', '2400:3fa0:0:200::/56'], true)) continue;
+    if (in_array($n, ['127.0.0.1', '127.0.0.0/8', '::1', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'], true)) continue;
     $note = ep_setting('ignore_note:' . strtolower($n));
     if ($note === '' || stripos($note, 'unknown') !== false)
         $att[] = ['w', 'Whitelist entry of unknown origin: ' . $n, $note ?: 'No note recorded. Never banned, even when guessing passwords.', 'fail2ban.php'];

@@ -19,9 +19,9 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 | ID | Task | Who | Size | Notes |
 |---|---|---|---|---|
 | P0-01 | ~~Git remote~~ ✅ `NadeemYaseen/mailserver_gencore` | You | S | done 2026-12-08 |
-| P0-02 | Remove the installer SSH key (authorized_keys lines 5–6) | Ops | S | Check your own key works first |
-| P0-03 | SSH keys-only (`PasswordAuthentication no`) | Ops | S | `mnrnauman` needs a key first |
-| P0-04 | Remove installer networks `103.151.46.0/23`, `2400:3fa0::/32` from the admin allow list + fail2ban `ignoreip` | Ops | S | |
+| P0-02 | ~~Remove the installer SSH key~~ ✅ | Ops | S | done 2026-12-09 |
+| P0-03 | ~~SSH keys-only~~ ✅ `sshd_config.d/10-gencore-keys-only.conf` | Ops | S | done 2026-12-09; user `mnrnauman` has no key yet |
+| P0-04 | ~~Remove installer networks~~ ✅ allow list, fail2ban, and hard-coded in panel/helpers (alerts trusted them; blacklist checks used the installer's IP) | Ops | S | done 2026-12-09 |
 | P0-05 | Rotate all DB passwords (HANDOVER §10) and change the postmaster password | Ops | M | Test sign-in, panel and webmail after each |
 | P0-06 | Ask the ISP for PTR 163.61.136.162 → mail.azzmedical.info | You | S | Biggest deliverability risk |
 | P0-07 | ~~Verify the first nightly backup~~ ✅ 3 snapshots ok (12-07, 12-08, 12-09) | Ops | S | done 2026-12-09; failure alert path not yet tested |
@@ -29,9 +29,9 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 | P0-09 | ~~Fix logrotate~~ ✅ | Ops | S | done 2026-12-09 |
 | P0-10 | ~~Disable `clamav-freshclam-once.timer`~~ ✅ `systemctl --failed` empty | Ops | S | done 2026-12-09 |
 | P0-11 | ~~`/help` + `/privacy`~~ ✅ new GenCore pages (the old ones were another company's ZMail pages) | Ops | S | done 2026-12-09; check the privacy wording |
-| P0-12 | Open `/dav` to the internet (industry standard) **after** adding a Radicale fail2ban jail + login rate limit | Ops | S | Decided 2026-12-08 pending your go |
-| P0-13 | Raise Dovecot process/client limits (500 → about 2,000) | Ops | S | Capacity, ARCHITECTURE §7 |
-| P0-14 | Remove GNOME, set `multi-user.target` | Ops | S | Frees about 250 MB+ |
+| P0-12 | ~~Open `/dav`~~ ✅ jail `gencore-dav` + nginx limit `gencore_dav` | Ops | S | done 2026-12-09 |
+| P0-13 | ~~Dovecot limits~~ ✅ process 2000, client 10240 | Ops | S | done 2026-12-09 |
+| P0-14 | ~~Remove GNOME~~ ✅ 191 packages purged, `sudo`/NetworkManager pinned | Ops | S | done 2026-12-09; a reboot frees more |
 | P0-15 | Plan a disk increase (92 GB is the mailbox limit) | You | S | Hypervisor |
 | P0-16 | Delete the installer tarballs in `/root` (about 52 MB) once stable | Ops | S | |
 | P0-17 | File the signed hand-over / ownership document | You | S | Legal |
@@ -160,5 +160,5 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 Decided 2026-12-08: GitHub remote ✅ · GPL-3.0 ✅ · this server is the **dev** server and converts to Docker at D-11 ✅ · mailing lists = mlmmj to industry rules ✅ · backup = portable encrypted archive, destination chosen by the user ✅.
 
 Still open:
-1. Go-ahead for opening `/dav` publicly (P0-12) and the other Phase 0 Ops tasks
+1. ~~Phase 0 go-ahead~~ ✅ 2026-12-09
 2. ~~Off-site target~~ ✅ private GitHub release (2026-12-09)

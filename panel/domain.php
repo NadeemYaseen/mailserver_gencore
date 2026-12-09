@@ -299,7 +299,7 @@ document.querySelectorAll('.bc').forEach(function(x){x.addEventListener('change'
     <?php foreach (P2_SERVICES as $k => $s): ?><label><input type="checkbox" name="svc[<?= $k ?>]" value="1" <?= !empty($pol['svc'][$k] ?? 1) ? 'checked' : '' ?>><span><b><?= h($s[0]) ?></b><small><?= h($s[1]) ?></small></span></label><?php endforeach; ?>
   </div>
   <div class="field" style="margin-top:14px"><label for="nets">Allowed sign-in networks</label>
-    <textarea id="nets" name="allow_nets" rows="3" placeholder="Empty = anywhere. One IP or range per line, e.g. 103.151.46.0/23"><?= h(str_replace(',', "\n", $pol['nets'])) ?></textarea>
+    <textarea id="nets" name="allow_nets" rows="3" placeholder="Empty = anywhere. One IP or range per line, e.g. 192.168.0.0/16"><?= h(str_replace(',', "\n", $pol['nets'])) ?></textarea>
     <small>New Outlook and Outlook mobile connect from Microsoft's cloud (40.96.0.0/13, 40.104.0.0/15, 52.96.0.0/14); webmail connects from this server (127.0.0.1).</small></div>
   <div class="actions"><button class="btn p" type="submit" name="action" value="policy-save">Save for new mailboxes</button>
     <button class="btn d" type="submit" name="action" value="policy-apply" data-confirm="Apply these services and sign-in networks to all <?= $n_active ?> active mailboxes in <?= h($d) ?>? Devices outside the allowed networks will stop signing in." data-confirm-type="<?= h($d) ?>">Save and apply to all</button></div>

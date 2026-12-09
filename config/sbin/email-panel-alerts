@@ -40,7 +40,6 @@ KNOWN_TTL = 30 * 86400
 
 TRUSTED = [ipaddress.ip_network(n) for n in (
     "127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10",
-    "103.151.46.0/23", "2400:3fa0:0:100::/56", "2400:3fa0:0:200::/56", "157.20.147.0/24", "2400:3fa0::e248/128",
     "40.92.0.0/15", "40.96.0.0/13", "40.104.0.0/15", "40.107.0.0/16", "52.96.0.0/14", "52.100.0.0/14",
     "104.47.0.0/17", "2603:1000::/24")]
 KNOWN_LABELS = [(ipaddress.ip_network("187.78.128.0/19"), "Jazz mobile (PK)")]
@@ -213,7 +212,7 @@ def main():
 
     cfg = configparser.ConfigParser()
     cfg.read(CONF)
-    db = pymysql.connect(host="127.0.0.1", user=cfg["db"]["user"], password=__CHANGE_ME__"db"]["password"],
+    db = pymysql.connect(host="127.0.0.1", user=cfg["db"]["user"], password=cfg["db"]["password"],
                          database="emailpanel", charset="utf8mb4", autocommit=True)
     cur = db.cursor()
     if "--seed-lastip" in sys.argv:
@@ -334,7 +333,7 @@ def main():
                "%d deliveries to %d domains were refused because of this server's sending reputation or a blocklist.\n\n"
                "Domains: %s\n\nWhat they said:\n%s\n\n"
                "What to do: stop any bulk or unusual sending; check Mail Log for a compromised mailbox (Mass sending alerts); "
-               "look up 157.20.147.248 at talosintelligence.com (Cisco), and the blacklist status in the panel. "
+               "look up 163.61.136.162 at talosintelligence.com (Cisco), and the blacklist status in the panel. "
                "Reputation usually recovers in 1-2 weeks of clean, normal volume." %
                (len(state["rep"]), len(doms), ", ".join(doms)[:700], sample), "reputation")
             state["rep_alerted"] = int(NOW)

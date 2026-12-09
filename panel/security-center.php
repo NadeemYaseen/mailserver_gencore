@@ -29,7 +29,7 @@ $twofa = (int)$pdo->query('SELECT COUNT(*) FROM admin_2fa WHERE enabled = 1')->f
 $admins = (int)db()->query('SELECT (SELECT COUNT(*) FROM admin WHERE active=1) + (SELECT COUNT(*) FROM mailbox WHERE isglobaladmin=1 AND active=1)')->fetchColumn();
 $ign = $f2b['ignoreip'] ?? [];
 $unknown_ign = array_values(array_filter($ign, function ($n) {
-    if (in_array($n, ['127.0.0.1', '127.0.0.0/8', '::1', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '103.151.46.0/23', '2400:3fa0:0:100::/56', '2400:3fa0:0:200::/56'], true)) return false;
+    if (in_array($n, ['127.0.0.1', '127.0.0.0/8', '::1', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'], true)) return false;
     $note = ep_setting('ignore_note:' . strtolower($n));
     return $note === '' || stripos($note, 'unknown') !== false;
 }));

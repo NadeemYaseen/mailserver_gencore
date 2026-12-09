@@ -164,7 +164,7 @@ def main():
         return
     cfg = configparser.ConfigParser()
     cfg.read(CONF)
-    db = pymysql.connect(host="127.0.0.1", user=cfg["db"]["user"], password=__CHANGE_ME__"db"]["password"], database="emailpanel", charset="utf8mb4", autocommit=False)
+    db = pymysql.connect(host="127.0.0.1", user=cfg["db"]["user"], password=cfg["db"]["password"], database="emailpanel", charset="utf8mb4", autocommit=False)
     cur = db.cursor()
     vm = pymysql.connect(unix_socket="/run/mysqld/mysqld.sock", user="root", database="vmail", charset="utf8mb4").cursor()
     cur.execute("SELECT k FROM dmarc_seen")
