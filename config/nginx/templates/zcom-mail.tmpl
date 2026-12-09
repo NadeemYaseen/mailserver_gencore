@@ -73,6 +73,37 @@ location ^~ /app/ {
     add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
 }
 
+# New GenCore Mail web app (webmail/next), pilot at /app-next/ next to /app/ (roadmap W-10). Same API (/app/api), same sign-in cookie.
+location = /app-next { return 301 /app-next/; }
+
+location ^~ /app-next/assets/ {
+    include /etc/nginx/snippets/zcom-mail-app-access.conf;
+    alias /opt/zcom-mail/web-next/assets/;
+    expires 30d;
+    add_header Cache-Control "public, immutable" always;
+    add_header X-Content-Type-Options "nosniff" always;
+}
+
+location = /app-next/manifest.webmanifest {
+    include /etc/nginx/snippets/zcom-mail-app-access.conf;
+    alias /opt/zcom-mail/web-next/manifest.webmanifest;
+    default_type application/manifest+json;
+    add_header Cache-Control "no-cache" always;
+    add_header X-Content-Type-Options "nosniff" always;
+}
+
+location ^~ /app-next/ {
+    include /etc/nginx/snippets/zcom-mail-app-access.conf;
+    alias /opt/zcom-mail/web-next/;
+    index index.html;
+    add_header Cache-Control "no-cache" always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self'; frame-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "no-referrer" always;
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+}
+
 # CalDAV / CardDAV (Radicale) for GenCore Mail, phones and Thunderbird; same mail passwords.
 # Public since 2026-12-09: protected by Radicale auth (2 s delay on failure), fail2ban jail gencore-dav and a rate limit.
 location = /.well-known/caldav  { return 301 /dav/; }

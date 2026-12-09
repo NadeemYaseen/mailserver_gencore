@@ -69,7 +69,7 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 | W-07 | ~~Settings~~ ✅ dialog with 9 sections: accounts (names, add/remove, change password), signatures, writing (undo send, warnings), automatic replies, rules (server-side, order, on/off), junk (block list), appearance, notifications (web push), phones & apps; shared mailboxes as folders, multi-account in nav/menu | Dev | L |
 | W-08 | ~~PWA, push, mobile, dark mode, a11y~~ ✅ manifest + own icons (`tools/make-webmail-icons.py`), service worker (push, badge, offline shell), live updates over `/events` (new mail in ~1.5 s) with chime, unread count in title/badge, mobile layout, theme follows OS, axe-core audit clean on 7 screens × light/dark | Dev | M |
 | W-09 | ~~Visual parity check~~ ✅ `tools/capture-webmail-next.py` → `docs/screens-next/` (80 shots, same names); all 78 reference screens reproduced, differences listed in `docs/screens-next/README.md`; gaps found and built: row “More actions” (block sender, create rule), junk/trash banner, in-app help | Dev | M |
-| W-10 | `/app-next` side-by-side rollout, 1-week staff pilot, swap | You + Ops | M |
+| W-10 | `/app-next` side-by-side rollout, 1-week staff pilot, swap — 🟡 **live at `/app-next/` since 2026-12-09** (nginx block in `config/nginx/templates/zcom-mail.tmpl`, deploy `tools/deploy-live.sh --webmail-next`, smoke test with real CSP clean). Left: staff pilot (1 week), then swap `/app/` to the new build | You + Ops | M |
 
 ## v0.2: Docker + easy install (Feb–Mar 2027)
 | ID | Task | Who | Size |
