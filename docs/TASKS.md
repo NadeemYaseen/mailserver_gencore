@@ -75,8 +75,8 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 | ID | Task | Who | Size |
 |---|---|---|---|
 | D-01 | Docker on a separate clean machine for install tests (you); dev server converts at D-11 | You | S |
-| D-02 | Images: postfix, dovecot, rspamd, redis, clamd, mariadb, web(ACME), panel, webmail, dav | Dev | XL |
-| D-03 | Config templating from `.env` (entrypoints render `config/*.example`) — 🟡 renderer `gencore-render`, all templates use named placeholders (round-trip identical to live), single-server defaults, DB users template, every service endpoint configurable in code; Docker defaults come with D-02 | Dev | L |
+| D-02 | Images: postfix, dovecot, rspamd, redis, clamd, mariadb, web(ACME), panel, webmail, dav | Dev | XL | 🟡 `docker/` (one multi-stage Dockerfile on Debian 13 packages, `compose.yml`, `.env.example`); CI smoke test `tools/docker-smoke.sh` passes end to end (AUTH submission, relay refused, LMTP delivery, IMAP, DKIM, both webmails, webmail sign-in, admin, CalDAV). Left: ACME in `web`, clamd profile test, image names `gencore-*` inside (F-13) |
+| D-03 | ~~Config templating from `.env`~~ ✅ `gencore-render` + named placeholders (round-trip identical to live), `render-defaults.server.env` / `docker/defaults.env`, DB users template, every service endpoint configurable; entrypoints render at start | Dev | L |
 | D-04 | `controller`, `guard` (nftables bans), `cron` containers | Dev | L |
 | D-05 | `./gencore install | update | backup | restore` CLI | Dev | L |
 | D-06 | ~~DB migrations framework~~ ✅ `config/sql/schema/0000-baseline.sql` (checked column-for-column against live) + `config/sbin/gencore-migrate` (checksums, adopts existing installs); tested fresh / re-run / new / edited / adopt | Dev | M |

@@ -9,6 +9,8 @@ Release with `tools/release.sh <version>` (it reads the section for that version
 - New webmail (`webmail/next`) served for a staff pilot at `/app-next/` (W-08…W-10).
 - Database baseline schema and migration runner `gencore-migrate` (D-06).
 - Config renderer `gencore-render`; every config template uses named placeholders (D-03).
+- Docker stack (`docker/`): images for every service on Debian 13 packages, compose file, and an end-to-end
+  smoke test in CI (D-02, first cut).
 
 ### Changed
 - Scripts, panel and webmail read where the database, Sieve, CalDAV and the SMTP relay are from settings
