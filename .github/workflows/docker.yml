@@ -4,9 +4,9 @@ name: Docker
 on:
   push:
     branches: [main]
-    paths: [docker/**, config/**, panel/**, webmail/**, tools/docker-smoke.sh, .github/workflows/docker.yml]
+    paths: [docker/**, config/**, panel/**, webmail/**, tools/docker-smoke.sh, gencore, VERSION, .github/workflows/docker.yml]
   pull_request:
-    paths: [docker/**, config/**, panel/**, webmail/**, tools/docker-smoke.sh, .github/workflows/docker.yml]
+    paths: [docker/**, config/**, panel/**, webmail/**, tools/docker-smoke.sh, gencore, VERSION, .github/workflows/docker.yml]
   workflow_dispatch:
 permissions:
   contents: read
