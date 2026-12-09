@@ -5,7 +5,7 @@ import { useCallback, useContext, useEffect, useRef, useState } from 'preact/hoo
 import { api, type Me, type Settings } from './api';
 
 // ── route (hash based: #/mail/<acct>/<folder>, #/calendar, #/people, #/settings/<section>) ──
-export interface Route { view: 'mail' | 'calendar' | 'people' | 'settings'; acct?: string; folder?: string; section?: string; q?: string }
+export interface Route { view: 'mail' | 'calendar' | 'people' | 'settings' | 'help'; acct?: string; folder?: string; section?: string; q?: string }
 
 export function parseHash(h = location.hash): Route {
   const [path, query] = h.replace(/^#\/?/, '').split('?');
@@ -15,6 +15,7 @@ export function parseHash(h = location.hash): Route {
     case 'calendar': return { view: 'calendar' };
     case 'people': return { view: 'people' };
     case 'settings': return { view: 'settings', section: parts[1] || 'accounts' };
+    case 'help': return { view: 'help', section: parts[1] || undefined };
     default: return { view: 'mail', acct: parts[1] || undefined, folder: parts.slice(2).join('/') || undefined, q };
   }
 }

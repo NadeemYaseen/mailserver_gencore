@@ -10,7 +10,18 @@ const Close = createContext<() => void>(() => {});
 
 export function Menu({ label, icon, children, align = 'left', button }: { label: string; icon?: string; children: ComponentChildren; align?: 'left' | 'right'; button?: ComponentChildren }) {
   const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<Record<string, string>>({});
   const wrap = useRef<HTMLDivElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  // Fixed position from the button, so a scrolling list cannot clip the menu; opens upwards when there is no room below.
+  const place = () => {
+    const b = wrap.current?.getBoundingClientRect(), m = menu.current;
+    if (!b || !m) return;
+    const h = m.offsetHeight, w = m.offsetWidth;
+    const top = b.bottom + 4 + h > innerHeight - 8 && b.top - 4 - h > 8 ? b.top - 4 - h : Math.min(b.bottom + 4, Math.max(8, innerHeight - 8 - h));
+    const left = align === 'right' ? Math.max(8, b.right - w) : Math.min(b.left, innerWidth - 8 - w);
+    setPos({ top: top + 'px', left: Math.max(8, left) + 'px' });
+  };
   useEffect(() => {
     if (!open) return;
     const onDoc = (e: MouseEvent) => { if (!wrap.current?.contains(e.target as Node)) setOpen(false); };
@@ -23,10 +34,13 @@ export function Menu({ label, icon, children, align = 'left', button }: { label:
         e.preventDefault();
       }
     };
+    const onScroll = (e: Event) => { if (!menu.current?.contains(e.target as Node)) setOpen(false); };
     document.addEventListener('mousedown', onDoc);
     document.addEventListener('keydown', onKey);
-    requestAnimationFrame(() => wrap.current?.querySelector<HTMLElement>('[role=menuitem]')?.focus());
-    return () => { document.removeEventListener('mousedown', onDoc); document.removeEventListener('keydown', onKey); };
+    addEventListener('scroll', onScroll, true);
+    addEventListener('resize', place);
+    requestAnimationFrame(() => { place(); wrap.current?.querySelector<HTMLElement>('[role=menuitem]')?.focus(); });
+    return () => { document.removeEventListener('mousedown', onDoc); document.removeEventListener('keydown', onKey); removeEventListener('scroll', onScroll, true); removeEventListener('resize', place); };
   }, [open]);
   return (
     <div class="menu-wrap" ref={wrap}>
@@ -34,7 +48,7 @@ export function Menu({ label, icon, children, align = 'left', button }: { label:
         ? <button class="btn sm ghost" aria-haspopup="menu" aria-expanded={open} onClick={(e) => { e.stopPropagation(); setOpen(!open); }}>{button}</button>
         : <button class="icon-btn" title={label} aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={(e) => { e.stopPropagation(); setOpen(!open); }}><Icon name={icon || 'more'} /></button>}
       {open && (
-        <div class={cx('menu', align === 'right' && 'right')} role="menu" aria-label={label} onClick={(e) => e.stopPropagation()}>
+        <div ref={menu} class={cx('menu fixed', !pos.top && 'measuring')} style={pos} role="menu" aria-label={label} onClick={(e) => e.stopPropagation()}>
           <Close.Provider value={() => setOpen(false)}>{children}</Close.Provider>
         </div>
       )}

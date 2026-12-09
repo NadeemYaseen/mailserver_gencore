@@ -9,6 +9,7 @@ import type { Actions, Sel } from './Mail';
 import { Menu, MenuItem } from './Menu';
 import { snoozeChoices } from './snooze';
 import { InviteCard } from './Calendar';
+import { blockSender, ruleFrom } from './msgActions';
 
 interface Props { acct: string; sel: Sel; folders: Folder[]; onClose: () => void; onMoved: (uids: number[]) => void; act: Actions }
 
@@ -84,6 +85,7 @@ export function MessageView({ acct, folder, uid, showSubject, onCollapse }: { ac
   const [err, setErr] = useState('');
   const [images, setImages] = useState(false);
   const [showTo, setShowTo] = useState(false);
+  const { toast } = useApp();
 
   useEffect(() => {
     let live = true;
@@ -116,7 +118,9 @@ export function MessageView({ acct, folder, uid, showSubject, onCollapse }: { ac
           <button class="icon-btn" title="Reply all" aria-label="Reply all" onClick={() => reply('replyAll')}><Icon name="replyAll" /></button>
           <button class="icon-btn" title="Forward" aria-label="Forward" onClick={() => reply('forward')}><Icon name="forward" /></button>
           <Menu label="More actions" icon="moreV" align="right">
-            <MenuItem onClick={() => window.print()}>Print</MenuItem>
+            <MenuItem onClick={async () => { toast(await blockSender(acct, who?.email || '')); }}><Icon name="block" size={18} />Block sender</MenuItem>
+            <MenuItem onClick={() => ruleFrom(who?.email || '', m.subject)}><Icon name="filter" size={18} />Create rule…</MenuItem>
+            <MenuItem onClick={() => window.print()}><Icon name="file" size={18} />Print</MenuItem>
           </Menu>
         </div>
       </header>

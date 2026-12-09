@@ -11,6 +11,7 @@ import { Shortcuts } from './views/Shortcuts';
 import { CalendarView } from './views/Calendar';
 import { PeopleView } from './views/People';
 import { SettingsDialog } from './views/Settings';
+import { HelpView } from './views/Help';
 import { chime, startLive, stopLive } from './live';
 
 export function App() {
@@ -142,6 +143,7 @@ function Shell({ brand }: { brand: Brand | null }) {
       {(route.view === 'mail' || route.view === 'settings') && <MailView route={route.view === 'mail' ? route : lastMail.current} acct={(route.view === 'mail' ? route : lastMail.current).acct || me.primary} />}
       {route.view === 'calendar' && <CalendarView />}
       {route.view === 'people' && <PeopleView />}
+      {route.view === 'help' && <HelpView section={route.section} />}
       {route.view === 'settings' && <SettingsDialog section={route.section || 'accounts'} back={href(lastMail.current)} />}
       {keysHelp && <Shortcuts onClose={() => setKeysHelp(false)} />}
       {compose && <Compose key={composeKey} req={compose} onClose={() => setCompose(null)} />}
@@ -194,7 +196,7 @@ function TopBar({ brand, onMenu }: { brand: Brand | null; onMenu: () => void }) 
         {q && <button type="button" class="icon-btn sm" aria-label="Clear search" onClick={() => { setQ(''); location.hash = href({ ...route, q: undefined }); }}><Icon name="close" size={18} /></button>}
       </form>
       <div class="top-actions">
-        <a class="icon-btn" href="/help" target="_blank" rel="noopener" aria-label="Help" title="Help"><Icon name="help" /></a>
+        <a class="icon-btn" href="#/help" aria-label="Help" title="Help"><Icon name="help" /></a>
         <button class="icon-btn" aria-label={dark ? 'Use light theme' : 'Use dark theme'} title={theme === 'system' ? 'Theme follows your device. Click to switch.' : dark ? 'Light theme' : 'Dark theme'}
           onClick={() => setSetting('theme', dark ? 'light' : 'dark')}><Icon name={dark ? 'sun' : 'moon'} /></button>
         <a class="icon-btn" href="#/settings" aria-label="Settings" title="Settings"><Icon name="settings" /></a>

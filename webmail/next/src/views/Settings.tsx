@@ -232,7 +232,17 @@ const newRule = (): Rule => ({ id: Math.random().toString(36).slice(2, 10), name
   conditions: { from: [], to: [], subject: [], body: [], attachment: false }, actions: { moveTo: null, markRead: false, flag: false, forwardTo: [], delete: false } });
 
 function Rules({ pick, rules, folders, busy, onSave }: { pick: any; rules: Rule[]; folders: Folder[]; busy: boolean; onSave: (r: Rule[], msg: string) => Promise<boolean | undefined> }) {
-  const [edit, setEdit] = useState<Rule | null>(null);
+  const [edit, setEdit] = useState<Rule | null>(() => {
+    // "Create rule…" on a message
+    const pre = sessionStorage.getItem('gc-rule-prefill');
+    if (!pre) return null;
+    sessionStorage.removeItem('gc-rule-prefill');
+    const { from } = JSON.parse(pre);
+    const r = newRule();
+    r.name = 'Mail from ' + from;
+    r.conditions.from = [from];
+    return r;
+  });
   if (edit) return <RuleForm rule={edit} folders={folders} busy={busy} onCancel={() => setEdit(null)}
     onSave={async (r) => { const exists = rules.some((x) => x.id === r.id); if (await onSave(exists ? rules.map((x) => (x.id === r.id ? r : x)) : [...rules, r], 'Rule saved')) setEdit(null); }} />;
   const summary = (r: Rule) => {

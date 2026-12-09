@@ -187,12 +187,6 @@ export function MailView({ route, acct }: { route: Route; acct: string }) {
                 {!q && <button class="icon-btn" title="Mark all as read" aria-label="Mark all as read" onClick={async () => {
                   try { await api.markRead(acct, folder); setList((l) => l && { ...l, items: l.items.map((i) => ({ ...i, seen: true, unread: 0 })) }); loadFolders(); toast('All marked as read'); } catch (e) { toast(errText(e)); }
                 }}><Icon name="checkAll" /></button>}
-                {(role === 'trash' || role === 'junk') && total > 0 && (
-                  <button class="btn sm ghost" onClick={async () => {
-                    if (!confirm('Delete every message in ' + (curFolder?.label || folder) + ' for good?')) return;
-                    try { await api.empty(acct, folder); setList((l) => l && { ...l, items: [], total: 0 }); loadFolders(); toast('Folder emptied'); } catch (e) { toast(errText(e)); }
-                  }}>Empty {curFolder?.label}</button>
-                )}
               </>
             ) : (
               <>
@@ -248,11 +242,18 @@ export function MailView({ route, acct }: { route: Route; acct: string }) {
               <button role="tab" aria-selected={tab === 'other'} class={cx('tab', tab === 'other' && 'on')} onClick={() => setTab('other')}><Icon name="tag" size={18} />Other</button>
             </div>
           )}
+          {(role === 'junk' || role === 'trash') && !q && total > 0 && (
+            <div class="folder-note">{role === 'junk' ? 'Junk keeps suspected spam until you empty it.' : 'Messages in Trash stay until you empty it.'}
+              <button class="link" onClick={async () => {
+                if (!confirm('Delete every message in ' + (curFolder?.label || folder) + ' for good?')) return;
+                try { await api.empty(acct, folder); setList((l) => l && { ...l, items: [], total: 0 }); loadFolders(); toast('Folder emptied'); } catch (e) { toast(errText(e)); }
+              }}>Empty {curFolder?.label} now ({total})</button></div>
+          )}
           {q && <div class="search-head">Results for <strong>“{q}”</strong> in all folders <a href={href({ view: 'mail', acct, folder: route.folder })}>Clear</a></div>}
           {folder === SCHEDULED ? <ScheduledList /> : <MessageList items={items} loading={loading && !list} error={error} openUid={open?.uid ?? null} checked={checked}
             setChecked={setChecked} onOpen={openRow} act={act} rowUids={rowUids} folderRole={role} grouped={!q && role !== 'snoozed'}
             emptyText={q ? 'No messages match your search.' : filter !== 'all' ? 'Nothing here with this filter.' : tab === 'other' && isInbox ? 'No other mail.' : 'This folder is empty.'}
-            me={me.accounts.map((a) => a.email)} />}
+            me={me.accounts.map((a) => a.email)} acct={acct} folder={folder} />}
         </div>
         {(pane || open) && (
           <section class="read-col" aria-label="Reading pane">

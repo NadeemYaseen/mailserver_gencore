@@ -7,11 +7,13 @@ import { addrName, avatarColor, cx, dateGroup, initials, listDate } from '../uti
 import type { Actions } from './Mail';
 import { snoozeChoices } from './snooze';
 import { Menu, MenuItem } from './Menu';
+import { blockSender, ruleFrom } from './msgActions';
+import { useApp } from '../state';
 
 interface Props {
   items: ListItem[]; loading: boolean; error: string; openUid: number | null; checked: Set<number>;
   setChecked: (s: Set<number>) => void; onOpen: (it: ListItem) => void; act: Actions; rowUids: (uid: number) => number[];
-  folderRole?: string; grouped: boolean; emptyText: string; me: string[];
+  folderRole?: string; grouped: boolean; emptyText: string; me: string[]; acct: string; folder: string;
 }
 
 export function MessageList(p: Props) {
@@ -112,6 +114,7 @@ function Row({ it, p, open, checked, toggle, now }: { it: ListItem; p: Props; op
             </Menu>
             {p.folderRole !== 'archive' && <button class="icon-btn sm" title="Archive" aria-label="Archive" onClick={() => p.act.move(uids, { role: 'archive' }, 'Archived')}><Icon name="archive" size={18} /></button>}
             <button class="icon-btn sm" title="Delete" aria-label="Delete" onClick={() => p.act.del(uids)}><Icon name="trash" size={18} /></button>
+            <RowMore it={it} p={p} uids={uids} unread={unread} />
           </span>
         </div>
         <div class="row-subject">{it.subject || '(no subject)'}</div>
@@ -124,5 +127,30 @@ function Row({ it, p, open, checked, toggle, now }: { it: ListItem; p: Props; op
         )}
       </div>
     </div>
+  );
+}
+
+function RowMore({ it, p, uids, unread }: { it: ListItem; p: Props; uids: number[]; unread: boolean }) {
+  const { toast } = useApp();
+  const sender = it.from[0]?.email || '';
+  const compose = (mode: string) => dispatchEvent(new CustomEvent('gc-compose', { detail: { acct: p.acct, mode, folder: it.folder || p.folder, uid: it.uid } }));
+  return (
+    <Menu label="More actions" icon="more" align="right">
+      <MenuItem onClick={() => compose('reply')}><Icon name="reply" size={18} />Reply</MenuItem>
+      <MenuItem onClick={() => compose('replyAll')}><Icon name="replyAll" size={18} />Reply all</MenuItem>
+      <MenuItem onClick={() => compose('forward')}><Icon name="forward" size={18} />Forward</MenuItem>
+      <hr />
+      <MenuItem onClick={() => p.act.seen(uids, unread)}><Icon name={unread ? 'envelopeOpen' : 'envelope'} size={18} />{unread ? 'Mark as read' : 'Mark as unread'}</MenuItem>
+      <MenuItem onClick={() => p.act.flag(uids, !it.flagged)}><Icon name="star" size={18} />{it.flagged ? 'Remove star' : 'Star'}</MenuItem>
+      <hr />
+      {p.folderRole !== 'archive' && <MenuItem onClick={() => p.act.move(uids, { role: 'archive' }, 'Archived')}><Icon name="archive" size={18} />Archive</MenuItem>}
+      {p.folderRole === 'junk'
+        ? <MenuItem onClick={() => p.act.move(uids, { role: 'inbox' }, 'Moved to Inbox')}><Icon name="inbox" size={18} />Not junk</MenuItem>
+        : <MenuItem onClick={() => p.act.move(uids, { role: 'junk' }, 'Moved to Junk')}><Icon name="junk" size={18} />Move to Junk</MenuItem>}
+      {sender && <MenuItem onClick={async () => { toast(await blockSender(p.acct, sender)); if (p.folderRole !== 'junk') p.act.move(uids, { role: 'junk' }, 'Moved to Junk'); }}><Icon name="block" size={18} />Block sender</MenuItem>}
+      {sender && <MenuItem onClick={() => ruleFrom(sender, it.subject)}><Icon name="filter" size={18} />Create rule…</MenuItem>}
+      <hr />
+      <MenuItem danger onClick={() => p.act.del(uids)}><Icon name="trash" size={18} />Delete</MenuItem>
+    </Menu>
   );
 }

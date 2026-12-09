@@ -68,7 +68,7 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 | W-06 | ~~People~~ ✅ contacts (search, details, add/edit/delete, send email) and company directory (add to contacts) | Dev | M |
 | W-07 | ~~Settings~~ ✅ dialog with 9 sections: accounts (names, add/remove, change password), signatures, writing (undo send, warnings), automatic replies, rules (server-side, order, on/off), junk (block list), appearance, notifications (web push), phones & apps; shared mailboxes as folders, multi-account in nav/menu | Dev | L |
 | W-08 | ~~PWA, push, mobile, dark mode, a11y~~ ✅ manifest + own icons (`tools/make-webmail-icons.py`), service worker (push, badge, offline shell), live updates over `/events` (new mail in ~1.5 s) with chime, unread count in title/badge, mobile layout, theme follows OS, axe-core audit clean on 7 screens × light/dark | Dev | M |
-| W-09 | Visual parity check against `docs/screens/` (capture the new app the same way) | Dev | M |
+| W-09 | ~~Visual parity check~~ ✅ `tools/capture-webmail-next.py` → `docs/screens-next/` (80 shots, same names); all 78 reference screens reproduced, differences listed in `docs/screens-next/README.md`; gaps found and built: row “More actions” (block sender, create rule), junk/trash banner, in-app help | Dev | M |
 | W-10 | `/app-next` side-by-side rollout, 1-week staff pilot, swap | You + Ops | M |
 
 ## v0.2: Docker + easy install (Feb–Mar 2027)
