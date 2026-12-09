@@ -17,7 +17,7 @@ if (isset($_GET['logout'])) {
 if (!empty($_SESSION['admin_user']) && empty($_SESSION['show_recovery'])) { header('Location: /admin'); exit; }
 // a fresh install has no administrator yet: the setup wizard creates the first one (D-07)
 try {
-    if ((int)db()->query('SELECT (SELECT COUNT(*) FROM mailbox WHERE isglobaladmin = 1) + (SELECT COUNT(*) FROM admin)')->fetchColumn() === 0) { header('Location: setup.php'); exit; }
+    if ((int)db()->query('SELECT (SELECT COUNT(*) FROM mailbox WHERE isglobaladmin = 1) + (SELECT COUNT(*) FROM admin)')->fetchColumn() === 0) { header('Location: /admin/setup.php'); exit; }
 } catch (Throwable $e) {}
 
 $error = '';
