@@ -60,7 +60,7 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 ## v0.1b: New webmail frontend (Jan–Feb 2027)
 | ID | Task | Who | Size |
 |---|---|---|---|
-| W-01 | Write the API contract (OpenAPI from FastAPI) as the frontend spec | Dev | S |
+| W-01 | ~~API contract~~ ✅ `docs/api/webmail-openapi.json` + `WEBMAIL-API.md` (46 paths / 50 operations) from `tools/export-openapi.py`; response bodies are untyped in the code, so W-03+ also record real responses | Dev | S |
 | W-02 | Project scaffold (Vite + TS), design tokens, GenCore accent/logo | Dev | M |
 | W-03 | Mail: list, conversation, reader (safe HTML), compose/editor, attachments, drafts | Dev | XL |
 | W-04 | Snooze, schedule, search, Focused/Other, bulk actions, shortcuts | Dev | L |

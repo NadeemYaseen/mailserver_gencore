@@ -1,0 +1,2471 @@
+{
+ "components": {
+  "schemas": {
+   "AccountIn": {
+    "properties": {
+     "email": {
+      "title": "Email",
+      "type": "string"
+     },
+     "password": {
+      "title": "Password",
+      "type": "string"
+     }
+    },
+    "required": [
+     "email",
+     "password"
+    ],
+    "title": "AccountIn",
+    "type": "object"
+   },
+   "ContactIn": {
+    "properties": {
+     "company": {
+      "default": "",
+      "title": "Company",
+      "type": "string"
+     },
+     "email": {
+      "default": "",
+      "title": "Email",
+      "type": "string"
+     },
+     "name": {
+      "default": "",
+      "title": "Name",
+      "type": "string"
+     },
+     "notes": {
+      "default": "",
+      "title": "Notes",
+      "type": "string"
+     },
+     "phone": {
+      "default": "",
+      "title": "Phone",
+      "type": "string"
+     },
+     "title": {
+      "default": "",
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "title": "ContactIn",
+    "type": "object"
+   },
+   "DeleteIn": {
+    "properties": {
+     "folder": {
+      "title": "Folder",
+      "type": "string"
+     },
+     "uids": {
+      "items": {
+       "type": "integer"
+      },
+      "title": "Uids",
+      "type": "array"
+     }
+    },
+    "required": [
+     "folder",
+     "uids"
+    ],
+    "title": "DeleteIn",
+    "type": "object"
+   },
+   "DiscardIn": {
+    "properties": {
+     "draftUid": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Draftuid"
+     }
+    },
+    "title": "DiscardIn",
+    "type": "object"
+   },
+   "EventDelIn": {
+    "properties": {
+     "acct": {
+      "title": "Acct",
+      "type": "string"
+     },
+     "calendar": {
+      "default": "calendar",
+      "title": "Calendar",
+      "type": "string"
+     },
+     "href": {
+      "title": "Href",
+      "type": "string"
+     },
+     "notify": {
+      "default": true,
+      "title": "Notify",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "acct",
+     "href"
+    ],
+    "title": "EventDelIn",
+    "type": "object"
+   },
+   "EventIn": {
+    "properties": {
+     "acct": {
+      "title": "Acct",
+      "type": "string"
+     },
+     "calendar": {
+      "default": "calendar",
+      "title": "Calendar",
+      "type": "string"
+     },
+     "etag": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Etag"
+     },
+     "event": {
+      "title": "Event",
+      "type": "object"
+     },
+     "href": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Href"
+     },
+     "notify": {
+      "default": true,
+      "title": "Notify",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "acct",
+     "event"
+    ],
+    "title": "EventIn",
+    "type": "object"
+   },
+   "FlagsIn": {
+    "properties": {
+     "flagged": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Flagged"
+     },
+     "folder": {
+      "title": "Folder",
+      "type": "string"
+     },
+     "seen": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Seen"
+     },
+     "uids": {
+      "items": {
+       "type": "integer"
+      },
+      "title": "Uids",
+      "type": "array"
+     }
+    },
+    "required": [
+     "folder",
+     "uids"
+    ],
+    "title": "FlagsIn",
+    "type": "object"
+   },
+   "FolderIn": {
+    "properties": {
+     "folder": {
+      "title": "Folder",
+      "type": "string"
+     }
+    },
+    "required": [
+     "folder"
+    ],
+    "title": "FolderIn",
+    "type": "object"
+   },
+   "HTTPValidationError": {
+    "properties": {
+     "detail": {
+      "items": {
+       "$ref": "#/components/schemas/ValidationError"
+      },
+      "title": "Detail",
+      "type": "array"
+     }
+    },
+    "title": "HTTPValidationError",
+    "type": "object"
+   },
+   "InviteIn": {
+    "properties": {
+     "folder": {
+      "title": "Folder",
+      "type": "string"
+     },
+     "response": {
+      "title": "Response",
+      "type": "string"
+     },
+     "uid": {
+      "title": "Uid",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "folder",
+     "uid",
+     "response"
+    ],
+    "title": "InviteIn",
+    "type": "object"
+   },
+   "LoginIn": {
+    "properties": {
+     "email": {
+      "title": "Email",
+      "type": "string"
+     },
+     "password": {
+      "title": "Password",
+      "type": "string"
+     },
+     "remember": {
+      "default": false,
+      "title": "Remember",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "email",
+     "password"
+    ],
+    "title": "LoginIn",
+    "type": "object"
+   },
+   "MoveIn": {
+    "properties": {
+     "folder": {
+      "title": "Folder",
+      "type": "string"
+     },
+     "role": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Role"
+     },
+     "to": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "To"
+     },
+     "uids": {
+      "items": {
+       "type": "integer"
+      },
+      "title": "Uids",
+      "type": "array"
+     }
+    },
+    "required": [
+     "folder",
+     "uids"
+    ],
+    "title": "MoveIn",
+    "type": "object"
+   },
+   "PasswordIn": {
+    "properties": {
+     "current": {
+      "title": "Current",
+      "type": "string"
+     },
+     "email": {
+      "title": "Email",
+      "type": "string"
+     },
+     "new": {
+      "title": "New",
+      "type": "string"
+     }
+    },
+    "required": [
+     "email",
+     "current",
+     "new"
+    ],
+    "title": "PasswordIn",
+    "type": "object"
+   },
+   "SettingsIn": {
+    "properties": {
+     "settings": {
+      "title": "Settings",
+      "type": "object"
+     }
+    },
+    "required": [
+     "settings"
+    ],
+    "title": "SettingsIn",
+    "type": "object"
+   },
+   "SnoozeIn": {
+    "properties": {
+     "folder": {
+      "title": "Folder",
+      "type": "string"
+     },
+     "uids": {
+      "items": {
+       "type": "integer"
+      },
+      "title": "Uids",
+      "type": "array"
+     },
+     "until": {
+      "title": "Until",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "folder",
+     "uids",
+     "until"
+    ],
+    "title": "SnoozeIn",
+    "type": "object"
+   },
+   "UidsIn": {
+    "properties": {
+     "uids": {
+      "items": {
+       "type": "integer"
+      },
+      "title": "Uids",
+      "type": "array"
+     }
+    },
+    "required": [
+     "uids"
+    ],
+    "title": "UidsIn",
+    "type": "object"
+   },
+   "ValidationError": {
+    "properties": {
+     "loc": {
+      "items": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "integer"
+        }
+       ]
+      },
+      "title": "Location",
+      "type": "array"
+     },
+     "msg": {
+      "title": "Message",
+      "type": "string"
+     },
+     "type": {
+      "title": "Error Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "loc",
+     "msg",
+     "type"
+    ],
+    "title": "ValidationError",
+    "type": "object"
+   }
+  }
+ },
+ "info": {
+  "description": "Contract for the GenCore Mail web app. All paths are under /app/api. Every non-GET request must send the header `X-ZM: 1`. Auth: session cookie set by POST /login.",
+  "title": "GenCore Mail API",
+  "version": "0.1.0"
+ },
+ "openapi": "3.1.0",
+ "paths": {
+  "/app/api/a/{acct}/attachment": {
+   "get": {
+    "operationId": "get_attachment_app_api_a__acct__attachment_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "acct",
+      "required": true,
+      "schema": {
+       "title": "Acct",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "folder",
+      "required": true,
+      "schema": {
+       "title": "Folder",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "uid",
+      "required": true,
+      "schema": {
+       "title": "Uid",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "part",
+      "required": true,
+      "schema": {
+       "title": "Part",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "inline",
+      "required": false,
+      "schema": {
+       "default": 0,
+       "title": "Inline",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Attachment"
+   }
+  },
+  "/app/api/a/{acct}/cid": {
+   "get": {
+    "operationId": "get_cid_app_api_a__acct__cid_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "acct",
+      "required": true,
+      "schema": {
+       "title": "Acct",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "folder",
+      "required": true,
+      "schema": {
+       "title": "Folder",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "uid",
+      "required": true,
+      "schema": {
+       "title": "Uid",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cid",
+      "required": true,
+      "schema": {
+       "title": "Cid",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Cid"
+   }
+  },
+  "/app/api/a/{acct}/conversation": {
+   "get": {
+    "operationId": "get_conversation_app_api_a__acct__conversation_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "acct",
+      "required": true,
+      "schema": {
+       "title": "Acct",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "folder",
+      "required": true,
+      "schema": {
+       "title": "Folder",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "uids",
+      "required": true,
+      "schema": {
+       "title": "Uids",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Conversation"
+   }
+  },
+  "/app/api/a/{acct}/delete": {
+   "post": {
+    "operationId": "post_delete_app_api_a__acct__delete_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "acct",
+      "required": true,
+      "schema": {
+       "title": "Acct",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DeleteIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Post Delete"
+   }
+  },
+  "/app/api/a/{acct}/discard": {
+   "post": {
+    "operationId": "discard_app_api_a__acct__discard_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "acct",
+      "required": true,
+      "schema": {
+       "title": "Acct",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DiscardIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Discard"
+   }
+  },
+  "/app/api/a/{acct}/draft": {
+   "get": {
+    "operationId": "open_draft_app_api_a__acct__draft_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "acct",
+      "required": true,
+      "schema": {
+       "title": "Acct",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "folder",
+      "required": true,
+      "schema": {
+       "title": "Folder",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "uid",
+      "required": true,
+      "schema": {
+       "title": "Uid",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Open Draft"
+   },
+   "post": {
+    "operationId": "save_draft_app_api_a__acct__draft_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "acct",
+      "required": true,
+      "schema": {
+       "title": "Acct",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "title": "Body",
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Save Draft"
+   }
+  },
+  "/app/api/a/{acct}/empty": {
+   "post": {
+    "description": "Permanently delete everything in Trash or Junk (only those two).",
+    "operationId": "empty_folder_app_api_a__acct__empty_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "acct",
+      "required": true,
+      "schema": {
+       "title": "Acct",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/FolderIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Empty Folder"
+   }
+  },
+  "/app/api/a/{acct}/flags": {
+   "post": {
+    "operationId": "post_flags_app_api_a__acct__flags_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "acct",
+      "required": true,
+      "schema": {
+       "title": "Acct",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/FlagsIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Post Flags"
+   }
+  },
+  "/app/api/a/{acct}/folder-icons": {
+   "get": {
+    "description": "{folder: domain} for the user's own folders (the organisation that usually mails into each).",
+    "operationId": "folder_icons_app_api_a__acct__folder_icons_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "acct",
+      "required": true,
+      "schema": {
+       "title": "Acct",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Folder Icons"
+   }
+  },
+  "/app/api/a/{acct}/folders": {
+   "get": {
+    "operationId": "get_folders_app_api_a__acct__folders_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "acct",
+      "required": true,
+      "schema": {
+       "title": "Acct",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Folders"
+   }
+  },
+  "/app/api/a/{acct}/invite": {
+   "post": {
+    "operationId": "respond_invite_app_api_a__acct__invite_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "acct",
+      "required": true,
+      "schema": {
+       "title": "Acct",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/InviteIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Respond Invite"
+   }
+  },
+  "/app/api/a/{acct}/markread": {
+   "post": {
+    "operationId": "mark_all_read_app_api_a__acct__markread_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "acct",
+      "required": true,
+      "schema": {
+       "title": "Acct",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/FolderIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Mark All Read"
+   }
+  },
+  "/app/api/a/{acct}/message": {
+   "get": {
+    "operationId": "get_message_app_api_a__acct__message_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "acct",
+      "required": true,
+      "schema": {
+       "title": "Acct",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "folder",
+      "required": true,
+      "schema": {
+       "title": "Folder",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "uid",
+      "required": true,
+      "schema": {
+       "title": "Uid",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "images",
+      "required": false,
+      "schema": {
+       "default": 0,
+       "title": "Images",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "peek",
+      "required": false,
+      "schema": {
+       "default": 0,
+       "title": "Peek",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Message"
+   }
+  },
+  "/app/api/a/{acct}/messages": {
+   "get": {
+    "operationId": "get_messages_app_api_a__acct__messages_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "acct",
+      "required": true,
+      "schema": {
+       "title": "Acct",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "folder",
+      "required": false,
+      "schema": {
+       "default": "INBOX",
+       "title": "Folder",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "page",
+      "required": false,
+      "schema": {
+       "default": 0,
+       "title": "Page",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "filter",
+      "required": false,
+      "schema": {
+       "default": "all",
+       "title": "Filter",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "tab",
+      "required": false,
+      "schema": {
+       "default": "all",
+       "title": "Tab",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "q",
+      "required": false,
+      "schema": {
+       "default": "",
+       "title": "Q",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "threads",
+      "required": false,
+      "schema": {
+       "default": 0,
+       "title": "Threads",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Messages"
+   }
+  },
+  "/app/api/a/{acct}/move": {
+   "post": {
+    "operationId": "post_move_app_api_a__acct__move_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "acct",
+      "required": true,
+      "schema": {
+       "title": "Acct",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/MoveIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Post Move"
+   }
+  },
+  "/app/api/a/{acct}/quote": {
+   "get": {
+    "description": "Everything the compose window needs to reply to / forward a message.",
+    "operationId": "quote_app_api_a__acct__quote_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "acct",
+      "required": true,
+      "schema": {
+       "title": "Acct",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "folder",
+      "required": true,
+      "schema": {
+       "title": "Folder",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "uid",
+      "required": true,
+      "schema": {
+       "title": "Uid",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "images",
+      "required": false,
+      "schema": {
+       "default": 0,
+       "title": "Images",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Quote"
+   }
+  },
+  "/app/api/a/{acct}/schedule": {
+   "post": {
+    "operationId": "schedule_send_app_api_a__acct__schedule_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "acct",
+      "required": true,
+      "schema": {
+       "title": "Acct",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "title": "Body",
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Schedule Send"
+   }
+  },
+  "/app/api/a/{acct}/search": {
+   "get": {
+    "description": "Search every folder of the account (From, To, Cc, Subject), newest first.",
+    "operationId": "search_all_app_api_a__acct__search_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "acct",
+      "required": true,
+      "schema": {
+       "title": "Acct",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "q",
+      "required": true,
+      "schema": {
+       "title": "Q",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "page",
+      "required": false,
+      "schema": {
+       "default": 0,
+       "title": "Page",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "filter",
+      "required": false,
+      "schema": {
+       "default": "all",
+       "title": "Filter",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Search All"
+   }
+  },
+  "/app/api/a/{acct}/send": {
+   "post": {
+    "operationId": "send_app_api_a__acct__send_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "acct",
+      "required": true,
+      "schema": {
+       "title": "Acct",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "title": "Body",
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Send"
+   }
+  },
+  "/app/api/a/{acct}/sieve": {
+   "get": {
+    "operationId": "get_sieve_app_api_a__acct__sieve_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "acct",
+      "required": true,
+      "schema": {
+       "title": "Acct",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Sieve"
+   },
+   "put": {
+    "operationId": "put_sieve_app_api_a__acct__sieve_put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "acct",
+      "required": true,
+      "schema": {
+       "title": "Acct",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "title": "Body",
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Put Sieve"
+   }
+  },
+  "/app/api/a/{acct}/snooze": {
+   "post": {
+    "description": "Move to Snoozed until `until` (unix time). Snoozing again inside Snoozed just changes the time.",
+    "operationId": "post_snooze_app_api_a__acct__snooze_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "acct",
+      "required": true,
+      "schema": {
+       "title": "Acct",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SnoozeIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Post Snooze"
+   }
+  },
+  "/app/api/a/{acct}/unsnooze": {
+   "post": {
+    "operationId": "post_unsnooze_app_api_a__acct__unsnooze_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "acct",
+      "required": true,
+      "schema": {
+       "title": "Acct",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/UidsIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Post Unsnooze"
+   }
+  },
+  "/app/api/a/{acct}/upload": {
+   "post": {
+    "operationId": "upload_app_api_a__acct__upload_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "acct",
+      "required": true,
+      "schema": {
+       "title": "Acct",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Upload"
+   }
+  },
+  "/app/api/accounts": {
+   "post": {
+    "operationId": "add_account_app_api_accounts_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AccountIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Add Account"
+   }
+  },
+  "/app/api/accounts/{acct}": {
+   "delete": {
+    "operationId": "remove_account_app_api_accounts__acct__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "acct",
+      "required": true,
+      "schema": {
+       "title": "Acct",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Remove Account"
+   }
+  },
+  "/app/api/brand": {
+   "get": {
+    "operationId": "brand_app_api_brand_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Brand"
+   }
+  },
+  "/app/api/calendar/delete": {
+   "post": {
+    "operationId": "delete_event_app_api_calendar_delete_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/EventDelIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Delete Event"
+   }
+  },
+  "/app/api/calendar/event": {
+   "post": {
+    "operationId": "save_event_app_api_calendar_event_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/EventIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Save Event"
+   }
+  },
+  "/app/api/calendar/events": {
+   "get": {
+    "operationId": "calendar_events_app_api_calendar_events_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "start",
+      "required": true,
+      "schema": {
+       "title": "Start",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "end",
+      "required": true,
+      "schema": {
+       "title": "End",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Calendar Events"
+   }
+  },
+  "/app/api/contacts": {
+   "get": {
+    "operationId": "get_contacts_app_api_contacts_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Get Contacts"
+   },
+   "post": {
+    "operationId": "add_contact_app_api_contacts_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ContactIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Add Contact"
+   }
+  },
+  "/app/api/contacts/{cid}": {
+   "delete": {
+    "operationId": "delete_contact_app_api_contacts__cid__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "cid",
+      "required": true,
+      "schema": {
+       "title": "Cid",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Delete Contact"
+   },
+   "put": {
+    "operationId": "update_contact_app_api_contacts__cid__put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "cid",
+      "required": true,
+      "schema": {
+       "title": "Cid",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ContactIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Update Contact"
+   }
+  },
+  "/app/api/directory": {
+   "get": {
+    "description": "Everyone with an active mailbox on our domains (name + address only).",
+    "operationId": "directory_app_api_directory_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Directory"
+   }
+  },
+  "/app/api/events": {
+   "get": {
+    "operationId": "live_app_api_events_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Live"
+   }
+  },
+  "/app/api/health": {
+   "get": {
+    "operationId": "health_app_api_health_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Health"
+   }
+  },
+  "/app/api/icon": {
+   "get": {
+    "operationId": "folder_icon_app_api_icon_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "d",
+      "required": true,
+      "schema": {
+       "title": "D",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Folder Icon"
+   }
+  },
+  "/app/api/login": {
+   "post": {
+    "operationId": "login_app_api_login_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/LoginIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Login"
+   }
+  },
+  "/app/api/logout": {
+   "post": {
+    "operationId": "logout_app_api_logout_post",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Logout"
+   }
+  },
+  "/app/api/me": {
+   "get": {
+    "operationId": "me_app_api_me_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Me"
+   }
+  },
+  "/app/api/password": {
+   "post": {
+    "operationId": "change_password_app_api_password_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PasswordIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Change Password"
+   }
+  },
+  "/app/api/push/key": {
+   "get": {
+    "operationId": "push_key_app_api_push_key_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Push Key"
+   }
+  },
+  "/app/api/push/subscribe": {
+   "post": {
+    "operationId": "push_subscribe_app_api_push_subscribe_post",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Push Subscribe"
+   }
+  },
+  "/app/api/push/unsubscribe": {
+   "post": {
+    "operationId": "push_unsubscribe_app_api_push_unsubscribe_post",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Push Unsubscribe"
+   }
+  },
+  "/app/api/scheduled": {
+   "get": {
+    "operationId": "list_scheduled_app_api_scheduled_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "List Scheduled"
+   }
+  },
+  "/app/api/scheduled/{sid}/cancel": {
+   "post": {
+    "operationId": "cancel_scheduled_app_api_scheduled__sid__cancel_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "sid",
+      "required": true,
+      "schema": {
+       "title": "Sid",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Cancel Scheduled"
+   }
+  },
+  "/app/api/scheduled/{sid}/send-now": {
+   "post": {
+    "operationId": "send_scheduled_now_app_api_scheduled__sid__send_now_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "sid",
+      "required": true,
+      "schema": {
+       "title": "Sid",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Send Scheduled Now"
+   }
+  },
+  "/app/api/settings": {
+   "put": {
+    "operationId": "put_settings_app_api_settings_put",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SettingsIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Put Settings"
+   }
+  }
+ }
+}
