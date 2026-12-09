@@ -43,7 +43,7 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 | F-02 | ~~CI~~ ✅ `.github/workflows/ci.yml`: `tools/lint.sh` (php -l, ruff errors, shellcheck errors, redaction/config guards) + gitleaks; `tools/leak-check.sh` for local commits | Dev | M | done 2026-12-09; PHPStan to add with a baseline in F-06 |
 | F-03 | Settings source: DB `settings` + env; remove hard-coded domain/IPs/hosts in 18 files | Dev | L | |
 | F-04 | ~~**Sending limits enforced**~~ ✅ Rspamd plugin `gencore_limits` + `gencore-ratelimit-sync` (map + usage); tested rcpts/size/rate on demo | Dev | M | done 2026-12-09 |
-| F-05 | Retire iRedAPD leftovers (move `throttle` into `emailpanel`; drop `iredadmin`) | Dev | M | F-04 |
+| F-05 | ~~Retire iRedAPD leftovers~~ ✅ throttle tables → `emailpanel`, `iredapd` + `iredadmin` dropped (`config/sql/2026-12-09-f05-*.sql`) | Dev | M | done 2026-12-09 |
 | F-06 | ~~Security review~~ ✅ `docs/SECURITY-REVIEW.md` | Dev | L | done 2026-12-09 |
 | F-07 | ~~Fix review findings (high/medium)~~ ✅ all fixed; open items scheduled (F-09, F-10, F-03) | Dev | L | done 2026-12-09 |
 | F-08 | ~~WebAuthn audit~~ ✅ sound, kept (see SECURITY-REVIEW) | Dev | M | done 2026-12-09 |

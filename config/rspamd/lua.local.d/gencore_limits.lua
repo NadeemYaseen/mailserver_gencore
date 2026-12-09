@@ -1,12 +1,12 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 -- gencore_limits: per-mailbox / per-domain / global sending limits for authenticated senders.
 --
--- Rules come from the panel (DB iredapd.throttle) via gencore-ratelimit-sync, which writes
+-- Rules come from the panel (DB emailpanel.throttle) via gencore-ratelimit-sync, which writes
 --   /etc/rspamd/local.d/gencore_limits.map   one rule per line: id|account|period|max_msgs|max_rcpts|msg_size
 -- account is a mailbox (user@dom), a domain (@dom) or the global default (@.).
 -- Per value, the most specific rule wins: mailbox > domain > global. -1 = inherit, 0 = unlimited.
 -- Message counts use a fixed window per rule in Redis (key gcl:<rule id>:<user>:<window start>);
--- the sync script copies them to iredapd.throttle_tracking for the panel.
+-- the sync script copies them to emailpanel.throttle_tracking for the panel.
 -- Reject texts match the old iRedAPD ones, which email-panel-alerts looks for.
 
 local rspamd_logger = require "rspamd_logger"

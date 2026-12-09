@@ -16,9 +16,9 @@ The product repo for **GenCore Mail**, a self-hosted mail platform. How it works
 - PHP: `php -l` on every changed file. Python: keep FastAPI patterns from `main.py`. Shell: `set -euo pipefail`, and validate inputs (see `config/sbin/email-panel-mlmmj`).
 
 ## Architecture notes
-- Data: MariaDB `vmail` (iRedMail-style schema: `mailbox`, `domain`, `alias`, `forwardings`…), `emailpanel` (2FA, audit, events, metrics, dmarc, settings), `zcommail` (webmail), `fail2ban` (ban history), `iredapd` (throttle tables only, used by `panel/ext-lib.php`).
+- Data: MariaDB `vmail` (iRedMail-style schema: `mailbox`, `domain`, `alias`, `forwardings`…), `emailpanel` (2FA, audit, events, metrics, dmarc, settings), `zcommail` (webmail), `fail2ban` (ban history). The sending-limit tables `throttle`/`throttle_tracking` are in `emailpanel` (moved from `iredapd` in F-05; `iredapd`/`iredadmin` DBs dropped). Schema changes go in `config/sql/<date>-<name>.sql`.
 - The panel performs root actions through sudo helpers in `config/sbin/email-panel-*`. In Docker these become calls to the `controller` service (roadmap v0.1/v0.2).
-- Rate limits: the panel writes to the DB, `gencore-ratelimit-sync` (cron, every minute) writes the Rspamd map. Use the same pattern for DLP rules and allow/block lists.
+- Rate limits: the panel writes `emailpanel.throttle`, `gencore-ratelimit-sync` (cron, every minute) writes the map for the Rspamd plugin `gencore_limits` and copies usage back. Use the same pattern for DLP rules and allow/block lists.
 
 ## Git and licence
 - Default branch `main`, remote `origin` = github.com/NadeemYaseen/mailserver_gencore.

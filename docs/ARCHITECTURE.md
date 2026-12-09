@@ -21,7 +21,7 @@ How the current system is built, where it came from, and how much of each part w
                          ├─ /admin     → Email Panel (PHP-FPM) ──sudo──▶ root helper scripts            │
                          └─ /dav/      → Radicale (auth = IMAP login to Dovecot)                        │
                          │                                                                             │
-                         │ MariaDB: vmail · emailpanel · zcommail · iredapd · fail2ban · iredadmin      │
+                         │ MariaDB: vmail · emailpanel · zcommail · fail2ban                            │
                          │ cron/timers: alerts, log indexer, DMARC import, rate-limit sync, usage,      │
                          │              weekly report, snoozer/shares, backup, certbot                  │
                          │ fail2ban + nftables (bans also written to the fail2ban DB for the panel)     │
@@ -50,8 +50,8 @@ The code and comments make the history clear:
 |---|---|
 | `vmail` schema + Postfix/Dovecot SQL queries | **Kept** (the same tables and queries) |
 | Amavis + SpamAssassin + ClamAV | **Replaced** by Rspamd (+ ClamAV via Rspamd), which is more modern |
-| iRedAPD (policy daemon: throttling, greylisting) | **Not running.** Its DB `iredapd` is kept only as storage for the panel's Sending limits, and a cron script copies "unlimited" exemptions into Rspamd |
-| iRedAdmin (admin UI) | **Not installed.** The `iredadmin` DB exists only so the Audit page can read an (empty) log |
+| iRedAPD (policy daemon) | **Removed (F-05, 2026-12-09).** Limits are enforced by the Rspamd plugin `gencore_limits`; the tables live in `emailpanel` |
+| iRedAdmin (admin UI) | **Removed (F-05).** Its empty `iredadmin` DB was dropped |
 | Roundcube | **Replaced** by ZCOM Mail, now "Gen Core Mail" |
 | SOGo | Replaced by Radicale (calendar/contacts) |
 | mlmmj (mailing lists) | Helper script and tables exist; **mlmmj itself is not installed** |
@@ -91,11 +91,9 @@ The code and comments make the history clear:
 | DB | Owner | What it holds |
 |---|---|---|
 | `vmail` | Postfix, Dovecot, panel | `domain`, `mailbox` (incl. per-protocol switches, `allow_nets`, quota, maildir path), `alias`, `forwardings` (aliases **and** forwards; every mailbox has a self-row), `alias_domain`, `maillists`/`moderators`/`maillist_owners`, BCC tables, `sender_relayhost`, `admin`/`domain_admins`, `share_folder`/`anyone_shares`, **`zcom_shared_access`** (GenCore shared mailboxes), `used_quota`, `last_login`, `deleted_mailboxes` (90-day grace) |
-| `emailpanel` | panel | `admin_2fa`, `admin_passkeys`, `audit_log`, `events` (alerts), `metrics` (health snapshots), `settings`, `login_attempts`, `last_ip`, `mb_usage` (daily storage), **log index** `mx_q`/`mx_r`/`mx_rej`/`lg` (parsed `mail.log`), `dmarc_*` |
+| `emailpanel` | panel | `throttle` + `throttle_tracking` (sending limits, F-05), `admin_2fa`, `admin_passkeys`, `audit_log`, `events` (alerts), `metrics` (health snapshots), `settings`, `login_attempts`, `last_ip`, `mb_usage` (daily storage), **log index** `mx_q`/`mx_r`/`mx_rej`/`lg` (parsed `mail.log`), `dmarc_*` |
 | `zcommail` | webmail | `sessions` + `session_accounts` (encrypted credentials), `user_settings` (JSON per user), `login_attempts`, `push_subs`, `scheduled`, `snoozed`, `contacts` (legacy; contacts now live in Radicale) |
-| `iredapd` | panel | `throttle` (Sending limits), `throttle_tracking` (unused) |
 | `fail2ban` | fail2ban action `banned_db`, panel | `jails`, `banned` (ban history with reasons) |
-| `iredadmin` | — | `log` (empty, legacy) |
 
 DB users are separated by purpose: `vmail` (read-only, Postfix), `vmailadmin` (Dovecot + panel CRUD), `zcommail`, and `emailpanel_*` (alert, app, ext, f2b). This is good least-privilege design.
 
