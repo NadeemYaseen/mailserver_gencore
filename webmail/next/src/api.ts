@@ -42,6 +42,18 @@ export interface OutMail {
 export interface Quote { html: string; messageId: string; references: string; subject: string; date: string; from: Addr[]; to: Addr[]; cc: Addr[]; replyTo: Addr[]; attachments: OutAttachment[] }
 export interface DraftState extends Partial<OutMail> { html: string; attachments: OutAttachment[]; draftUid: number; from: string }
 
+export interface CalInfo { acct: string; name: string; displayname: string; color: string }
+export interface Attendee { email: string; name: string; status: string }
+export interface CalEvent {
+  uid: string; acct: string; calendar: string; color: string; href: string; etag: string; title: string; location: string; description: string;
+  start: string; end: string; allDay: boolean; repeat: string; repeatUntil: string | null; recurring: boolean; reminder: number | null;
+  sequence: number; status: string; organizer: { email: string; name: string } | null; attendees: Attendee[];
+}
+export interface EventIn {
+  title: string; allDay: boolean; start: string; end: string; location?: string; description?: string; repeat?: string;
+  repeatUntil?: string | null; reminder?: number | null; attendees?: { email: string; name: string }[]; keepTimes?: boolean;
+}
+
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
@@ -119,6 +131,10 @@ export const api = {
   scheduled: () => get<{ items: import('./views/Scheduled').ScheduledRow[] }>('/scheduled'),
   cancelScheduled: (id: number) => post<{ ok: boolean; acct: string; draftUid: number | null }>('/scheduled/' + id + '/cancel'),
   sendScheduledNow: (id: number) => post('/scheduled/' + id + '/send-now'),
+  events: (start: Date, end: Date) => get<{ calendars: CalInfo[]; events: CalEvent[]; errors: string[] }>('/calendar/events' + qs({ start: start.toISOString(), end: end.toISOString() })),
+  saveEvent: (b: { acct: string; calendar: string; href?: string; etag?: string; event: EventIn; notify: boolean }) => post<{ ok: boolean; uid: string }>('/calendar/event', b),
+  deleteEvent: (b: { acct: string; calendar: string; href: string; notify: boolean }) => post('/calendar/delete', b),
+  respondInvite: (acct: string, folder: string, uid: number, response: string) => post<{ ok: boolean; status?: string }>(acctPath(acct) + '/invite', { folder, uid, response }),
   contacts: () => get<{ items: Contact[] }>('/contacts'),
   directory: () => get<{ items: Account[] }>('/directory'),
   /** Upload one file (raw body). Progress through XHR, which fetch cannot report. */

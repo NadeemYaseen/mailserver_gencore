@@ -1003,8 +1003,11 @@ def calendar_events(start: str, end: str, s=Depends(session)):
 
 
 def _own_href(acct, coll, href):
-    base = dav.coll_path(acct, coll)
-    if not href or not href.startswith(base) or "/" in href[len(base):] or ".." in href:
+    # Radicale returns hrefs percent-encoded ("demo%40example.org"): compare decoded forms. A decoded "/" or ".." after
+    # the collection (an encoded %2F, say) still fails the check.
+    base = urllib.parse.unquote(dav.coll_path(acct, coll))
+    plain = urllib.parse.unquote(href or "")
+    if not href or not plain.startswith(base) or "/" in plain[len(base):] or ".." in plain:
         raise HTTPException(400, "That event is not in your calendar")
     return href
 

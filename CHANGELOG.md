@@ -5,6 +5,9 @@ Release with `tools/release.sh <version>` (it reads the section for that version
 
 ## [Unreleased]
 
+### Fixed
+- Webmail: editing or deleting a calendar event failed with "That event is not in your calendar" (Radicale's encoded links were compared with plain ones).
+
 ## [0.1.0] - 2026-12-09
 Foundation release: the code is in git, deployable, reviewed, and its promises are true.
 

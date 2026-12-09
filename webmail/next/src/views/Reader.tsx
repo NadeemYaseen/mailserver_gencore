@@ -8,6 +8,7 @@ import { addrName, avatarColor, cx, fileSize, fullDate, initials, listDate } fro
 import type { Actions, Sel } from './Mail';
 import { Menu, MenuItem } from './Menu';
 import { snoozeChoices } from './snooze';
+import { InviteCard } from './Calendar';
 
 interface Props { acct: string; sel: Sel; folders: Folder[]; onClose: () => void; onMoved: (uids: number[]) => void; act: Actions }
 
@@ -119,6 +120,7 @@ export function MessageView({ acct, folder, uid, showSubject, onCollapse }: { ac
           </Menu>
         </div>
       </header>
+      {m.invite && <InviteCard acct={acct} folder={folder} uid={uid} invite={m.invite} />}
       {m.blockedImages > 0 && !images && (
         <div class="notice"><Icon name="image" size={18} />Pictures from the internet are hidden to protect your privacy.<button class="link" onClick={() => setImages(true)}>Show pictures</button></div>
       )}
