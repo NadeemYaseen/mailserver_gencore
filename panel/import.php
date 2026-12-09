@@ -60,7 +60,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             elseif (!preg_match('/^[a-z0-9]([a-z0-9._\-]*[a-z0-9])?$/', (string)$local)) $err = 'only lowercase letters, numbers, dots, hyphens';
             elseif (isset($seen[$r['mailbox']])) $err = 'listed twice';
             elseif (get_mailbox($r['mailbox'])) $err = 'already exists';
-            elseif ($r['password'] !== '' && strlen($r['password']) < 8) $err = 'password shorter than 8';
+            elseif ($r['password'] !== '' && ($pp = password_problem($r['mailbox'], $r['password'])) !== '') $err = rtrim(lcfirst($pp), '.');
             elseif ($r['quota'] !== '' && !ctype_digit($r['quota'])) $err = 'quota must be a number (MB)';
             $seen[$r['mailbox']] = true;
             $r['error'] = $err;

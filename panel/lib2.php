@@ -354,8 +354,13 @@ function ip_in_nets(string $ip, array $nets): bool {
 
 /** Random password without look-alike characters (same alphabet as the Generate buttons). */
 function gen_password(int $len = 14): string {
-    $a = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'; $o = '';
-    for ($i = 0; $i < $len; $i++) $o .= $a[random_int(0, strlen($a) - 1)];
+    $p = pw_policy(); $len = max($len, $p['pw_min_length']);
+    $a = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+    do {   // always passes the policy: one of each kind (and a symbol when four kinds are required)
+        $o = '';
+        for ($i = 0; $i < $len; $i++) $o .= $a[random_int(0, strlen($a) - 1)];
+        if ($p['pw_kinds'] >= 4) $o[random_int(1, $len - 2)] = '-._!'[random_int(0, 3)];
+    } while (!preg_match('/[a-z]/', $o) || !preg_match('/[A-Z]/', $o) || !preg_match('/[2-9]/', $o));
     return $o;
 }
 
@@ -363,7 +368,7 @@ function gen_password(int $len = 14): string {
 function create_mailbox_full(string $email, string $pass, string $name, string $d, int $quota): string {
     $email = strtolower(trim($email)); $local = strstr($email, '@', true);
     if (!str_ends_with($email, '@' . $d) || !preg_match('/^[a-z0-9]([a-z0-9._\-]*[a-z0-9])?$/', (string)$local)) return 'mailbox name: lowercase letters, numbers, dots and hyphens only';
-    if (strlen($pass) < 8) return 'password shorter than 8 characters';
+    if (($pp = password_problem($email, $pass)) !== '') return rtrim(lcfirst($pp), '.');
     if (get_mailbox($email)) return 'already exists';
     if (!add_mailbox($email, $pass, $name, $d, max(0, $quota))) return 'could not create';
     $pol = domain_policy($d);

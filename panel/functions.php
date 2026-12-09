@@ -151,6 +151,46 @@ function verify_csrf(): void {
 // (19 MiB, 2 passes), about 20 ms per check; the same values are used by the webmail.
 const ARGON2_OPTS = ['memory_cost' => 19456, 'time_cost' => 2, 'threads' => 1];
 
+// ─── Password policy (M-05) ────────────────────────────────────────
+// The same rules in GenCore Mail (webmail/server/zcommail/main.py, view emailpanel.password_policy). Policies page.
+const PW_POLICY_DEFAULTS = ['pw_min_length' => 8, 'pw_kinds' => 3, 'pw_passphrase_length' => 12, 'pw_block_name' => 1, 'pw_block_common' => 1];
+const PW_COMMON = ['password', 'password1', 'password123', 'passw0rd', '12345678', '123456789', '1234567890', 'qwerty123', 'qwertyuiop',
+    'admin123', 'administrator', 'welcome1', 'welcome123', 'letmein1', 'iloveyou', 'abc12345', 'abcd1234', '11111111', '00000000',
+    'pakistan', 'pakistan123', 'karachi123', 'lahore123', 'changeme', 'changeme1', 'zcom1234', 'gencore1', 'gencore123', 'p@ssw0rd'];
+
+/** The password policy: setting => int. */
+function pw_policy(): array {
+    $p = [];
+    foreach (PW_POLICY_DEFAULTS as $k => $d) { try { $p[$k] = (int)ep_setting($k, (string)$d); } catch (Throwable $e) { $p[$k] = $d; } }
+    $p['pw_min_length'] = max(8, min(64, $p['pw_min_length']));
+    $p['pw_kinds'] = max(0, min(4, $p['pw_kinds']));
+    return $p;
+}
+
+/** Plain sentence for the users and admins ("At least 8 characters, with 3 of: …"). */
+function pw_policy_text(?array $p = null): string {
+    $p = $p ?? pw_policy();
+    $t = 'At least ' . $p['pw_min_length'] . ' characters';
+    if ($p['pw_kinds'] > 0) $t .= ', with ' . $p['pw_kinds'] . ' of: lowercase, capitals, numbers, symbols' . ($p['pw_passphrase_length'] > 0 ? ' (not needed from ' . max($p['pw_passphrase_length'], $p['pw_min_length']) . ' characters)' : '');
+    return $t . '.';
+}
+
+/** Why $pw is not allowed for mailbox $email ('' = fine). */
+function password_problem(string $email, string $pw, ?array $p = null): string {
+    $p = $p ?? pw_policy();
+    $len = mb_strlen($pw);
+    if ($len < $p['pw_min_length']) return 'Password must be at least ' . $p['pw_min_length'] . ' characters.';
+    if ($len > 128) return 'Password is too long (128 characters at most).';
+    if (trim($pw) !== $pw) return 'Password cannot start or end with a space.';
+    $kinds = (int)preg_match('/[a-z]/', $pw) + (int)preg_match('/[A-Z]/', $pw) + (int)preg_match('/[0-9]/', $pw) + (int)preg_match('/[^A-Za-z0-9]/', $pw);
+    $long = $p['pw_passphrase_length'] > 0 && $len >= $p['pw_passphrase_length'];
+    if (!$long && $kinds < $p['pw_kinds']) return 'Password needs ' . $p['pw_kinds'] . ' of: lowercase, capitals, numbers, symbols' . ($p['pw_passphrase_length'] > 0 ? ' (or ' . max($p['pw_passphrase_length'], $p['pw_min_length']) . '+ characters)' : '') . '.';
+    $local = strtolower(str_replace('.', '', (string)strstr($email, '@', true)));
+    if ($p['pw_block_name'] && strlen($local) >= 3 && str_contains(strtolower(str_replace('.', '', $pw)), $local)) return 'Password must not contain the mailbox name.';
+    if ($p['pw_block_common'] && (in_array(strtolower($pw), PW_COMMON, true) || count(array_unique(str_split($pw))) < 4)) return 'That password is too easy to guess.';
+    return '';
+}
+
 function hash_password(string $plain): string {
     return '{ARGON2ID}' . password_hash($plain, PASSWORD_ARGON2ID, ARGON2_OPTS);
 }

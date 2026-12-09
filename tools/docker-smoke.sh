@@ -113,6 +113,16 @@ page=$(curl -skL --resolve "$HOST:443:127.0.0.1" "https://$HOST/admin")      # n
 grep -qi "<form" <<<"$page" || fail "admin sign-in form"
 [ "$(code -X POST -H 'X-ZM: 1' -H 'Content-Type: application/json' -d "{\"email\":\"$USER1\",\"password\":\"$PASS\",\"remember\":false}" "https://$HOST/app/api/login")" = 200 ] || fail "webmail sign-in"
 [ "$(code -X POST -H 'X-ZM: 1' -H 'Content-Type: application/json' -d "{\"email\":\"$USER1\",\"password\":\"wrong-$PASS\",\"remember\":false}" "https://$HOST/app/api/login")" != 200 ] || fail "wrong password accepted"
+# password policy (M-05): the webmail follows the panel's rules
+WJ=$(mktemp); curl -sk -c "$WJ" --resolve "$HOST:443:127.0.0.1" -o /dev/null -X POST -H 'X-ZM: 1' -H 'Content-Type: application/json' \
+  -d "{\"email\":\"$USER1\",\"password\":\"$PASS\",\"remember\":false}" "https://$HOST/app/api/login"
+sql_q "REPLACE INTO emailpanel.settings (k, v) VALUES ('pw_min_length', '20')" >/dev/null
+pp=$(curl -sk -b "$WJ" --resolve "$HOST:443:127.0.0.1" "https://$HOST/app/api/password-policy")
+grep '"min":20' >/dev/null <<<"$pp" || fail "webmail ignores the password policy: $pp"
+r=$(curl -sk -b "$WJ" --resolve "$HOST:443:127.0.0.1" -X POST -H 'X-ZM: 1' -H 'Content-Type: application/json' \
+  -d "{\"email\":\"$USER1\",\"current\":\"$PASS\",\"new\":\"Short-Pass-9\"}" "https://$HOST/app/api/password")
+grep 'at least 20' >/dev/null <<<"$r" || fail "webmail accepted a password shorter than the policy: $r"
+sql_q "DELETE FROM emailpanel.settings WHERE k = 'pw_min_length'" >/dev/null; rm -f "$WJ"
 dav=$(code -u "$USER1:$PASS" -X PROPFIND -H 'Depth: 0' "https://$HOST/dav/$USER1/")
 [ "$dav" = 207 ] || fail "CalDAV (HTTP $dav)"
 echo "web ok"

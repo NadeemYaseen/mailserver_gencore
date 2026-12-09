@@ -34,7 +34,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             break;
         case 'edit':
             $pass = (string)($_POST['password'] ?? '');
-            if ($pass !== '' && strlen($pass) < 8) { flash('danger', 'Password must be at least 8 characters.'); break; }
+            if ($pass !== '' && ($pp = password_problem($u, $pass)) !== '') { flash('danger', $pp); break; }
             $ok = update_mailbox($u, trim((string)($_POST['name'] ?? '')), $pass !== '' ? $pass : null, max(0, (int)($_POST['quota_mb'] ?? 0)), (int)!empty($_POST['active']));
             flash($ok ? 'success' : 'danger', $ok ? 'Saved.' . ($pass !== '' ? ' Password changed.' : '') : 'Could not save.');
             break;
@@ -61,7 +61,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         case 'signout-all':
             // 1. optional new password (devices keep reconnecting with a saved password otherwise)
             $pass = (string)($_POST['password'] ?? '');
-            if ($pass !== '' && strlen($pass) < 8) { flash('danger', 'Password must be at least 8 characters.'); break; }
+            if ($pass !== '' && ($pp = password_problem($u, $pass)) !== '') { flash('danger', $pp); break; }
             $done = [];
             if ($pass !== '') {
                 db()->prepare('UPDATE mailbox SET password = ?, passwordlastchange = NOW(), modified = NOW() WHERE username = ?')->execute([hash_password($pass), $u]);
@@ -150,7 +150,7 @@ layout_start($u, 'domain:' . $d, ['crumbs' => [['Domains', 'domains.php'], [$d, 
     <div class="fgrid">
       <div class="field"><label for="fn">Display name</label><input id="fn" name="name" value="<?= h($m['name']) ?>"></div>
       <div class="field"><label for="fq">Quota (MB)</label><input id="fq" name="quota_mb" type="number" min="0" value="<?= (int)$m['quota'] ?>"><small>0 = no limit</small></div>
-      <div class="field"><label for="fp">New password</label><div style="display:flex;gap:6px"><input id="fp" name="password" type="password" minlength="8" autocomplete="new-password" placeholder="leave empty to keep"><button class="btn" type="button" data-genpw="fp">Generate</button></div><small>Tell the user in person or by phone; devices must be updated.</small></div>
+      <div class="field"><label for="fp">New password</label><div style="display:flex;gap:6px"><input id="fp" name="password" type="password" minlength="<?= pw_policy()['pw_min_length'] ?>" autocomplete="new-password" placeholder="leave empty to keep"><button class="btn" type="button" data-genpw="fp">Generate</button></div><small><?= h(pw_policy_text()) ?> Tell the user in person or by phone; devices must be updated.</small></div>
       <div class="field"><label>Status</label><label class="small" style="font-weight:400"><input type="checkbox" name="active" value="1" <?= (int)$m['active'] ? 'checked' : '' ?>> Mailbox enabled (can sign in and receive mail)</label></div>
     </div>
     <div class="actions"><button class="btn p" type="submit">Save</button></div>
@@ -336,7 +336,7 @@ layout_start($u, 'domain:' . $d, ['crumbs' => [['Domains', 'domains.php'], [$d, 
   <form class="card danger-zone" method="post" id="signout"><?= csrf_field() ?><input type="hidden" name="u" value="<?= h($u) ?>"><input type="hidden" name="tab" value="devices"><input type="hidden" name="action" value="signout-all">
     <h3>Sign out everywhere</h3>
     <p class="note">Ends every open session: mail apps (IMAP / POP3) and GenCore Mail. Apps that have the password saved sign straight back in, so to really lock someone out, set a new password at the same time.</p>
-    <div class="field"><label for="sp">New password (optional)</label><div style="display:flex;gap:6px"><input id="sp" name="password" type="password" minlength="8" autocomplete="new-password" placeholder="leave empty to keep the password"><button class="btn" type="button" data-genpw="sp">Generate</button></div>
+    <div class="field"><label for="sp">New password (optional)</label><div style="display:flex;gap:6px"><input id="sp" name="password" type="password" minlength="<?= pw_policy()['pw_min_length'] ?>" autocomplete="new-password" placeholder="leave empty to keep the password"><button class="btn" type="button" data-genpw="sp">Generate</button></div>
       <small>With a new password, every device stops working until the user enters it.</small></div>
     <div class="actions"><button class="btn dfill" type="submit" data-confirm="Sign <?= h($u) ?> out of every device and GenCore Mail now?" data-confirm-label="Sign out everywhere">Sign out everywhere</button></div>
   </form>

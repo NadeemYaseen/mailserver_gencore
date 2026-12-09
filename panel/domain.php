@@ -354,7 +354,7 @@ document.querySelectorAll('.bc').forEach(function(x){x.addEventListener('change'
     <h2>New mailbox in <?= h($d) ?></h2>
     <div class="fgrid">
       <div class="field"><label for="nl">Address</label><div style="display:flex;align-items:center;gap:4px"><input id="nl" name="local_part" required pattern="[a-z0-9]([a-z0-9._\-]*[a-z0-9])?" placeholder="first.last"><span class="muted">@<?= h($d) ?></span></div></div>
-      <div class="field"><label for="np">Password</label><div style="display:flex;gap:6px"><input id="np" name="password" type="password" minlength="8" required autocomplete="new-password"><button class="btn" type="button" data-genpw="np">Generate</button></div></div>
+      <div class="field"><label for="np">Password</label><div style="display:flex;gap:6px"><input id="np" name="password" type="password" minlength="<?= pw_policy()['pw_min_length'] ?>" required autocomplete="new-password"><button class="btn" type="button" data-genpw="np">Generate</button></div><small><?= h(pw_policy_text()) ?></small></div>
       <div class="field"><label for="nq">Quota (MB)</label><input id="nq" name="quota_mb" type="number" min="0" value="<?= (int)DEFAULT_QUOTA_MB ?>"><small>0 = no limit</small></div>
     </div>
     <h3 style="margin:14px 0 6px">Staff details</h3>

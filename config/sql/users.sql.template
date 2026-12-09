@@ -21,6 +21,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON `zcommail`.* TO 'zcommail'@'__DB_CLIENT_
 GRANT SELECT (`active`, `username`, `name`), UPDATE (`modified`, `password`, `passwordlastchange`) ON `vmail`.`mailbox` TO 'zcommail'@'__DB_CLIENT_HOST__';
 GRANT SELECT ON `vmail`.`zcom_shared_access` TO 'zcommail'@'__DB_CLIENT_HOST__';
 GRANT SELECT ON `vmail`.`mailbox_pw_scheme` TO 'zcommail'@'__DB_CLIENT_HOST__';
+GRANT SELECT ON `emailpanel`.`password_policy` TO 'zcommail'@'__DB_CLIENT_HOST__';
 
 -- panel: 2FA, audit, settings; sending limits; fail2ban history
 CREATE USER IF NOT EXISTS 'emailpanel_app'@'__DB_CLIENT_HOST__';

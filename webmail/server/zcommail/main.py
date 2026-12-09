@@ -284,24 +284,48 @@ class PasswordIn(BaseModel):
     new: str
 
 
+# M-05: the server's password policy (panel → Policies), the same rules as panel/functions.php password_problem().
+_PW_DEFAULTS = {"pw_min_length": 8, "pw_kinds": 3, "pw_passphrase_length": 12, "pw_block_name": 1, "pw_block_common": 1}
+_PW_COMMON = {"password", "password1", "password123", "passw0rd", "12345678", "123456789", "1234567890", "qwerty123",
+              "qwertyuiop", "admin123", "administrator", "welcome1", "welcome123", "letmein1", "iloveyou", "abc12345",
+              "abcd1234", "11111111", "00000000", "pakistan", "pakistan123", "karachi123", "lahore123", "changeme",
+              "changeme1", "zcom1234", "gencore1", "gencore123", "p@ssw0rd"}
+
+
+def _pw_policy():
+    p = dict(_PW_DEFAULTS)
+    try:
+        for r in db.q("SELECT k, v FROM emailpanel.password_policy"):
+            if r["k"] in p:
+                p[r["k"]] = int(r["v"])
+    except Exception:
+        pass   # no view yet (older install): the defaults
+    p["pw_min_length"] = max(8, min(64, p["pw_min_length"]))
+    p["pw_kinds"] = max(0, min(4, p["pw_kinds"]))
+    return p
+
+
 def _password_problem(email, current, new):
-    """Same rules as the old webmail (8+ characters) plus a few obvious ones. Returns the problem or ''."""
-    local = email.split("@", 1)[0].lower()
-    if len(new) < 8:
-        return "The new password must be at least 8 characters."
+    """Why the new password is not allowed ('' = fine)."""
+    p = _pw_policy()
+    if len(new) < p["pw_min_length"]:
+        return "The new password must be at least %d characters." % p["pw_min_length"]
     if len(new) > 128:
         return "The new password is too long (128 characters at most)."
     if new == current:
         return "The new password must be different from the current one."
     if new.strip() != new:
         return "The new password cannot start or end with a space."
-    if local and len(local) >= 3 and local.replace(".", "") in new.lower().replace(".", ""):
+    kinds = sum(bool(re.search(x, new)) for x in (r"[a-z]", r"[A-Z]", r"[0-9]", r"[^A-Za-z0-9]"))
+    long_enough = p["pw_passphrase_length"] > 0 and len(new) >= p["pw_passphrase_length"]
+    if not long_enough and kinds < p["pw_kinds"]:
+        tail = " (or %d+ characters)" % max(p["pw_passphrase_length"], p["pw_min_length"]) if p["pw_passphrase_length"] > 0 else ""
+        return "Use at least %d of: lowercase, capitals, numbers, symbols%s." % (p["pw_kinds"], tail)
+    local = email.split("@", 1)[0].lower().replace(".", "")
+    if p["pw_block_name"] and len(local) >= 3 and local in new.lower().replace(".", ""):
         return "The new password must not contain your email name."
-    if len(set(new)) < 4 or new.lower() in ("password", "password1", "password123", "12345678", "123456789", "qwerty123", "zcom1234", "admin123"):
+    if p["pw_block_common"] and (new.lower() in _PW_COMMON or len(set(new)) < 4):
         return "That password is too easy to guess. Use a longer mix of words, numbers or symbols."
-    kinds = sum(bool(re.search(p, new)) for p in (r"[a-z]", r"[A-Z]", r"[0-9]", r"[^A-Za-z0-9]"))
-    if len(new) < 12 and kinds < 3:
-        return "Use at least 3 of: lowercase, capitals, numbers, symbols (or 12+ characters)."
     return ""
 
 
@@ -327,6 +351,21 @@ def _upgrade_hash(email, password, ip):
                 auth.log("password-rehashed", email, ip, "from=%s}" % r["scheme"].lstrip("{"))
     except Exception:
         auth.log("password-rehash-failed", email, ip)
+
+
+def _pw_policy_text(p):
+    t = "At least %d characters" % p["pw_min_length"]
+    if p["pw_kinds"] > 0:
+        t += ", with %d of: lowercase, capitals, numbers, symbols" % p["pw_kinds"]
+        if p["pw_passphrase_length"] > 0:
+            t += " (or %d+ characters)" % max(p["pw_passphrase_length"], p["pw_min_length"])
+    return t + "."
+
+
+@app.get(API + "/password-policy")
+def password_policy(s=Depends(session)):
+    p = _pw_policy()
+    return {"min": p["pw_min_length"], "text": _pw_policy_text(p)}
 
 
 @app.post(API + "/password")

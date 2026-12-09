@@ -90,7 +90,7 @@ function layout_start(string $title, string $active_page = '', array $opt = []):
 ?><!doctype html>
 <html lang="en">
 <head><?php p2_head($title); ?></head>
-<body class="p2">
+<?php $pwp = pw_policy(); ?><body class="p2" data-pwlen="<?= $pwp['pw_min_length'] ?>" data-pwsym="<?= $pwp['pw_kinds'] >= 4 ? 1 : 0 ?>">
 <div class="page">
   <aside class="navbar navbar-vertical navbar-expand-lg" data-bs-theme="dark">
     <div class="container-fluid">
@@ -117,6 +117,7 @@ function layout_start(string $title, string $active_page = '', array $opt = []):
           <?= $nav('audit', 'audit.php', 'doc', 'Audit Log') ?>
           <?= $nav('reports', 'reports.php', 'chart', 'Weekly report') ?>
           <?= $nav('limits', 'limits.php', 'gauge', 'Sending limits') ?>
+          <?= $nav('policies', 'policies.php', 'shield', 'Policies') ?>
           <?php if (FEATURE_MAILLISTS): ?><?= $nav('lists', 'aliases.php', 'users', 'Mailing lists') ?><?php endif; ?>
           <?= $nav('aliasesv1', 'forwards.php', 'arrow', 'Aliases') ?>
           <?= $nav('shared', 'shared.php', 'users', 'Shared mailboxes') ?>

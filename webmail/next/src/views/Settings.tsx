@@ -90,6 +90,8 @@ function Accounts() {
 function ChangePassword({ email, onDone }: { email: string; onDone: () => void }) {
   const { toast } = useApp();
   const [cur, setCur] = useState(''); const [n1, setN1] = useState(''); const [n2, setN2] = useState(''); const [busy, setBusy] = useState(false);
+  const [rule, setRule] = useState<{ min: number; text: string }>({ min: 8, text: '' });
+  useEffect(() => { api.passwordPolicy().then(setRule).catch(() => {}); }, []);
   const submit = async (e: Event) => {
     e.preventDefault();
     if (n1 !== n2) return toast('The two new passwords are not the same.');
@@ -100,9 +102,9 @@ function ChangePassword({ email, onDone }: { email: string; onDone: () => void }
   return (
     <form class="set-sub" onSubmit={submit}>
       <label class="field"><span>Current password</span><input type="password" autoComplete="current-password" required value={cur} onInput={(e) => setCur((e.target as HTMLInputElement).value)} /></label>
-      <label class="field"><span>New password</span><input type="password" autoComplete="new-password" required minLength={8} value={n1} onInput={(e) => setN1((e.target as HTMLInputElement).value)} /></label>
+      <label class="field"><span>New password</span><input type="password" autoComplete="new-password" required minLength={rule.min} value={n1} onInput={(e) => setN1((e.target as HTMLInputElement).value)} /></label>
       <label class="field"><span>New password again</span><input type="password" autoComplete="new-password" required value={n2} onInput={(e) => setN2((e.target as HTMLInputElement).value)} /></label>
-      <p class="muted sm">At least 8 characters, with 3 of: lowercase, capitals, numbers, symbols (or 12+ characters). Phones and mail programs need the new password too.</p>
+      <p class="muted sm">{rule.text || 'Checking the password rules…'} Phones and mail programs need the new password too.</p>
       <div class="ev-actions"><button class="btn primary" disabled={busy}>Change password</button><button type="button" class="btn outline" onClick={onDone}>Cancel</button></div>
     </form>
   );

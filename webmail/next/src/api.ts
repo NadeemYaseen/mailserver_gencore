@@ -151,6 +151,7 @@ export const api = {
   addAccount: (email: string, password: string) => post<Me>('/accounts', { email, password }),
   removeAccount: (acct: string) => del<Me>('/accounts/' + encodeURIComponent(acct)),
   changePassword: (email: string, current: string, next: string) => post<{ ok: boolean }>('/password', { email, current, new: next }),
+  passwordPolicy: () => get<{ min: number; text: string }>('/password-policy'),
   sieve: (acct: string) => get<SieveState>(acctPath(acct) + '/sieve'),
   saveSieve: (acct: string, st: Pick<SieveState, 'rules' | 'autoreply' | 'blocked'>) => put<SieveState>(acctPath(acct) + '/sieve', st),
   pushKey: () => get<{ key: string }>('/push/key'),

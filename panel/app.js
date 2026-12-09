@@ -184,8 +184,14 @@
   // password generator buttons
   Array.prototype.forEach.call(document.querySelectorAll('[data-genpw]'), function (b) {
     b.addEventListener('click', function () {
-      var a = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789', out = '', r = new Uint32Array(14);
-      crypto.getRandomValues(r); for (var i = 0; i < 14; i++) out += a[r[i] % a.length];
+      // length and a symbol from the password policy (data-pwlen / data-pwsym on <body>), always all of a-z, A-Z, 2-9
+      var n = Math.max(14, +(document.body.dataset.pwlen || 0)), sym = document.body.dataset.pwsym === '1';
+      var a = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789', out, r = new Uint32Array(n + 1);
+      do {
+        crypto.getRandomValues(r); out = '';
+        for (var i = 0; i < n; i++) out += a[r[i] % a.length];
+        if (sym) { var k = 1 + r[n] % (n - 2); out = out.slice(0, k) + '-._!'[r[n] % 4] + out.slice(k + 1); }
+      } while (!/[a-z]/.test(out) || !/[A-Z]/.test(out) || !/[2-9]/.test(out));
       var t = document.getElementById(b.dataset.genpw); t.value = out; t.type = 'text';
     });
   });

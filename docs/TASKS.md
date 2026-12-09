@@ -95,7 +95,7 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 | M-02 | Allow/block lists global/domain/user (Rspamd multimap) | Dev | M |
 | M-03 | Spam thresholds per domain/user (Rspamd settings) | Dev | M |
 | M-04 | App passwords (2nd Dovecot passdb) + user 2FA in webmail | Dev | L |
-| M-05 | Password policy | Dev | S |
+| M-05 | ~~Password policy~~ ✅ panel → Policies (length, character kinds, passphrase exemption, mailbox name, common passwords); enforced in the panel (new, change, import, Generate) and GenCore Mail (`/api/password-policy`, view `emailpanel.password_policy`, migration 0001); CI checks the webmail follows it | Dev | S |
 | M-06 | Domain aliases, catch-all, BCC/journal GUIs (maps exist) | Dev | M |
 | M-07 | Send-as & delegates GUI (sender-login maps) | Dev | M |
 | M-08 | DKIM manager (generate/rotate/live DNS check) | Dev | M |
