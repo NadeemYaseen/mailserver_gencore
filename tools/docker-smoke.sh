@@ -101,7 +101,8 @@ echo "== web"
 code() { curl -sk -o /dev/null -w '%{http_code}' --resolve "$HOST:443:127.0.0.1" "$@"; }
 [ "$(code "https://$HOST/app-next/")" = 200 ] || fail "new webmail"
 [ "$(code "https://$HOST/app/")" = 200 ] || fail "old webmail"
-[ "$(code "https://$HOST/admin/")" = 200 ] || fail "admin panel"
+[ "$(code -L "https://$HOST/admin")" = 200 ] || fail "admin panel"
+curl -skL --resolve "$HOST:443:127.0.0.1" "https://$HOST/admin" | grep -qi "<form" || fail "admin sign-in form"
 [ "$(code -X POST -H 'X-ZM: 1' -H 'Content-Type: application/json' -d "{\"email\":\"$USER1\",\"password\":\"$PASS\",\"remember\":false}" "https://$HOST/app/api/login")" = 200 ] || fail "webmail sign-in"
 [ "$(code -X POST -H 'X-ZM: 1' -H 'Content-Type: application/json' -d "{\"email\":\"$USER1\",\"password\":\"wrong-$PASS\",\"remember\":false}" "https://$HOST/app/api/login")" != 200 ] || fail "wrong password accepted"
 dav=$(code -u "$USER1:$PASS" -X PROPFIND -H 'Depth: 0' "https://$HOST/dav/$USER1/")
