@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# shellcheck shell=bash
 # Shared by every GenCore image's entrypoint: render config templates, wait for other services, trust the local
 # certificate while it is self-signed. Sourced, not run.
 set -euo pipefail
