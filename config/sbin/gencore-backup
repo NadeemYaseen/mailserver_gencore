@@ -238,8 +238,10 @@ cmd_restore() {   # NAME [PASSFILE]
     mariadb < "$d"
   done
   step "updating the database schema and users"
-  local init; init=$(svc_ids init)
-  [ -z "$init" ] || docker start -a "$init" >/dev/null 2>&1 || die "init failed after the restore: ./gencore logs init"
+  local init; init=$(svc_ids init | tr -d ' ')
+  if [ -n "$init" ]; then
+    docker start -a "$init" > "$stage/init.log" 2>&1 || die "init failed after the restore: $(tail -5 "$stage/init.log" | tr '\n' ' ')"
+  fi
   step "starting mail services"
   # shellcheck disable=SC2086
   [ -z "$ids" ] || docker start $ids >/dev/null
