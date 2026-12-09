@@ -1,6 +1,7 @@
 <?php
 /**
- * Sending Limits — iRedAPD outbound throttling (global default + per user / per domain).
+ * Sending Limits: outbound limits for signed-in senders (global default + per user / per domain).
+ * Enforced by the Rspamd plugin gencore_limits; gencore-ratelimit-sync copies these rows to its map every minute.
  * Values: -1 = use the global default, 0 = unlimited.
  */
 require_once __DIR__ . '/functions.php';
@@ -110,7 +111,7 @@ $gv = fn($k) => $global ? (int)$global[$k] : 0;
         <label>Max size (MB) <input type="number" min="0" name="msg_size_mb" value="<?= $gv('msg_size') > 0 ? (int)round($gv('msg_size') / 1048576) : 0 ?>"></label>
         <button class="btn btn-primary" type="submit">Save default</button>
     </form>
-    <p class="x-hint">Applies to every account that has no limit of its own. 0 = unlimited. Messages over the limit are refused with "rate limit exceeded" until the window resets.</p>
+    <p class="x-hint">Applies to every account that has no limit of its own. 0 = unlimited. Changes apply within a minute. Messages over the limit are refused ("Throttling quota exceeded") until the next full hour or day starts; too many recipients or too large a message is refused at once.</p>
 </div>
 
 <div class="card">

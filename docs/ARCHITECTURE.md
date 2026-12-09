@@ -174,7 +174,7 @@ DB users are separated by purpose: `vmail` (read-only, Postfix), `vmailadmin` (D
 
 ## 6. Known issues and weak points
 
-1. **Sending limits are only partly enforced.** The panel saves per-user/per-domain limits, max recipients and message size into `iredapd.throttle`, but iRedAPD doesn't run. Only "0 = unlimited" exemptions reach Rspamd, and the 200/h default is hard-coded in `ratelimit.conf`. Fix: generate Rspamd ratelimit rules from the table (roadmap v0.1).
+1. ✅ *Fixed 2026-12-09:* sending limits (messages per hour/day, recipients per message, message size; mailbox > domain > global, -1 inherit, 0 unlimited) are enforced by the Rspamd plugin `gencore_limits` (`config/rspamd/lua.local.d/`). `gencore-ratelimit-sync` writes its map from `iredapd.throttle` and copies the Redis counters back to `throttle_tracking`. The built-in Rspamd `user_hourly` rule and `ratelimit_exempt.map` are gone.
 2. **Leftover iRedMail features** exist in the UI or DB without a backend: mailing lists (mlmmj not installed), the iRedAdmin log, and Roundcube references in Forwarding audit.
 3. **Hard-coded site values** in 18 files (domain, office IPs, WebAuthn host, report sender).
 4. Root actions via sudo scripts: these need careful input validation (there is some) and are the main redesign point for Docker.

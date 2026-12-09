@@ -42,7 +42,7 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 | F-01 | GitHub: branch protection, PR template, CODEOWNERS | You | S | P0-01 |
 | F-02 | CI: `php -l`, PHPStan L3, ruff, pytest, shellcheck, gitleaks | Dev | M | P0-01 |
 | F-03 | Settings source: DB `settings` + env; remove hard-coded domain/IPs/hosts in 18 files | Dev | L | |
-| F-04 | **Sending limits enforced:** generate Rspamd ratelimit rules from `throttle` (user/domain, rcpts, size); fix the panel text | Dev | M | Design 2026-12-09: Rspamd Lua plugin `gencore_limits` reads a map from `gencore-ratelimit-sync` (user 100 > domain 60 > `@.` 0; -1 inherit, 0 unlimited); Redis fixed-window counter, soft reject on rate, reject on rcpts/size; sync copies counters to `throttle_tracking`; drop hard-coded `user_hourly`; alerts regex `RE_THROTTLE` to match the new reject text |
+| F-04 | ~~**Sending limits enforced**~~ ✅ Rspamd plugin `gencore_limits` + `gencore-ratelimit-sync` (map + usage); tested rcpts/size/rate on demo | Dev | M | done 2026-12-09 |
 | F-05 | Retire iRedAPD leftovers (move `throttle` into `emailpanel`; drop `iredadmin`) | Dev | M | F-04 |
 | F-06 | Security review: panel (auth, CSRF, SQL, uploads), sudo helpers, webmail API | Dev | L | |
 | F-07 | Fix review findings (high/medium) | Dev | L | F-06 |
