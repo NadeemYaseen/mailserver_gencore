@@ -22,7 +22,7 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 | P0-02 | ~~Remove the installer SSH key~~ ✅ | Ops | S | done 2026-12-09 |
 | P0-03 | ~~SSH keys-only~~ ✅ `sshd_config.d/10-gencore-keys-only.conf` | Ops | S | done 2026-12-09; user `mnrnauman` has no key yet |
 | P0-04 | ~~Remove installer networks~~ ✅ allow list, fail2ban, and hard-coded in panel/helpers (alerts trusted them; blacklist checks used the installer's IP) | Ops | S | done 2026-12-09 |
-| P0-05 | Rotate all DB passwords (HANDOVER §10) and change the postmaster password | Ops | M | Test sign-in, panel and webmail after each |
+| P0-05 | ~~Rotate all DB passwords~~ ✅ 8 users, each tested (2026-12-09). **postmaster@ password still the installer's: you change it in webmail** | Ops + You | M | |
 | P0-06 | Ask the ISP for PTR 163.61.136.162 → mail.azzmedical.info | You | S | Biggest deliverability risk |
 | P0-07 | ~~Verify the first nightly backup~~ ✅ 3 snapshots ok (12-07, 12-08, 12-09) | Ops | S | done 2026-12-09; failure alert path not yet tested |
 | P0-08 | ~~Off-site encrypted backup~~ ✅ GPG AES-256 archive → private GitHub release `offsite-backups`, daily 04:15, keep 7; test restore identical | Ops | M | done 2026-12-09; **you must keep a copy of the passphrase off the server** |
