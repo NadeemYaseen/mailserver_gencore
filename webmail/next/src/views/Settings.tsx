@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Settings dialog: accounts, signatures, writing, automatic replies, rules, junk email, appearance, notifications, phones.
+// Settings dialog: accounts, signatures, writing, automatic replies, rules, junk email, appearance, notifications, phones,
+// app passwords.
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { api, ApiError, type AutoReply, type Folder, type Rule, type SieveState } from '../api';
+import { api, ApiError, type AppPassword, type AutoReply, type Folder, type Rule, type SieveState } from '../api';
 import { Icon } from '../icons';
 import { href, themeOf, useApp } from '../state';
 import { avatarColor, cx, initials } from '../util';
@@ -12,6 +13,7 @@ import { notifyState, setNotifications } from '../push';
 const SECTIONS: [string, string][] = [
   ['accounts', 'Accounts'], ['signatures', 'Signatures'], ['writing', 'Writing'], ['autoreply', 'Automatic replies'], ['rules', 'Rules'],
   ['junk', 'Junk email'], ['appearance', 'Appearance'], ['notifications', 'Notifications'], ['phones', 'Phones & other apps'],
+  ['apppasswords', 'App passwords'],
 ];
 
 export function SettingsDialog({ section, back }: { section: string; back: string }) {
@@ -41,6 +43,7 @@ export function SettingsDialog({ section, back }: { section: string; back: strin
             {cur === 'appearance' && <Appearance />}
             {cur === 'notifications' && <Notifications />}
             {cur === 'phones' && <Phones />}
+            {cur === 'apppasswords' && <AppPasswords />}
           </div>
         </div>
       </div>
@@ -374,6 +377,50 @@ function Phones() {
       <h4>Mail apps (Outlook, Apple Mail, Thunderbird)</h4>
       <p class="sm">Most apps set themselves up when you enter only your email address and password. If an app asks for the servers:</p>
       <dl class="kv"><dt>Incoming (IMAP)</dt><dd><code>{host}</code>, port 993, SSL/TLS</dd><dt>Outgoing (SMTP)</dt><dd><code>{host}</code>, port 587, STARTTLS</dd><dt>User name</dt><dd>your full email address</dd></dl>
+    </Section>
+  );
+}
+
+// ── app passwords (M-04) ──
+function AppPasswords() {
+  const { me, toast } = useApp();
+  const [acct, setAcct] = useState(me.primary);
+  const [list, setList] = useState<AppPassword[] | null>(null);
+  const [max, setMax] = useState(20); const [enabled, setEnabled] = useState(true);
+  const [name, setName] = useState(''); const [busy, setBusy] = useState(false);
+  const [made, setMade] = useState<{ name: string; password: string } | null>(null);
+  const load = () => api.appPasswords(acct).then((r) => { setList(r.items); setMax(r.max); setEnabled(r.enabled); }).catch((e) => { setList([]); toast(err(e)); });
+  useEffect(() => { setList(null); setMade(null); load(); }, [acct]);
+  const create = async (e: Event) => {
+    e.preventDefault(); setBusy(true);
+    try { const r = await api.newAppPassword(acct, name); setMade({ name: r.name, password: r.password }); setName(''); load(); }
+    catch (x) { toast(err(x)); } finally { setBusy(false); }
+  };
+  return (
+    <Section title="App passwords" intro="A separate password for each mail app or phone, instead of your mailbox password. If a device is lost, remove its app password: nothing else changes. App passwords work for mail, calendar and contacts apps, not for signing in here.">
+      {me.accounts.length > 1 && <label class="field"><span>Mailbox</span>
+        <select value={acct} onChange={(e) => setAcct((e.target as HTMLSelectElement).value)}>{me.accounts.map((a) => <option key={a.email} value={a.email}>{a.email}</option>)}</select></label>}
+      {made && <div class="set-card" role="status">
+        <strong>App password for “{made.name}”</strong>
+        <p class="sm">Enter it in the app as the password, with <code>{acct}</code> as the user name. It is shown only now.</p>
+        <p><code class="app-pw" style={{ fontSize: '1.25em', userSelect: 'all' }}>{made.password}</code></p>
+        <div class="ev-actions"><button class="btn outline" onClick={() => { navigator.clipboard?.writeText(made.password).then(() => toast('Copied'), () => {}); }}>Copy</button>
+          <button class="btn ghost" onClick={() => setMade(null)}>Done</button></div>
+      </div>}
+      {!enabled && <p class="muted sm">Not available on this server yet: use your mailbox password in mail apps for now.</p>}
+      {!enabled ? null : list === null ? <p class="muted sm">Loading…</p> : list.length === 0 ? <p class="muted sm">No app passwords yet.</p> :
+        list.map((p) => (
+          <div class="set-card acct-row" key={p.id}>
+            <div class="grow"><strong>{p.name}</strong><div class="muted sm">Made {new Date(p.created * 1000).toLocaleDateString()}</div></div>
+            <button class="btn sm ghost danger-text" onClick={async () => {
+              if (!confirm('Remove the app password “' + p.name + '”? Apps using it stop syncing until you give them a new one.')) return;
+              try { await api.deleteAppPassword(acct, p.id); toast('App password removed'); load(); } catch (x) { toast(err(x)); }
+            }}>Remove</button>
+          </div>))}
+      {enabled && list !== null && list.length < max && <form class="set-sub" onSubmit={create}>
+        <label class="field"><span>New app password for</span><input required maxLength={100} placeholder="e.g. iPhone, Outlook at the office" value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} /></label>
+        <div class="ev-actions"><button class="btn primary" disabled={busy}>{busy ? 'Making…' : 'Make app password'}</button></div>
+      </form>}
     </Section>
   );
 }

@@ -62,6 +62,8 @@ export interface EventIn {
   repeatUntil?: string | null; reminder?: number | null; attendees?: { email: string; name: string }[]; keepTimes?: boolean;
 }
 
+export interface AppPassword { id: number; name: string; created: number }
+
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
@@ -152,6 +154,9 @@ export const api = {
   removeAccount: (acct: string) => del<Me>('/accounts/' + encodeURIComponent(acct)),
   changePassword: (email: string, current: string, next: string) => post<{ ok: boolean }>('/password', { email, current, new: next }),
   passwordPolicy: () => get<{ min: number; text: string }>('/password-policy'),
+  appPasswords: (acct: string) => get<{ items: AppPassword[]; max: number; enabled: boolean }>(acctPath(acct) + '/app-passwords'),
+  newAppPassword: (acct: string, name: string) => post<{ ok: boolean; name: string; password: string }>(acctPath(acct) + '/app-passwords', { name }),
+  deleteAppPassword: (acct: string, id: number) => del<{ ok: boolean }>(acctPath(acct) + '/app-passwords/' + id),
   sieve: (acct: string) => get<SieveState>(acctPath(acct) + '/sieve'),
   saveSieve: (acct: string, st: Pick<SieveState, 'rules' | 'autoreply' | 'blocked'>) => put<SieveState>(acctPath(acct) + '/sieve', st),
   pushKey: () => get<{ key: string }>('/push/key'),

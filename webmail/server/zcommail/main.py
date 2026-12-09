@@ -6,6 +6,7 @@ import hashlib
 import html as htmllib
 import json
 import re
+import secrets
 import threading
 import time
 import urllib.parse
@@ -33,8 +34,9 @@ def client_ip(request: Request):
 @app.middleware("http")
 async def guard(request: Request, call_next):
     # CSRF: every state-changing call must carry X-ZM (a custom header forces a CORS preflight, which we never allow),
-    # on top of the SameSite=Strict cookie.
-    if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("x-zm") != "1":
+    # on top of the SameSite=Strict cookie. Outlook's autodiscover POST is exempt: it uses no cookie and changes nothing.
+    if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("x-zm") != "1" \
+            and request.url.path != API + "/autodiscover":
         return JSONResponse({"detail": "Missing request header"}, status_code=403)
     resp = await call_next(request)
     resp.headers.setdefault("Cache-Control", "no-store")
@@ -142,7 +144,63 @@ def _verify(email, password, ip):
         raise HTTPException(401, "Wrong email address or password")
     except Exception:
         raise HTTPException(503, "The mail server is not reachable right now")
+    if _is_app_password(email, password):   # M-04: app passwords are for mail apps, never for this sign-in
+        auth.record_attempt(email, ip, False)
+        auth.log("failed", email, ip)
+        raise HTTPException(401, "That is an app password. Sign in here with your mailbox password.")
     auth.record_attempt(email, ip, True)
+
+
+# ── app passwords (M-04): one password per mail app, checked by Dovecot's second passdb (SHA-256 in vmail) ──────
+APP_PW_MAX = 20
+
+
+def _is_app_password(email, password):
+    try:
+        return db.one("SELECT 1 AS x FROM vmail.app_passwords WHERE username = %s AND secret_hash = SHA2(%s, 256)",
+                      (email, password)) is not None
+    except Exception:  # noqa: BLE001 - table missing (migration 0004 not applied): no app passwords exist
+        return False
+
+
+class AppPasswordIn(BaseModel):
+    name: str
+
+
+@app.get(API + "/a/{acct}/app-passwords")
+def app_passwords(sa=Depends(account)):
+    _, acct = sa
+    if not config.APP_PASSWORDS:
+        return {"items": [], "max": APP_PW_MAX, "enabled": False}
+    rows = db.q("SELECT id, name, UNIX_TIMESTAMP(created) AS created FROM vmail.app_passwords WHERE username = %s ORDER BY id", (acct,))
+    return {"items": rows, "max": APP_PW_MAX, "enabled": True}
+
+
+@app.post(API + "/a/{acct}/app-passwords")
+def app_password_new(body: AppPasswordIn, request: Request, sa=Depends(account)):
+    _, acct = sa
+    if not config.APP_PASSWORDS:
+        raise HTTPException(400, "App passwords are not available on this server yet")
+    name = " ".join(body.name.split())[:100]
+    if not name:
+        raise HTTPException(400, "Give it a name, for example the device or app")
+    n = db.one("SELECT COUNT(*) AS n FROM vmail.app_passwords WHERE username = %s", (acct,))["n"]
+    if n >= APP_PW_MAX:
+        raise HTTPException(400, "You have %d app passwords: remove one you no longer use first" % APP_PW_MAX)
+    alphabet = "abcdefghjkmnpqrstuvwxyz23456789"   # no 0/o, 1/l/i: easy to type on a phone
+    secret = "-".join("".join(secrets.choice(alphabet) for _ in range(5)) for _ in range(4))
+    db.run("INSERT INTO vmail.app_passwords (username, name, secret_hash) VALUES (%s, %s, SHA2(%s, 256))", (acct, name, secret))
+    auth.log("app-password-new", acct, client_ip(request))
+    return {"ok": True, "name": name, "password": secret}
+
+
+@app.delete(API + "/a/{acct}/app-passwords/{pid}")
+def app_password_delete(pid: int, request: Request, sa=Depends(account)):
+    _, acct = sa
+    if not db.run("DELETE FROM vmail.app_passwords WHERE id = %s AND username = %s", (pid, acct)):
+        raise HTTPException(404, "No such app password")
+    auth.log("app-password-delete", acct, client_ip(request))
+    return {"ok": True}
 
 
 @app.get(API + "/brand")

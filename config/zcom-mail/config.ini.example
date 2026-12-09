@@ -13,6 +13,9 @@ domains = __MAIL_DOMAINS__
 relay_host = __RELAY_HOST__
 sieve_host = __SIEVE_HOST__
 
+# Dovecot has the app_password passdb (dovecot.conf from GenCore 0.2): users can make app passwords
+app_passwords = yes
+
 [app]
 session_hours = 12
 remember_days = 30

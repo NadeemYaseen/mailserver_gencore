@@ -21,6 +21,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON `zcommail`.* TO 'zcommail'@'__DB_CLIENT_
 GRANT SELECT (`active`, `username`, `name`), UPDATE (`modified`, `password`, `passwordlastchange`) ON `vmail`.`mailbox` TO 'zcommail'@'__DB_CLIENT_HOST__';
 GRANT SELECT ON `vmail`.`zcom_shared_access` TO 'zcommail'@'__DB_CLIENT_HOST__';
 GRANT SELECT ON `vmail`.`mailbox_pw_scheme` TO 'zcommail'@'__DB_CLIENT_HOST__';
+GRANT SELECT, INSERT, DELETE ON `vmail`.`app_passwords` TO 'zcommail'@'__DB_CLIENT_HOST__';   -- M-04: users manage their app passwords in the webmail
 GRANT SELECT ON `emailpanel`.`password_policy` TO 'zcommail'@'__DB_CLIENT_HOST__';
 
 -- panel: 2FA, audit, settings; sending limits; fail2ban history

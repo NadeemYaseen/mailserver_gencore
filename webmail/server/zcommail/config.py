@@ -33,6 +33,8 @@ SIEVE_PORT = int(get("mail", "sieve_port", "4190"))
 DAV_HOST = get("dav", "host", "127.0.0.1")
 DAV_PORT = int(get("dav", "port", "5232"))
 # Only mailboxes on these domains may sign in (they all live on this server).
+# app passwords (M-04) need Dovecot's second passdb: on in GenCore's own config, off for an older Dovecot config
+APP_PASSWORDS = get("mail", "app_passwords", "no").strip().lower() in ("yes", "true", "1", "on")
 DOMAINS = [d.strip().lower() for d in get("mail", "domains", "").split() if d.strip()]
 
 # Branding ([brand] in config.ini). Defaults are ours; a client server sets its own so none of ours shows.

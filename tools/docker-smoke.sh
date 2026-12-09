@@ -146,7 +146,30 @@ grep '"min":20' >/dev/null <<<"$pp" || fail "webmail ignores the password policy
 r=$(curl -sk -b "$WJ" --resolve "$HOST:443:127.0.0.1" -X POST -H 'X-ZM: 1' -H 'Content-Type: application/json' \
   -d "{\"email\":\"$USER1\",\"current\":\"$PASS\",\"new\":\"Short-Pass-9\"}" "https://$HOST/app/api/password")
 grep 'at least 20' >/dev/null <<<"$r" || fail "webmail accepted a password shorter than the policy: $r"
-sql_q "DELETE FROM emailpanel.settings WHERE k = 'pw_min_length'" >/dev/null; rm -f "$WJ"
+sql_q "DELETE FROM emailpanel.settings WHERE k = 'pw_min_length'" >/dev/null
+# app passwords (M-04): made in the webmail, work for IMAP, refused for the webmail sign-in, gone once removed
+wj() { curl -sk -b "$WJ" --resolve "$HOST:443:127.0.0.1" -H 'X-ZM: 1' -H 'Content-Type: application/json' "$@"; }
+r=$(wj -X POST -d '{"name":"CI phone"}' "https://$HOST/app/api/a/$USER1/app-passwords")
+APW=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["password"])' "$r" 2>/dev/null) || fail "app password not made: $r"
+imap_ok() { python3 - "$USER1" "$1" <<'EOF2'
+import imaplib, ssl, sys
+ctx = ssl.create_default_context(); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
+try:
+    with imaplib.IMAP4_SSL("127.0.0.1", 993, ssl_context=ctx) as im:
+        im.login(sys.argv[1], sys.argv[2])
+except imaplib.IMAP4.error:
+    sys.exit(1)
+EOF2
+}
+imap_ok "$APW" || fail "IMAP login with an app password"
+imap_ok "x$APW" && fail "IMAP accepted a wrong app password"
+code -X POST -H 'X-ZM: 1' -H 'Content-Type: application/json' -d "{\"email\":\"$USER1\",\"password\":\"$APW\",\"remember\":false}" "https://$HOST/app/api/login" | grep -x 401 >/dev/null \
+  || fail "the webmail sign-in accepted an app password"
+id=$(wj "https://$HOST/app/api/a/$USER1/app-passwords" | python3 -c 'import json,sys; print(json.load(sys.stdin)["items"][0]["id"])')
+wj -X DELETE "https://$HOST/app/api/a/$USER1/app-passwords/$id" >/dev/null
+imap_ok "$APW" && fail "a removed app password still works"
+echo "app passwords ok"
+rm -f "$WJ"
 dav=$(code -u "$USER1:$PASS" -X PROPFIND -H 'Depth: 0' "https://$HOST/dav/$USER1/")
 [ "$dav" = 207 ] || fail "CalDAV (HTTP $dav)"
 # client auto-setup (M-10): Thunderbird autoconfig (HTTP and HTTPS), Outlook autodiscover, Apple profile

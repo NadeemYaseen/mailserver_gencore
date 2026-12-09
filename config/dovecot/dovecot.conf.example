@@ -157,6 +157,19 @@ passdb sql {
              AND mailbox.domain=domain.domain \
              AND domain.active=1
 }
+# app passwords (M-04): one extra password per mail app, made and revoked by the user in the webmail. Tried when the
+# mailbox password does not match. secret_hash = SHA-256 of a 20-character random password; same service switches
+# as the mailbox password. The webmail refuses them for its own sign-in.
+passdb app_password {
+    driver = sql
+    sql_query = SELECT NULL AS password, 'Y' AS nopassword, mailbox.allow_nets \
+        FROM app_passwords, mailbox, domain \
+       WHERE app_passwords.username = '%{user | lower}' \
+             AND app_passwords.secret_hash = SHA2('%{password}', 256) \
+             AND mailbox.username = app_passwords.username \
+             AND mailbox.`enable%{protocol | lower}%{secured | lower}` = 1 \
+             AND mailbox.active = 1 AND mailbox.domain = domain.domain AND domain.active = 1
+}
 namespace inbox {
     type = private
     separator = /

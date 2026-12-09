@@ -66,6 +66,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($pass !== '') {
                 db()->prepare('UPDATE mailbox SET password = ?, passwordlastchange = NOW(), modified = NOW() WHERE username = ?')->execute([hash_password($pass), $u]);
                 $done[] = 'password changed';
+                try { $ap = db()->prepare('DELETE FROM app_passwords WHERE username = ?'); $ap->execute([$u]); if ($ap->rowCount()) $done[] = $ap->rowCount() . ' app password(s) removed'; }
+                catch (PDOException $e) { /* migration 0004 not applied */ }
             }
             // 2. open IMAP/POP3 sessions
             $k = tool_exec(['kick', $u]); $done[] = !empty($k['ok']) ? 'mail-app sessions disconnected' : 'could not disconnect mail apps (' . ($k['error'] ?? '?') . ')';
@@ -73,6 +75,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $z = tool_exec(['zmail-signout', $u]); $n = (int)($z['count'] ?? 0); $done[] = !empty($z['ok']) ? $n . ' GenCore Mail sign-in(s) ended' : 'could not end GenCore Mail sign-ins (' . ($z['error'] ?? '?') . ')';
             audit('signout-all', $u, ['password_changed' => $pass !== '', 'zmail_signins' => $n], 'ok', 'Signed out everywhere: ' . implode(', ', $done));
             flash('success', 'Signed out everywhere: ' . implode(', ', $done) . '.' . ($pass === '' ? ' Devices with the saved password will sign in again by themselves.' : ' Give the new password to the user.'));
+            break;
+        case 'apppw-del':   // M-04: revoke one app password (the user manages them in GenCore Mail)
+            $ap = db()->prepare('SELECT name FROM app_passwords WHERE id = ? AND username = ?'); $ap->execute([(int)($_POST['id'] ?? 0), $u]); $nm = $ap->fetchColumn();
+            if ($nm !== false) {
+                db()->prepare('DELETE FROM app_passwords WHERE id = ? AND username = ?')->execute([(int)$_POST['id'], $u]);
+                tool_exec(['kick', $u]);
+                audit('app-password-delete', $u, ['name' => $nm], 'ok', "App password \"$nm\" removed");
+                flash('success', "App password \"$nm\" removed; open mail-app sessions were disconnected.");
+            }
             break;
         case 'kick':
             $k = tool_exec(['kick', $u]);
@@ -333,11 +344,20 @@ layout_start($u, 'domain:' . $d, ['crumbs' => [['Domains', 'domains.php'], [$d, 
     </tbody></table></div>
     <p class="note" style="padding:0 18px 14px">The mail server does not record app or phone names, so devices are shown by network. One phone moving between Wi-Fi and mobile data shows as two networks.</p>
   </div>
+  <?php $aps = []; try { $aps = db()->prepare('SELECT id, name, created FROM app_passwords WHERE username = ? ORDER BY id'); $aps->execute([$u]); $aps = $aps->fetchAll(); } catch (PDOException $e) { $aps = []; } ?>
+  <div class="card"><h3>App passwords<span class="grow"></span><span class="note"><?= count($aps) ?></span></h3>
+    <p class="note">Separate passwords the user made in GenCore Mail (Settings → App passwords) for phones and mail apps. Removing one stops only that app.</p>
+    <?php if ($aps): ?><table class="t"><tbody><?php foreach ($aps as $a): ?>
+      <tr><td><b><?= h($a['name']) ?></b><div class="note">made <?= h(date('d M Y', strtotime($a['created']))) ?></div></td>
+        <td class="actions-cell"><form method="post"><?= csrf_field() ?><input type="hidden" name="u" value="<?= h($u) ?>"><input type="hidden" name="tab" value="devices"><input type="hidden" name="action" value="apppw-del"><input type="hidden" name="id" value="<?= (int)$a['id'] ?>">
+          <button class="btn btn-xs btn-danger-ghost" type="submit" data-confirm="Remove the app password &quot;<?= h($a['name']) ?>&quot; of <?= h($u) ?>?">Remove</button></form></td></tr>
+    <?php endforeach; ?></tbody></table><?php else: ?><div class="empty">None.</div><?php endif; ?>
+  </div>
   <form class="card danger-zone" method="post" id="signout"><?= csrf_field() ?><input type="hidden" name="u" value="<?= h($u) ?>"><input type="hidden" name="tab" value="devices"><input type="hidden" name="action" value="signout-all">
     <h3>Sign out everywhere</h3>
     <p class="note">Ends every open session: mail apps (IMAP / POP3) and GenCore Mail. Apps that have the password saved sign straight back in, so to really lock someone out, set a new password at the same time.</p>
     <div class="field"><label for="sp">New password (optional)</label><div style="display:flex;gap:6px"><input id="sp" name="password" type="password" minlength="<?= pw_policy()['pw_min_length'] ?>" autocomplete="new-password" placeholder="leave empty to keep the password"><button class="btn" type="button" data-genpw="sp">Generate</button></div>
-      <small>With a new password, every device stops working until the user enters it.</small></div>
+      <small>With a new password, every device stops working until the user enters it, and all app passwords are removed.</small></div>
     <div class="actions"><button class="btn dfill" type="submit" data-confirm="Sign <?= h($u) ?> out of every device and GenCore Mail now?" data-confirm-label="Sign out everywhere">Sign out everywhere</button></div>
   </form>
 </div>
