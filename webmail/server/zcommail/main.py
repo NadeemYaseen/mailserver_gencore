@@ -212,6 +212,27 @@ def twofa_disable(body: CodeIn, request: Request, sa=Depends(account)):
     return {"ok": True}
 
 
+# ── quarantine (M-01): the user's own refused-as-spam mail; a release is done by gencore-quarantine within a minute ──
+@app.get(API + "/a/{acct}/quarantine")
+def quarantine_list(sa=Depends(account)):
+    try:
+        rows = db.q("SELECT id, sender, subject, score, ts, preview, release_req FROM emailpanel.quarantine "
+                    "WHERE rcpt = %s AND state = 'held' ORDER BY ts DESC LIMIT 200", (sa[1],))
+    except Exception:  # noqa: BLE001 - migration 0006 not applied yet
+        rows = []
+    for r in rows:
+        r["score"] = float(r["score"])
+    return {"items": rows}
+
+
+@app.post(API + "/a/{acct}/quarantine/{qid}/release")
+def quarantine_release(qid: int, request: Request, sa=Depends(account)):
+    if not db.run("UPDATE emailpanel.quarantine SET release_req = 1 WHERE id = %s AND rcpt = %s AND state = 'held'", (qid, sa[1])):
+        raise HTTPException(404, "That message is no longer in the quarantine")
+    auth.log("quarantine-release", sa[1], client_ip(request), "id=%d" % qid)
+    return {"ok": True}
+
+
 class AppPasswordIn(BaseModel):
     name: str
 

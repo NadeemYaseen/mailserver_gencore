@@ -3,7 +3,7 @@
 // app passwords.
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { api, ApiError, type AppPassword, type AutoReply, type Folder, type Rule, type SieveState } from '../api';
+import { api, ApiError, type AppPassword, type QuarantineItem, type AutoReply, type Folder, type Rule, type SieveState } from '../api';
 import { Icon } from '../icons';
 import { href, themeOf, useApp } from '../state';
 import { avatarColor, cx, initials } from '../util';
@@ -12,7 +12,7 @@ import { notifyState, setNotifications } from '../push';
 
 const SECTIONS: [string, string][] = [
   ['accounts', 'Accounts'], ['signatures', 'Signatures'], ['writing', 'Writing'], ['autoreply', 'Automatic replies'], ['rules', 'Rules'],
-  ['junk', 'Junk email'], ['appearance', 'Appearance'], ['notifications', 'Notifications'], ['phones', 'Phones & other apps'],
+  ['junk', 'Junk email'], ['quarantine', 'Quarantine'], ['appearance', 'Appearance'], ['notifications', 'Notifications'], ['phones', 'Phones & other apps'],
   ['twostep', 'Two-step sign-in'], ['apppasswords', 'App passwords'],
 ];
 
@@ -44,6 +44,7 @@ export function SettingsDialog({ section, back }: { section: string; back: strin
             {cur === 'notifications' && <Notifications />}
             {cur === 'phones' && <Phones />}
             {cur === 'twostep' && <TwoStep />}
+            {cur === 'quarantine' && <Quarantine />}
             {cur === 'apppasswords' && <AppPasswords />}
           </div>
         </div>
@@ -475,6 +476,38 @@ function TwoStep() {
           <button class="btn primary" disabled={busy} onClick={() => run(async () => { setSetup(await api.twofaStart(acct)); setCode(''); })}>Turn on</button></div>
           <p class="muted sm">Phones and mail programs keep using your mailbox password (or an app password): they are not asked for codes. The older app at /app cannot ask for a code: use this app once it is on.</p></div>
       )}
+    </Section>
+  );
+}
+
+// ── quarantine (M-01) ──
+function Quarantine() {
+  const { me, toast } = useApp();
+  const [acct, setAcct] = useState(me.primary);
+  const [list, setList] = useState<QuarantineItem[] | null>(null);
+  const [open, setOpen] = useState<number | null>(null);
+  const load = () => api.quarantine(acct).then((r) => setList(r.items)).catch((e) => { setList([]); toast(err(e)); });
+  useEffect(() => { setList(null); load(); }, [acct]);
+  return (
+    <Section title="Quarantine" intro="Mail sent to you that the server refused as spam. The sender was told; a copy is kept here for two weeks. If something you expected is here, deliver it to your inbox.">
+      {me.accounts.length > 1 && <label class="field"><span>Mailbox</span>
+        <select value={acct} onChange={(e) => setAcct((e.target as HTMLSelectElement).value)}>{me.accounts.map((a) => <option key={a.email} value={a.email}>{a.email}</option>)}</select></label>}
+      {list === null ? <p class="muted sm">Loading…</p> : list.length === 0 ? <p class="muted sm">Nothing in the quarantine.</p> :
+        list.map((m) => (
+          <div class="set-card" key={m.id}>
+            <div class="acct-row">
+              <div class="grow" style={{ minWidth: 0 }}>
+                <strong>{m.subject || '(no subject)'}</strong>
+                <div class="muted sm">{m.sender || 'unknown sender'} · {new Date(m.ts * 1000).toLocaleString()}</div>
+              </div>
+              {m.release_req ? <span class="pill info">Delivering…</span> : <button class="btn sm outline" onClick={async () => {
+                if (!confirm('Deliver “' + (m.subject || 'this message') + '” to your inbox? Only do this if you trust the sender.')) return;
+                try { await api.releaseQuarantine(acct, m.id); toast('It will be in your inbox within a minute'); load(); } catch (x) { toast(err(x)); }
+              }}>Deliver to inbox</button>}
+            </div>
+            <button class="btn sm ghost" onClick={() => setOpen(open === m.id ? null : m.id)}>{open === m.id ? 'Hide text' : 'Show text'}</button>
+            {open === m.id && <p class="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{m.preview || '(no text)'}</p>}
+          </div>))}
     </Section>
   );
 }

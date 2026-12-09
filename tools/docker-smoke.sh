@@ -233,6 +233,25 @@ grep -E 'Score: .* / 42' >/dev/null <<<"$r" || fail "per-mailbox spam threshold 
 r=$(scan friend@friend.test "$USER1"); grep -E 'Score: .* / 42' >/dev/null <<<"$r" && fail "bob's threshold applied to alice"
 sql_q "DELETE FROM emailpanel.spam_settings" >/dev/null; sync_maps
 ctl spam stat | grep '"ok": *true' >/dev/null || fail "spam stat: $(ctl spam stat)"
+# quarantine (M-01): a message refused for its score is kept; panel preview; the user's release request delivers it
+sql_q "INSERT INTO emailpanel.spam_settings (owner, junk_score, reject_score) VALUES ('$USER2', 0.2, 0.5)" >/dev/null
+sync_maps
+QS="quarantine test $RANDOM"
+qscan() { printf 'From: offers@q.test\r\nTo: %s\r\nSubject: %s\r\nMessage-ID: <%s@q.test>\r\n\r\nbuy now cheap pills best offer\r\n' "$USER2" "$QS" "$RANDOM" \
+  | "${DC[@]}" exec -T rspamd rspamc --from offers@q.test --rcpt "$USER2" --ip 198.51.100.9 --helo mx.q.test; }
+for _ in $(seq 30); do r=$(qscan); grep 'Action: reject' >/dev/null <<<"$r" && break; sleep 5; done
+grep 'Action: reject' >/dev/null <<<"$r" || fail "test message not refused: $(grep -E 'Action|Score' <<<"$r")"
+qrun() { "${DC[@]}" exec -T controller bash -c 'export GENCORE_DB_HOST=mariadb GENCORE_DB_USER=gencore_maint GENCORE_DB_PASSWORD=$DB_PASS_MAINT GENCORE_REDIS_HOST=redis; gencore-quarantine run'; }
+qrun || fail "gencore-quarantine run"
+QID=$(sql_q "SELECT id FROM emailpanel.quarantine WHERE rcpt = '$USER2' AND subject = '$QS' AND state = 'held'")
+[ -n "$QID" ] || fail "refused message not in the quarantine: $(sql_q 'SELECT COUNT(*) FROM emailpanel.quarantine')"
+ctl quarantine show "$QID" | grep 'cheap pills' >/dev/null || fail "panel preview: $(ctl quarantine show "$QID")"
+sql_q "UPDATE emailpanel.quarantine SET release_req = 1 WHERE id = $QID" >/dev/null
+qrun
+[ "$(sql_q "SELECT state FROM emailpanel.quarantine WHERE id = $QID")" = released ] || fail "release request not done"
+"${DC[@]}" exec -T dovecot doveadm search -u "$USER2" mailbox INBOX subject "$QS" | grep . >/dev/null || fail "released message not in the inbox"
+sql_q "DELETE FROM emailpanel.spam_settings" >/dev/null; sync_maps
+echo "quarantine ok"
 # routing (M-06): alias domain, catch-all and BCC rows (written by the panel's Routing tab) resolve in Postfix
 sql_q "INSERT INTO vmail.alias_domain (alias_domain, target_domain, created, modified, active) VALUES ('alias.test', '$DOMAIN', NOW(), NOW(), 1);
   INSERT INTO vmail.forwardings (address, forwarding, domain, dest_domain, active) VALUES ('$DOMAIN', '$USER2', '$DOMAIN', '$DOMAIN', 1);

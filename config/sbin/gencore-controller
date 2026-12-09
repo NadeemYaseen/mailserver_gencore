@@ -41,6 +41,7 @@ HELPERS = {   # helper -> (path, allowed first arguments, timeout)
     "setup": ("/usr/local/sbin/gencore-setup", {"status", "dkim", "admin-allow", "acme"}, 60),
     "dkim": ("/usr/local/sbin/gencore-dkim", {"list", "create", "activate", "delete"}, 120),
     "spam": ("/usr/local/sbin/gencore-spam", {"stat"}, 60),
+    "quarantine": ("/usr/local/sbin/gencore-quarantine", {"release", "delete", "show"}, 120),
 }
 
 _seen = {}   # nonce -> expiry

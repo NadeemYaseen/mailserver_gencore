@@ -23,6 +23,7 @@ GRANT SELECT ON `vmail`.`zcom_shared_access` TO 'zcommail'@'__DB_CLIENT_HOST__';
 GRANT SELECT ON `vmail`.`mailbox_pw_scheme` TO 'zcommail'@'__DB_CLIENT_HOST__';
 GRANT SELECT, INSERT, DELETE ON `vmail`.`app_passwords` TO 'zcommail'@'__DB_CLIENT_HOST__';   -- M-04: users manage their app passwords in the webmail
 GRANT SELECT ON `emailpanel`.`password_policy` TO 'zcommail'@'__DB_CLIENT_HOST__';
+GRANT SELECT, UPDATE (`release_req`) ON `emailpanel`.`quarantine` TO 'zcommail'@'__DB_CLIENT_HOST__';   -- M-01: users see and release their own
 
 -- panel: 2FA, audit, settings; sending limits; fail2ban history
 CREATE USER IF NOT EXISTS 'emailpanel_app'@'__DB_CLIENT_HOST__';

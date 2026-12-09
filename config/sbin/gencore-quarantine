@@ -1,0 +1,248 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""gencore-quarantine: copies of incoming mail refused for its spam score (roadmap M-01). Cron every minute, as root;
+the panel calls it through gencore-controller.
+
+  gencore-quarantine run                 collect new copies from Redis, deliver what users asked for, purge old ones
+  gencore-quarantine release ID [WHO]    deliver one held message to its recipient's Inbox (JSON)
+  gencore-quarantine delete ID [WHO]     drop it (JSON)
+  gencore-quarantine show ID             headers + text of a held message (JSON, for the panel)
+  gencore-quarantine digest              daily note to each user with new held mail (setting quarantine_digest, 1)
+
+The Rspamd plugin gencore_quarantine keeps gcq:<uid> hashes in Redis; this job moves them to
+/var/lib/gencore/quarantine/<uid>.eml and emailpanel.quarantine (one row per recipient, with a text preview).
+Release delivers with `doveadm save` (no new spam check, no bounce). Kept for `quarantine_days` (setting, 14).
+"""
+import email
+import email.policy
+import html
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+from gencore_site import db_connect
+
+DIR = os.environ.get("GENCORE_QUARANTINE_DIR", "/var/lib/gencore/quarantine")
+DOCKER = os.path.exists("/run/gencore-project") and os.path.getsize("/run/gencore-project") > 0
+UID_RE = re.compile(r"^[0-9a-zA-Z._-]{4,64}$")
+ADDR_RE = re.compile(r"^[a-z0-9._%+=-]{1,64}@[a-z0-9.-]{1,253}$")
+
+
+def out(obj, code=0):
+    print(json.dumps(obj))
+    sys.exit(code)
+
+
+def db():
+    return db_connect("emailpanel", autocommit=True)
+
+
+def redis(*args, raw=False):
+    host = ["-h", os.environ["GENCORE_REDIS_HOST"]] if os.environ.get("GENCORE_REDIS_HOST") else []
+    r = subprocess.run(["redis-cli", "--no-auth-warning", "--raw", *host, *args], capture_output=True, timeout=60)
+    if r.returncode:
+        raise RuntimeError("redis-cli failed: " + r.stderr.decode(errors="replace").strip()[:200])
+    return r.stdout if raw else r.stdout.decode(errors="replace")
+
+
+def preview(raw):
+    """Plain text of the message, first 1500 characters, for the lists (never rendered as HTML)."""
+    try:
+        msg = email.message_from_bytes(raw, policy=email.policy.default)
+        part = msg.get_body(preferencelist=("plain", "html"))
+        text = part.get_content() if part else ""
+        if part is not None and part.get_content_type() == "text/html":
+            text = html.unescape(re.sub(r"(?s)<(script|style).*?</\1>|<[^>]+>", " ", text))
+    except Exception:  # noqa: BLE001 - broken MIME is common in spam
+        text = raw[:3000].decode(errors="replace")
+    return re.sub(r"\s+", " ", text).strip()[:1500]
+
+
+def collect(cur):
+    n = 0
+    while True:
+        uid = redis("RPOP", "gcq:new").strip()
+        if not uid:
+            break
+        if not UID_RE.match(uid):
+            continue
+        key = "gcq:" + uid
+        fields = redis("HGET", key, "rcpts"), redis("HGET", key, "from"), redis("HGET", key, "subject"), \
+            redis("HGET", key, "score"), redis("HGET", key, "symbols"), redis("HGET", key, "ip"), redis("HGET", key, "ts")
+        rcpts, sender, subject, score, symbols, ip, ts = (f.rstrip("\n") for f in fields)
+        raw = redis("HGET", key, "msg", raw=True)
+        raw = raw[:-1] if raw.endswith(b"\n") else raw    # --raw adds one newline
+        if not raw:
+            continue
+        os.makedirs(DIR, mode=0o750, exist_ok=True)
+        path = os.path.join(DIR, uid + ".eml")
+        with open(path, "wb") as f:
+            os.fchmod(f.fileno(), 0o640)
+            f.write(raw)
+        pv = preview(raw)
+        for rc in rcpts.lower().split(","):
+            if ADDR_RE.match(rc):
+                cur.execute("INSERT IGNORE INTO quarantine (uid, rcpt, sender, subject, score, symbols, ip, ts, size, preview, file) "
+                            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                            (uid, rc, sender[:255], subject[:500], float(score or 0), symbols[:4000], ip[:45],
+                             int(ts or time.time()), len(raw), pv, path))
+                n += 1
+        redis("DEL", key)
+    return n
+
+
+def deliver(path, rcpt):
+    cmd = ["doveadm", "save", "-u", rcpt, "-m", "INBOX"]
+    if DOCKER:
+        cmd = ["gencore-in", "dovecot", *cmd]
+    with open(path, "rb") as f:
+        r = subprocess.run(cmd, stdin=f, capture_output=True, timeout=120)
+    if r.returncode:
+        raise RuntimeError((r.stderr or r.stdout).decode(errors="replace").strip()[:300] or "doveadm save failed")
+
+
+def row(cur, qid):
+    cur.execute("SELECT id, rcpt, file, state FROM quarantine WHERE id = %s", (qid,))
+    return cur.fetchone()
+
+
+def release(cur, qid, who):
+    r = row(cur, qid)
+    if not r or r[3] != "held":
+        raise RuntimeError("not in the quarantine (already released or removed?)")
+    deliver(r[2], r[1])
+    cur.execute("UPDATE quarantine SET state = 'released', release_req = 0, acted_by = %s, acted_ts = %s WHERE id = %s",
+                (who[:255], int(time.time()), qid))
+    cleanup(cur, r[2])
+    return r[1]
+
+
+def cleanup(cur, path):
+    """Remove the file once no recipient still has the message held."""
+    cur.execute("SELECT COUNT(*) FROM quarantine WHERE file = %s AND state = 'held'", (path,))
+    if not cur.fetchone()[0]:
+        try:
+            os.unlink(path)
+        except FileNotFoundError:
+            pass
+
+
+def digest():
+    """One short note per recipient listing what was held since the last digest, delivered with doveadm save (it
+    cannot itself be filtered or held). Off with the setting quarantine_digest = 0."""
+    import email.message
+    import email.utils
+    import tempfile
+    from gencore_site import SITE
+    conn = db()
+    with conn.cursor() as cur:
+        cur.execute("SELECT k, v FROM settings WHERE k IN ('quarantine_digest', 'quarantine_digest_last', 'quarantine_days')")
+        st = dict(cur.fetchall())
+        if str(st.get("quarantine_digest", "1")) == "0":
+            return 0
+        since = int(st.get("quarantine_digest_last") or 0) or int(time.time()) - 86400
+        now = int(time.time())
+        cur.execute("SELECT rcpt, sender, subject, ts FROM quarantine WHERE state = 'held' AND ts > %s AND ts <= %s ORDER BY rcpt, ts",
+                    (since, now))
+        by = {}
+        for rcpt, sender, subject, ts in cur.fetchall():
+            by.setdefault(rcpt, []).append((sender, subject, ts))
+        host = SITE["HOSTNAME"]
+        days = st.get("quarantine_days") or "14"
+        for rcpt, items in by.items():
+            lines = ["%s  %s\n      %s" % (time.strftime("%d %b %H:%M", time.localtime(ts)), sender or "(unknown sender)",
+                                          (subject or "(no subject)")[:120]) for sender, subject, ts in items[:50]]
+            m = email.message.EmailMessage()
+            m["From"] = "GenCore Mail <postmaster@%s>" % SITE["PRIMARY_DOMAIN"]
+            m["To"] = rcpt
+            m["Subject"] = "%d message%s held as spam" % (len(items), "" if len(items) == 1 else "s")
+            m["Date"] = email.utils.formatdate(localtime=True)
+            m["Message-ID"] = email.utils.make_msgid(domain=host)
+            m["Auto-Submitted"] = "auto-generated"
+            m.set_content("The mail server refused these messages as spam and kept a copy for %s days:\n\n%s\n%s\n"
+                          "If one of them is mail you expected, open GenCore Mail (https://%s/app-next/), then Settings > "
+                          "Quarantine, and choose Deliver to inbox. Otherwise there is nothing to do: they are removed "
+                          "automatically.\n" % (days, "\n".join(lines), "\n(and %d more)\n" % (len(items) - 50) if len(items) > 50 else "", host))
+            with tempfile.NamedTemporaryFile(suffix=".eml") as f:
+                f.write(m.as_bytes())
+                f.flush()
+                try:
+                    deliver(f.name, rcpt)
+                except RuntimeError as e:
+                    print("quarantine digest for %s: %s" % (rcpt, e), file=sys.stderr)
+        cur.execute("REPLACE INTO settings (k, v) VALUES ('quarantine_digest_last', %s)", (str(now),))
+    if by:
+        print("quarantine: digest sent to %d mailbox(es)" % len(by))
+    return 0
+
+
+def run():
+    conn = db()
+    with conn.cursor() as cur:
+        n = collect(cur)
+        # what users asked for in the webmail
+        cur.execute("SELECT id, rcpt FROM quarantine WHERE release_req = 1 AND state = 'held' LIMIT 50")
+        for qid, rcpt in cur.fetchall():
+            try:
+                release(cur, qid, rcpt)
+            except Exception as e:  # noqa: BLE001 - keep going; the request stays for the next run
+                print("quarantine: release %s failed: %s" % (qid, e), file=sys.stderr)
+        cur.execute("SELECT v FROM settings WHERE k = 'quarantine_days'")
+        r = cur.fetchone()
+        days = int(r[0]) if r and str(r[0]).isdigit() and int(r[0]) > 0 else 14
+        cur.execute("SELECT DISTINCT file FROM quarantine WHERE state = 'held' AND ts < %s", (int(time.time()) - days * 86400,))
+        old = [f for (f,) in cur.fetchall()]
+        cur.execute("UPDATE quarantine SET state = 'deleted', acted_by = 'expired', acted_ts = %s WHERE state = 'held' AND ts < %s",
+                    (int(time.time()), int(time.time()) - days * 86400))
+        for f in old:
+            cleanup(cur, f)
+        cur.execute("DELETE FROM quarantine WHERE state <> 'held' AND acted_ts < %s", (int(time.time()) - 90 * 86400,))
+    if n:
+        print("quarantine: %d new" % n)
+
+
+def main():
+    a = sys.argv[1:]
+    if a == ["digest"]:
+        return digest()
+    if a == ["run"]:
+        try:
+            run()
+        except Exception as e:  # noqa: BLE001 - table missing or Redis down: try again next minute
+            print("quarantine: %s" % e, file=sys.stderr)
+            return 1
+        return 0
+    if len(a) < 2 or a[0] not in ("release", "delete", "show") or not a[1].isdigit():
+        out({"ok": False, "error": "usage: run | release ID [WHO] | delete ID [WHO] | show ID"}, 1)
+    qid, who = int(a[1]), (a[2] if len(a) > 2 else "admin")
+    conn = db()
+    try:
+        with conn.cursor() as cur:
+            if a[0] == "release":
+                out({"ok": True, "rcpt": release(cur, qid, who)})
+            r = row(cur, qid)
+            if not r:
+                out({"ok": False, "error": "not found"}, 1)
+            if a[0] == "delete":
+                cur.execute("UPDATE quarantine SET state = 'deleted', release_req = 0, acted_by = %s, acted_ts = %s WHERE id = %s",
+                            (who[:255], int(time.time()), qid))
+                cleanup(cur, r[2])
+                out({"ok": True})
+            try:
+                with open(r[2], "rb") as f:
+                    raw = f.read()
+            except OSError:
+                out({"ok": False, "error": "the message file is gone"}, 1)
+            msg = email.message_from_bytes(raw, policy=email.policy.default)
+            heads = [[k, str(v)[:500]] for k, v in list(msg.items())[:60]]
+            out({"ok": True, "headers": heads, "text": preview(raw) if len(raw) < 200000 else preview(raw[:200000]),
+                 "size": len(raw)})
+    except RuntimeError as e:
+        out({"ok": False, "error": str(e)}, 1)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

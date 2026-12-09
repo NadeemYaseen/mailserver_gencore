@@ -145,6 +145,7 @@ services:
       - ${GENCORE_BACKUP_DIR:-../backups}:/var/backups/gencore
       - ./backup.passphrase:/etc/gencore/backup.passphrase:ro
       - incoming:/var/lib/gencore/incoming
+      - quarantine:/var/lib/gencore/quarantine                 # copies of refused spam (M-01), kept 14 days
       - vmail:/vol/vmail
       - rspamd:/vol/rspamd
       - dav:/vol/dav
@@ -189,6 +190,7 @@ volumes:
   vapid: {}
   logs: {}
   controller-run: {}
+  quarantine: {}
   controller-key: {}
   guard-conf: {}
   guard-data: {}

@@ -1,0 +1,4 @@
+# GenCore quarantine (M-01): copies of refused spam from Redis -> files + panel; releases asked for in the webmail
+* * * * * root /usr/local/sbin/gencore-quarantine run >>/var/log/gencore-quarantine.log 2>&1
+# daily note to users with mail held as spam
+0 7 * * * root /usr/local/sbin/gencore-quarantine digest >>/var/log/gencore-quarantine.log 2>&1

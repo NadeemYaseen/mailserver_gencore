@@ -62,6 +62,7 @@ export interface EventIn {
   repeatUntil?: string | null; reminder?: number | null; attendees?: { email: string; name: string }[]; keepTimes?: boolean;
 }
 
+export interface QuarantineItem { id: number; sender: string; subject: string; score: number; ts: number; preview: string; release_req: number }
 export interface AppPassword { id: number; name: string; created: number }
 
 export class ApiError extends Error {
@@ -158,6 +159,8 @@ export const api = {
   twofaStart: (acct: string) => post<{ secret: string; uri: string; qr: string }>(acctPath(acct) + '/2fa/start'),
   twofaConfirm: (acct: string, code: string) => post<{ ok: boolean; recovery: string[] }>(acctPath(acct) + '/2fa/confirm', { code }),
   twofaDisable: (acct: string, code: string) => post<{ ok: boolean }>(acctPath(acct) + '/2fa/disable', { code }),
+  quarantine: (acct: string) => get<{ items: QuarantineItem[] }>(acctPath(acct) + '/quarantine'),
+  releaseQuarantine: (acct: string, id: number) => post<{ ok: boolean }>(acctPath(acct) + '/quarantine/' + id + '/release'),
   appPasswords: (acct: string) => get<{ items: AppPassword[]; max: number; enabled: boolean }>(acctPath(acct) + '/app-passwords'),
   newAppPassword: (acct: string, name: string) => post<{ ok: boolean; name: string; password: string }>(acctPath(acct) + '/app-passwords', { name }),
   deleteAppPassword: (acct: string, id: number) => del<{ ok: boolean }>(acctPath(acct) + '/app-passwords/' + id),
