@@ -151,6 +151,17 @@ r=$(scan friend@friend.test "$USER1"); grep GENCORE_ALLOWLIST >/dev/null <<<"$r"
 r=$(scan friend@friend.test "$USER2"); grep 'GENCORE_' >/dev/null <<<"$r" && fail "alice's allow list applied to bob: $r"
 sync_maps; [ "$(sql_q "SELECT hits FROM emailpanel.sender_lists WHERE pattern = 'evil@spam.test'")" -ge 1 ] || fail "list hits not counted"
 sql_q "DELETE FROM emailpanel.sender_lists" >/dev/null
+# routing (M-06): alias domain, catch-all and BCC rows (written by the panel's Routing tab) resolve in Postfix
+sql_q "INSERT INTO vmail.alias_domain (alias_domain, target_domain, created, modified, active) VALUES ('alias.test', '$DOMAIN', NOW(), NOW(), 1);
+  INSERT INTO vmail.forwardings (address, forwarding, domain, dest_domain, active) VALUES ('$DOMAIN', '$USER2', '$DOMAIN', '$DOMAIN', 1);
+  INSERT INTO vmail.recipient_bcc_domain (domain, bcc_address, created, modified, active) VALUES ('$DOMAIN', '$USER2', NOW(), NOW(), 1)" >/dev/null
+pq() { "${DC[@]}" exec -T postfix postmap -q "$1" "mysql:/etc/postfix/mysql/$2.cf"; }
+[ "$(pq alias.test virtual_mailbox_domains)" = alias.test ] || fail "alias domain not accepted"
+pq alice@alias.test domain_alias_maps | grep -F "$USER1" >/dev/null || fail "alias domain does not map to $USER1"
+[ "$(pq nobody@$DOMAIN catchall_maps)" = "$USER2" ] || fail "catch-all not applied"
+[ "$(pq "$USER1" recipient_bcc_maps_domain)" = "$USER2" ] || fail "domain BCC not applied"
+sql_q "DELETE FROM vmail.alias_domain; DELETE FROM vmail.forwardings WHERE address = '$DOMAIN'; DELETE FROM vmail.recipient_bcc_domain" >/dev/null
+echo "routing ok"
 # DKIM manager (M-08): rotate to a new selector, mail is signed with it
 ctl dkim list | grep "\"$DOMAIN\":{\"active\":\"dkim\"" >/dev/null || fail "dkim list: $(ctl dkim list)"
 ctl dkim create "$DOMAIN" gctest | grep '"ok":true' >/dev/null || fail "dkim create: $(ctl dkim create "$DOMAIN" gctest)"

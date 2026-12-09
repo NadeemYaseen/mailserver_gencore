@@ -12,7 +12,7 @@ if (!$dom) { flash('danger', 'Unknown domain.'); header('Location: domains.php')
 $GLOBALS['P2_DOMAIN'] = $d;
 require_domain($d);
 $GLOBAL = is_global_admin();
-$tab = in_array($_GET['tab'] ?? 'mailboxes', $GLOBAL ? ['mailboxes', 'lists', 'limits', 'access', 'dns', 'activity'] : ['mailboxes', 'lists', 'dns', 'activity'], true) ? ($_GET['tab'] ?? 'mailboxes') : 'mailboxes';
+$tab = in_array($_GET['tab'] ?? 'mailboxes', $GLOBAL ? ['mailboxes', 'lists', 'routing', 'limits', 'access', 'dns', 'activity'] : ['mailboxes', 'lists', 'dns', 'activity'], true) ? ($_GET['tab'] ?? 'mailboxes') : 'mailboxes';
 $self = fn(array $x = []) => 'domain.php?' . http_build_query(array_merge(['d' => $d, 'tab' => $tab], $x));
 
 // ─── actions ────────────────────────────────────────────────────────
@@ -20,7 +20,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf();
     $act = $_POST['action'] ?? '';
     // domain-wide security settings and sending limits are for server admins only
-    if (in_array($act, ['policy-save', 'policy-apply', 'limit-save', 'limit-del'], true) || ($act === 'bulk' && in_array($_POST['op'] ?? '', ['unlock', 'limit'], true))) require_global();
+    if (in_array($act, ['policy-save', 'policy-apply', 'limit-save', 'limit-del', 'alias-add', 'alias-del', 'catchall-save', 'bcc-save', 'ubcc-add', 'ubcc-del'], true) || ($act === 'bulk' && in_array($_POST['op'] ?? '', ['unlock', 'limit'], true))) require_global();
     if ($act === 'create') {
         $local = strtolower(trim((string)($_POST['local_part'] ?? '')));
         $email = $local . '@' . $d;
@@ -118,6 +118,52 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             default:
                 flash('danger', 'Unknown bulk action.');
         }
+    } elseif ($act === 'alias-add') {   // M-06: another domain name delivering into this domain
+        $ad = strtolower(trim((string)($_POST['alias_domain'] ?? '')));
+        if (!preg_match('/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/', $ad)) flash('danger', 'Not a domain name.');
+        elseif (get_domain($ad) || db()->query('SELECT 1 FROM alias_domain WHERE alias_domain = ' . db()->quote($ad))->fetchColumn()) flash('danger', "$ad is already used on this server.");
+        else {
+            db()->prepare('INSERT INTO alias_domain (alias_domain, target_domain, created, modified, active) VALUES (?, ?, NOW(), NOW(), 1)')->execute([$ad, $d]);
+            audit('alias-domain-add', $d, ['alias' => $ad], 'ok', "Alias domain $ad → $d");
+            flash('success', "Mail to anything@$ad now goes to the same mailbox at $d. Point the MX record of $ad to " . SITE_HOST . '.');
+        }
+    } elseif ($act === 'alias-del') {
+        $ad = (string)($_POST['alias_domain'] ?? '');
+        db()->prepare('DELETE FROM alias_domain WHERE alias_domain = ? AND target_domain = ?')->execute([$ad, $d]);
+        audit('alias-domain-del', $d, ['alias' => $ad], 'ok', "Alias domain $ad removed");
+        flash('success', "$ad no longer receives mail.");
+    } elseif ($act === 'catchall-save') {   // mail to addresses that do not exist
+        $to = strtolower(trim((string)($_POST['catchall'] ?? '')));
+        if ($to !== '' && !filter_var($to, FILTER_VALIDATE_EMAIL)) { flash('danger', 'Not an email address.'); header('Location: ' . $self()); exit; }
+        db()->prepare('DELETE FROM forwardings WHERE address = ? AND domain = ?')->execute([$d, $d]);
+        if ($to !== '') db()->prepare('INSERT INTO forwardings (address, forwarding, domain, dest_domain, is_forwarding, active) VALUES (?, ?, ?, ?, 0, 1)')
+                           ->execute([$d, $to, $d, substr((string)strrchr($to, '@'), 1)]);
+        audit('catchall', $d, ['to' => $to], 'ok', $to !== '' ? "Catch-all for $d → $to" : "Catch-all for $d off");
+        flash('success', $to !== '' ? "Mail to addresses that do not exist in $d now goes to $to." : 'Catch-all off: mail to unknown addresses is refused.');
+    } elseif ($act === 'bcc-save') {   // copies of all mail in or out of the domain (journal)
+        foreach (['recipient_bcc_domain' => 'bcc_in', 'sender_bcc_domain' => 'bcc_out'] as $t => $f) {
+            $to = strtolower(trim((string)($_POST[$f] ?? '')));
+            if ($to !== '' && !filter_var($to, FILTER_VALIDATE_EMAIL)) { flash('danger', "Not an email address: $to"); header('Location: ' . $self()); exit; }
+            db()->prepare("DELETE FROM `$t` WHERE domain = ?")->execute([$d]);
+            if ($to !== '') db()->prepare("INSERT INTO `$t` (domain, bcc_address, created, modified, active) VALUES (?, ?, NOW(), NOW(), 1)")->execute([$d, $to]);
+        }
+        audit('bcc-domain', $d, ['in' => $_POST['bcc_in'] ?? '', 'out' => $_POST['bcc_out'] ?? ''], 'ok', 'Domain copies (BCC) saved');
+        flash('success', 'Saved.');
+    } elseif ($act === 'ubcc-add' || $act === 'ubcc-del') {
+        $u = strtolower(trim((string)($_POST['mailbox'] ?? ''))); $dir = ($_POST['dir'] ?? '') === 'out' ? 'sender_bcc_user' : 'recipient_bcc_user';
+        $to = strtolower(trim((string)($_POST['to'] ?? '')));
+        if (!str_ends_with($u, '@' . $d) || !get_mailbox($u)) flash('danger', 'Choose a mailbox of this domain.');
+        elseif ($act === 'ubcc-del') {
+            db()->prepare("DELETE FROM `$dir` WHERE username = ?")->execute([$u]);
+            audit('bcc-user-del', $u, ['dir' => $dir], 'ok', 'Mailbox copy (BCC) removed');
+            flash('success', 'Removed.');
+        } elseif (!filter_var($to, FILTER_VALIDATE_EMAIL)) flash('danger', 'Not an email address.');
+        else {
+            db()->prepare("DELETE FROM `$dir` WHERE username = ?")->execute([$u]);
+            db()->prepare("INSERT INTO `$dir` (username, bcc_address, domain, created, modified, active) VALUES (?, ?, ?, NOW(), NOW(), 1)")->execute([$u, $to, $d]);
+            audit('bcc-user', $u, ['dir' => $dir, 'to' => $to], 'ok', 'Copy of ' . ($dir === 'sender_bcc_user' ? 'sent' : 'received') . " mail → $to");
+            flash('success', 'Saved.');
+        }
     } elseif ($act === 'limit-save' || $act === 'limit-del') {
         $pdo = apd_db(); $acct = '@' . $d;
         if ($act === 'limit-del') {
@@ -158,9 +204,9 @@ if (($_GET['export'] ?? '') === 'csv') {
                              $m['lastip']['ip'] ?? '', $m['lastip']['loc'] ?? '', (int)svc_state($m, 'imap'), (int)svc_state($m, 'pop3'), (int)svc_state($m, 'smtp'), (int)svc_state($m, 'filter'), $m['allow_nets'] ?: ''], $all));
 }
 
-$tabs = ['mailboxes' => ['Mailboxes', count($all)], 'lists' => ['Aliases & lists', $lists + $aliases], 'limits' => ['Sending limits', ''],
+$tabs = ['mailboxes' => ['Mailboxes', count($all)], 'lists' => ['Aliases & lists', $lists + $aliases], 'routing' => ['Routing', ''], 'limits' => ['Sending limits', ''],
          'access' => ['Access policy', ''], 'dns' => ['DNS & deliverability', ''], 'activity' => ['Activity', '']];
-if (!$GLOBAL) unset($tabs['limits'], $tabs['access']);
+if (!$GLOBAL) unset($tabs['routing'], $tabs['limits'], $tabs['access']);
 layout_start($d, 'domain:' . $d, [
     'crumbs' => [['Domains', 'domains.php'], [$d, null]],
     'sub' => $dom['description'] ?: null,
@@ -261,6 +307,46 @@ document.querySelectorAll('.bc').forEach(function(x){x.addEventListener('change'
     <?php if ($al): ?><table class="t"><thead><tr><th>Address</th><th>Members</th><th>Status</th></tr></thead><tbody>
       <?php foreach ($al as $a): ?><tr><td><b><?= h($a['address']) ?></b><div class="note"><?= h($a['name']) ?></div></td><td class="num"><?= (int)$a['members'] ?></td><td><?= (int)$a['active'] ? pill('Active', 'ok') : pill('Off', 'b') ?></td></tr><?php endforeach; ?>
     </tbody></table><?php else: ?><div class="empty">No aliases in <?= h($d) ?>.</div><?php endif; ?></div>
+</div>
+
+<?php elseif ($tab === 'routing'):
+    $q1 = fn(string $sql, array $a) => (function () use ($sql, $a) { $st = db()->prepare($sql); $st->execute($a); return $st; })();
+    $ads = $q1('SELECT alias_domain, created FROM alias_domain WHERE target_domain = ? ORDER BY alias_domain', [$d])->fetchAll();
+    $ca = (string)$q1('SELECT forwarding FROM forwardings WHERE address = ? AND domain = ? LIMIT 1', [$d, $d])->fetchColumn();
+    $bin = (string)$q1('SELECT bcc_address FROM recipient_bcc_domain WHERE domain = ? LIMIT 1', [$d])->fetchColumn();
+    $bout = (string)$q1('SELECT bcc_address FROM sender_bcc_domain WHERE domain = ? LIMIT 1', [$d])->fetchColumn();
+    $ub = $q1("SELECT username, bcc_address, 'in' dir FROM recipient_bcc_user WHERE domain = ? UNION ALL SELECT username, bcc_address, 'out' FROM sender_bcc_user WHERE domain = ? ORDER BY username", [$d, $d])->fetchAll();
+?>
+<div class="grid g-2e">
+  <div class="card"><h3>Alias domains</h3>
+    <p class="note">Other domain names that deliver into <?= h($d) ?>: mail to <span class="mono">name@alias</span> arrives in <span class="mono">name@<?= h($d) ?></span>.</p>
+    <?php if ($ads): ?><table class="t"><tbody><?php foreach ($ads as $a): ?><tr><td class="mono"><b><?= h($a['alias_domain']) ?></b></td><td class="small">since <?= h(date('d M Y', strtotime($a['created']))) ?></td>
+      <td class="actions-cell"><form method="post"><?= csrf_field() ?><input type="hidden" name="d" value="<?= h($d) ?>"><input type="hidden" name="action" value="alias-del"><input type="hidden" name="alias_domain" value="<?= h($a['alias_domain']) ?>">
+      <button class="btn btn-xs btn-danger-ghost" type="submit" data-confirm="Stop receiving mail for <?= h($a['alias_domain']) ?>?">Remove</button></form></td></tr><?php endforeach; ?></tbody></table><?php endif; ?>
+    <form method="post" class="mt-2" style="display:flex;gap:6px"><?= csrf_field() ?><input type="hidden" name="d" value="<?= h($d) ?>"><input type="hidden" name="action" value="alias-add">
+      <input name="alias_domain" placeholder="other-name.com" required aria-label="Alias domain" style="flex:1"><button class="btn p" type="submit">Add</button></form>
+    <small class="note">Then point its MX record to <span class="mono"><?= h(SITE_HOST) ?></span>.</small></div>
+  <form class="card" method="post"><?= csrf_field() ?><input type="hidden" name="d" value="<?= h($d) ?>"><input type="hidden" name="action" value="catchall-save">
+    <h3>Catch-all<span class="grow"></span><?= $ca !== '' ? pill('on', 'w') : pill('off', 'n') ?></h3>
+    <div class="field"><label for="ca">Mail to addresses that do not exist goes to</label><input id="ca" name="catchall" type="email" value="<?= h($ca) ?>" placeholder="empty = refuse it (recommended)"></div>
+    <small class="note">A catch-all also collects spam sent to made-up addresses. Prefer aliases for the addresses you use.</small>
+    <div class="actions"><button class="btn p" type="submit">Save</button></div></form>
+  <form class="card" method="post"><?= csrf_field() ?><input type="hidden" name="d" value="<?= h($d) ?>"><input type="hidden" name="action" value="bcc-save">
+    <h3>Copies of all mail (journal)</h3>
+    <div class="field"><label for="bi">Copy every message received by <?= h($d) ?> to</label><input id="bi" name="bcc_in" type="email" value="<?= h($bin) ?>" placeholder="off"></div>
+    <div class="field mt-2"><label for="bo">Copy every message sent from <?= h($d) ?> to</label><input id="bo" name="bcc_out" type="email" value="<?= h($bout) ?>" placeholder="off"></div>
+    <small class="note">For archiving or compliance. Users are not told; check your privacy rules first.</small>
+    <div class="actions"><button class="btn p" type="submit">Save</button></div></form>
+  <div class="card"><h3>Copies for one mailbox</h3>
+    <?php if ($ub): ?><table class="t"><thead><tr><th>Mailbox</th><th>Mail</th><th>Copy to</th><th></th></tr></thead><tbody><?php foreach ($ub as $b): ?>
+      <tr><td class="mono small"><?= h($b['username']) ?></td><td class="small"><?= $b['dir'] === 'in' ? 'received' : 'sent' ?></td><td class="mono small"><?= h($b['bcc_address']) ?></td>
+      <td class="actions-cell"><form method="post"><?= csrf_field() ?><input type="hidden" name="d" value="<?= h($d) ?>"><input type="hidden" name="action" value="ubcc-del"><input type="hidden" name="mailbox" value="<?= h($b['username']) ?>"><input type="hidden" name="dir" value="<?= h($b['dir']) ?>">
+      <button class="btn btn-xs btn-danger-ghost" type="submit">Remove</button></form></td></tr><?php endforeach; ?></tbody></table><?php endif; ?>
+    <form method="post" class="mt-2"><?= csrf_field() ?><input type="hidden" name="d" value="<?= h($d) ?>"><input type="hidden" name="action" value="ubcc-add">
+      <div class="grid g-2e"><div class="field"><label for="um">Mailbox</label><select id="um" name="mailbox"><?php foreach ($all as $m): ?><option><?= h($m['username']) ?></option><?php endforeach; ?></select></div>
+      <div class="field"><label for="ud">Mail</label><select id="ud" name="dir"><option value="in">received</option><option value="out">sent</option></select></div></div>
+      <div class="field mt-2"><label for="ut">Copy to</label><input id="ut" name="to" type="email" required placeholder="manager@<?= h($d) ?>"></div>
+      <div class="actions"><button class="btn" type="submit">Add copy</button></div></form></div>
 </div>
 
 <?php elseif ($tab === 'limits'):

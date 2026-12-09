@@ -96,7 +96,7 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 | M-03 | Spam thresholds per domain/user (Rspamd settings) | Dev | M |
 | M-04 | App passwords (2nd Dovecot passdb) + user 2FA in webmail | Dev | L |
 | M-05 | ~~Password policy~~ ✅ panel → Policies (length, character kinds, passphrase exemption, mailbox name, common passwords); enforced in the panel (new, change, import, Generate) and GenCore Mail (`/api/password-policy`, view `emailpanel.password_policy`, migration 0001); CI checks the webmail follows it | Dev | S |
-| M-06 | Domain aliases, catch-all, BCC/journal GUIs (maps exist) | Dev | M |
+| M-06 | ~~Alias domains, catch-all, BCC~~ ✅ domain page → Routing tab (server admins): alias domains, catch-all, copies of all received/sent mail (journal) per domain and per mailbox; all audited. Uses the existing Postfix SQL maps (no config change). CI checks them with postmap | Dev | S |
 | M-07 | Send-as & delegates GUI (sender-login maps) | Dev | M |
 | M-08 | ~~DKIM manager (generate/rotate/live DNS check)~~ ✅ panel → DKIM keys: per domain the signing key, live "published" check with the record to copy, rotation (new selector → publish → switch → remove old), keys for new domains made automatically; `config/sbin/gencore-dkim`, Rspamd `selector_map`. CI rotates and checks the signature. **Dev server:** switching needs the new dkim_signing.conf (Rspamd reload, owner to approve) | Dev | M |
 | M-09 | Migrations: imapsync jobs (Gmail, M365 OAuth2, IMAP) with progress | Dev | L |
