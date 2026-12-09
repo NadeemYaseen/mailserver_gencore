@@ -21,7 +21,9 @@ REPO=""; TAG=offsite-backups; KEEP=7; PASSFILE=/root/.gencore-backup-passphrase
 SNAPDIR=/var/backups/mailsnap/snapshots
 WORKDIR=/var/backups/mailsnap/offsite
 LOG=/var/log/zmail-backup.log
-ALERT_TO=${ALERT_TO:-postmaster@$(hostname -d)}
+site() { local v; v=$(sed -n "s/^$1=//p" /etc/gencore/site.conf 2>/dev/null | tail -1); echo "${v:-$2}"; }
+ALERT_TO=${ALERT_TO:-$(site ADMIN_EMAIL "postmaster@$(hostname -d)")}
+SITE_HOST=$(site HOSTNAME "$(hostname -f)")
 PART_SIZE=1900M
 
 log() { echo "$(date '+%F %T') [offsite] $*" >> "$LOG"; }
@@ -30,8 +32,8 @@ alert() {
 From: Mail server <$ALERT_TO>
 To: $ALERT_TO
 Subject: [Mail alert] Off-site backup FAILED
-In-Reply-To: <zm-alert-backup@$(hostname -f)>
-References: <zm-alert-backup@$(hostname -f)>
+In-Reply-To: <zm-alert-backup@$SITE_HOST>
+References: <zm-alert-backup@$SITE_HOST>
 Thread-Topic: Mail alert: Backups
 Content-Type: text/plain; charset=utf-8
 

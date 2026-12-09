@@ -7,7 +7,7 @@
  */
 require_once __DIR__ . '/lib2.php';
 
-const RPT_FROM = 'postmaster@azzmedical.info';
+define('RPT_FROM', SITE_ADMIN);
 /** Refusals that are about OUR server (IP reputation, blocklists, spam-rate limits). Same list as the alert job. */
 const REP_REGEXP = '(?i)reputation|SBRS|Spam email from server IP|blocked using|listed (at|in|on|by)|spamhaus|spamcop|\bS31[0-9]{2}\b|block ?list|blacklist|banned sending|\bTSS0[0-9]\b|4\.7\.28|unsolicited|5\.7\.606|5\.7\.511|5\.7\.708';
 
@@ -183,7 +183,7 @@ function rpt_build(string $mode = 'week'): array {
         $repcard = '<div style="font-size:13px;color:#182433;margin:0 0 8px"><b>' . $n($d['rep']['n']) . '</b> deliveries to <b>' . $n($d['rep']['domains']) . '</b> domains were refused because of this server&rsquo;s sending reputation or a blocklist ('
             . rpt_delta($d['rep']['n'], (int)$d['rep_prev'], true) . ').</div>'
             . $tbl(['Receiving domain', 'Refused', 'What they said'], array_map(fn($r) => [$e($r['dom']), $n($r['n']), '<span style="color:#667382;font-size:12px">' . $e($why($r['why'])) . '</span>'], $d['rep']['rows']), [1 => 'right'], [0 => '30%', 1 => '10%'])
-            . '<div style="font-size:12px;color:#667382;margin-top:8px">Usually caused by a burst of bulk or spam mail (a stolen password, a mass mailing). Avoid bulk sending from this server; it recovers after 1–2 weeks of normal, clean volume. Check 163.61.136.162 at talosintelligence.com.</div>';
+            . '<div style="font-size:12px;color:#667382;margin-top:8px">Usually caused by a burst of bulk or spam mail (a stolen password, a mass mailing). Avoid bulk sending from this server; it recovers after 1–2 weeks of normal, clean volume. Check ' . h(implode(', ', SITE_PUBLIC_IPS) ?: 'this server\'s IP') . ' at talosintelligence.com.</div>';
     } else {
         $repcard = '<div style="font-size:13px;color:#2fb344"><b>Good:</b> <span style="color:#182433">no receiving server refused our mail for reputation or blocklist reasons.</span></div>';
     }
@@ -250,16 +250,16 @@ function rpt_build(string $mode = 'week'): array {
           . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:720px"><tr><td>'
           . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#182433;border-radius:8px 8px 0 0"><tr><td style="padding:18px 20px;color:#ffffff">'
           . '<div style="font-size:12px;color:#9aa8bd;text-transform:uppercase;letter-spacing:.06em">GenCore Admin · GenCore</div>'
-          . '<div style="font-size:20px;font-weight:700;margin-top:2px">Weekly mail report</div><div style="font-size:13px;color:#c8d3e1">' . $e($label) . ' · mail.azzmedical.info</div></td></tr></table>'
+          . '<div style="font-size:20px;font-weight:700;margin-top:2px">Weekly mail report</div><div style="font-size:13px;color:#c8d3e1">' . $e($label) . ' · ' . SITE_HOST . '</div></td></tr></table>'
           . '<div style="height:14px"></div>' . $body
-          . '<div style="font-size:11.5px;color:#8a96a8;margin:14px 2px 0;line-height:1.5">Details: https://mail.azzmedical.info/admin (approved networks only). '
+          . '<div style="font-size:11.5px;color:#8a96a8;margin:14px 2px 0;line-height:1.5">Details: https://' . SITE_HOST . '/admin (approved networks only). '
           . 'Sent automatically every Monday morning. Change recipients under Administration › Weekly report.</div>'
           . '</td></tr></table></td></tr></table></body></html>';
 
     $text = "Weekly mail report - $label\n\n" . $status[2] . "\n\n"
           . "Received {$n($c['in'])} | Sent out {$n($c['out'])} | Refused {$n($c['rej'])} | Bounced {$n($c['bnc'])}\n"
           . "Sign-ins {$n($c['ok'])} ({$n($c['users'])} people) | Failed {$n($c['bad'])} from {$n($c['ips'])} IPs | Alerts " . array_sum($d['events']) . " ($hi high)\n\n"
-          . "Open the HTML version or https://mail.azzmedical.info/admin for details.\n";
+          . "Open the HTML version or https://" . SITE_HOST . "/admin for details.\n";
     return [$subject, $html, $text, $d];
 }
 
@@ -269,8 +269,8 @@ function rpt_send(array $to, string $subject, string $html, string $text): strin
     $b = 'b' . bin2hex(random_bytes(12));
     $enc = fn($s) => '=?UTF-8?B?' . base64_encode($s) . '?=';
     $msg = 'From: ' . $enc('GenCore Admin') . ' <' . RPT_FROM . ">\r\n" . 'To: ' . implode(', ', $to) . "\r\n" . 'Subject: ' . $enc($subject) . "\r\n"
-         . 'Date: ' . date('r') . "\r\n" . 'Message-ID: <' . bin2hex(random_bytes(10)) . '@mail.azzmedical.info>' . "\r\n"
-         . "In-Reply-To: <zm-alert-weekly@mail.azzmedical.info>\r\nReferences: <zm-alert-weekly@mail.azzmedical.info>\r\nThread-Topic: Mail alert: Weekly reports\r\nMIME-Version: 1.0\r\nAuto-Submitted: auto-generated\r\nContent-Type: multipart/alternative; boundary=\"$b\"\r\n\r\n"
+         . 'Date: ' . date('r') . "\r\n" . 'Message-ID: <' . bin2hex(random_bytes(10)) . '@' . SITE_HOST . '>' . "\r\n"
+         . "In-Reply-To: <zm-alert-weekly@" . SITE_HOST . ">\r\nReferences: <zm-alert-weekly@" . SITE_HOST . ">\r\nThread-Topic: Mail alert: Weekly reports\r\nMIME-Version: 1.0\r\nAuto-Submitted: auto-generated\r\nContent-Type: multipart/alternative; boundary=\"$b\"\r\n\r\n"
          . "--$b\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" . chunk_split(base64_encode($text))
          . "--$b\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" . chunk_split(base64_encode($html)) . "--$b--\r\n";
     $p = proc_open(['/usr/sbin/sendmail', '-f', RPT_FROM, '-t', '-oi'], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);

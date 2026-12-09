@@ -14,6 +14,8 @@ Retention: 90 days.
   email-panel-indexer --backfill  index every rotated log file once (first install)
 """
 import configparser
+
+from gencore_site import SITE  # /etc/gencore/site.conf (F-03)
 import fcntl
 import glob
 import gzip
@@ -300,7 +302,10 @@ def dig(name, rtype, server=None):
 
 
 def dnsbl_check():
-    ip = "163.61.136.162"
+    v4 = [x for x in SITE["PUBLIC_IPS"] if ":" not in x]
+    if not v4:   # PUBLIC_IPS not set in /etc/gencore/site.conf
+        return {"ip": "", "checked": 0, "listed": [], "ts": int(NOW)}
+    ip = v4[0]
     rev = ".".join(reversed(ip.split(".")))
     lists = ["b.barracudacentral.org", "bl.spamcop.net", "psbl.surriel.com", "bl.mailspike.net", "ix.dnsbl.manitu.net",
              "dnsbl.dronebl.org", "bl.blocklist.de", "all.s5h.net", "bl.spameatingmonkey.net", "db.wpbl.info",
@@ -409,7 +414,7 @@ def metrics(cur):
 
     for s, v in state.items():
         if v != "active":
-            alert("svc:" + s, "high", "Service down: %s" % s, "systemctl is-active %s = %s on mail.azzmedical.info" % (s, v), 1800)
+            alert("svc:" + s, "high", "Service down: %s" % s, "systemctl is-active %s = %s on %s" % (s, v, SITE["HOSTNAME"]), 1800)
     pct = du.used / du.total if du.total else 0
     if pct > 0.85:
         alert("disk", "high" if pct > 0.95 else "medium", "Mail disk %d%% full" % round(pct * 100),

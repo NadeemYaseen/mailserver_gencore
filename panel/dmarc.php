@@ -98,5 +98,5 @@ layout_start('DMARC reports', 'dmarc', ['crumbs' => [['Security', null]],
       <td class="num"><?= (int)$o['n'] ? round((int)$o['ok'] / (int)$o['n'] * 100) . '%' : '—' ?></td><td class="small nowrap"><?= h(date('d M', (int)$o['last'])) ?></td></tr><?php endforeach; ?>
     </tbody></table></div></div>
 </div>
-<p class="note">Reports reach postmaster@azzmedical.info (the <code>rua</code> addresses in your DMARC records) and are read hourly. Providers send them once a day, so the newest day is usually incomplete.</p>
+<p class="note">Reports reach <?= h(SITE_ADMIN) ?> (the <code>rua</code> addresses in your DMARC records) and are read hourly. Providers send them once a day, so the newest day is usually incomplete.</p>
 <?php layout_end();

@@ -41,7 +41,7 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 |---|---|---|---|---|
 | F-01 | GitHub: branch protection, PR template, CODEOWNERS | You | S | P0-01 |
 | F-02 | ~~CI~~ ✅ `.github/workflows/ci.yml`: `tools/lint.sh` (php -l, ruff errors, shellcheck errors, redaction/config guards) + gitleaks; `tools/leak-check.sh` for local commits | Dev | M | done 2026-12-09; PHPStan to add with a baseline in F-06 |
-| F-03 | Settings source: DB `settings` + env; remove hard-coded domain/IPs/hosts in 18 files | Dev | L | |
+| F-03 | ~~Settings source~~ ✅ `/etc/gencore/site.conf` (KEY=value: HOSTNAME, PRIMARY_DOMAIN, ADMIN_EMAIL, PUBLIC_IPS, OFFICE_NETS, TIMEZONE; all optional with host defaults) read by `panel/site.php`, `gencore_site.py`, shell `site()`; no site values left in code | Dev | L | done 2026-12-09; becomes `.env` in Docker |
 | F-04 | ~~**Sending limits enforced**~~ ✅ Rspamd plugin `gencore_limits` + `gencore-ratelimit-sync` (map + usage); tested rcpts/size/rate on demo | Dev | M | done 2026-12-09 |
 | F-05 | ~~Retire iRedAPD leftovers~~ ✅ throttle tables → `emailpanel`, `iredapd` + `iredadmin` dropped (`config/sql/2026-12-09-f05-*.sql`) | Dev | M | done 2026-12-09 |
 | F-06 | ~~Security review~~ ✅ `docs/SECURITY-REVIEW.md` | Dev | L | done 2026-12-09 |

@@ -1,7 +1,7 @@
 <?php
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * Entry point for https://mail.azzmedical.info/admin (no trailing slash).
+ * Entry point for https://<host>/admin (no trailing slash).
  * nginx maps the bare /admin here; pages use <base href="/admin/"> so their relative links still work.
  * Signed in -> Dashboard. Otherwise (or session expired) -> sign-in page.
  */

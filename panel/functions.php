@@ -5,7 +5,7 @@
  */
 
 require_once __DIR__ . '/config.php';
-date_default_timezone_set('Asia/Karachi');
+require_once __DIR__ . '/site.php';   // site settings (/etc/gencore/site.conf) and timezone, F-03
 
 /** Mailing lists (mlmmj) are not installed yet (roadmap v0.5): their screens stay hidden until then. */
 if (!defined('FEATURE_MAILLISTS')) define('FEATURE_MAILLISTS', false);

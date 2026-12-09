@@ -13,8 +13,11 @@ set -uo pipefail
 KEEP=7
 DEST=/var/backups/mailsnap/snapshots
 LOG=/var/log/zmail-backup.log
-ALERT_TO=postmaster@azzmedical.info
-ALERT_FROM=postmaster@azzmedical.info
+# site settings (F-03): KEY=value in /etc/gencore/site.conf, defaults from the host name
+site() { local v; v=$(sed -n "s/^$1=//p" /etc/gencore/site.conf 2>/dev/null | tail -1); echo "${v:-$2}"; }
+SITE_HOST=$(site HOSTNAME "$(hostname -f)")
+ALERT_TO=$(site ADMIN_EMAIL "postmaster@$(hostname -d)")
+ALERT_FROM=$ALERT_TO
 SOURCES=(/var/vmail /etc /opt /usr/local /var/www /root
          /var/lib/zcom-mail /var/lib/email-panel /var/lib/radicale /var/lib/rspamd/dkim)
 
@@ -30,9 +33,9 @@ alert() {
 From: Mail server <$ALERT_FROM>
 To: $ALERT_TO
 Subject: [Mail alert] $subject
-Message-ID: <zm-backup-$(date +%s).$$@mail.azzmedical.info>
-In-Reply-To: <zm-alert-backup@mail.azzmedical.info>
-References: <zm-alert-backup@mail.azzmedical.info>
+Message-ID: <zm-backup-$(date +%s).$$@$SITE_HOST>
+In-Reply-To: <zm-alert-backup@$SITE_HOST>
+References: <zm-alert-backup@$SITE_HOST>
 Thread-Topic: Mail alert: Backups
 Content-Type: text/plain; charset=utf-8
 

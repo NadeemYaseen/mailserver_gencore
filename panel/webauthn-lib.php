@@ -8,7 +8,7 @@
  */
 require_once __DIR__ . '/functions.php';
 
-const WA_HOSTS = ['mail.azzmedical.info'];
+define('WA_HOSTS', [SITE_HOST]);
 
 function wa_b64u_enc(string $b): string { return rtrim(strtr(base64_encode($b), '+/', '-_'), '='); }
 function wa_b64u_dec(string $s): string {

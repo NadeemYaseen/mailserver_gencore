@@ -399,9 +399,9 @@ function scope_rejects(array $rej): array {
 }
 
 // ── DMARC (shared by dmarc.php and the weekly report) ──
-/** The office networks and this server's public IP. TODO F-03: move to settings. */
-const OFFICE_NETS = ['192.168.0.0/16', '163.61.136.162/32', '223.123.10.70/32'];
-const DMARC_OURS = ['163.61.136.162/32'];
+/** The office networks (OFFICE_NETS in /etc/gencore/site.conf). */
+define('OFFICE_NETS', SITE_OFFICE_NETS);
+define('DMARC_OURS', array_map(fn($ip) => $ip . (strpos($ip, ':') !== false ? '/128' : '/32'), SITE_PUBLIC_IPS));
 const DMARC_FWD = '/Google|Microsoft|Outlook|Yahoo|Oath|Zoho|Apple|iCloud|Mimecast|Proofpoint|Barracuda|Cisco|IronPort|Amazon|Fastmail|GMX|Yandex|mail\.ru/i';
 
 /** One sending source (source_ip, src, n, ok) -> [class, label]: ok = our server, i = relayed and passes, w = forwarded, b = unknown. */
@@ -433,8 +433,8 @@ function dmarc_summary(int $from, int $to): array {
  */
 function dns_assess(string $d, ?array $x): array {
     $x = $x ?? [];
-    $mailips = array_keys($x['ptr'] ?? []); if (!$mailips) $mailips = ['163.61.136.162'];
-    $helo = 'mail.azzmedical.info';
+    $mailips = array_keys($x['ptr'] ?? []); if (!$mailips) $mailips = SITE_PUBLIC_IPS;
+    $helo = SITE_HOST;
     $rows = [];
     // MX
     $rows[] = ['mx', 'MX', implode(', ', $x['mx'] ?? []), ($x['mx'] ?? []) ? 'ok' : 'b', ($x['mx'] ?? []) ? 'Points to the mail server.' : 'No MX record: other servers cannot deliver to this domain.', ''];
@@ -486,6 +486,6 @@ function dns_assess(string $d, ?array $x): array {
     // DNSSEC, CAA
     $rows[] = ['dnssec', 'DNSSEC', ($x['ds'] ?? []) ? count($x['ds']) . ' DS record(s) at the registry' : '', ($x['ds'] ?? []) ? 'ok' : 'n', ($x['ds'] ?? []) ? 'Signed: answers cannot be forged.' : 'Not signed (optional, but protects against forged DNS answers).', ''];
     $rows[] = ['caa', 'CAA', implode(', ', $x['caa'] ?? []), ($x['caa'] ?? []) ? 'ok' : 'n', ($x['caa'] ?? []) ? 'Only the listed certificate authorities may issue certificates.' : 'Optional: limits which authorities may issue certificates for the domain (yours come from Let\'s Encrypt).',
-        ($x['caa'] ?? []) ? '' : "$d. CAA 0 issue \"letsencrypt.org\"\n$d. CAA 0 iodef \"mailto:postmaster@azzmedical.info\""];
+        ($x['caa'] ?? []) ? '' : "$d. CAA 0 issue \"letsencrypt.org\"\n$d. CAA 0 iodef \"mailto:" . SITE_ADMIN . "\""];
     return $rows;
 }

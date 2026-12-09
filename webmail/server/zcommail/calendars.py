@@ -179,11 +179,20 @@ def master(ics_text):
 
 # ── invitations by email ────────────────────────────────────────────
 
+def _site_tz():
+    try:
+        from zoneinfo import ZoneInfo
+        from gencore_site import SITE
+        return ZoneInfo(SITE["TIMEZONE"])
+    except Exception:
+        return dt.timezone.utc
+
+
 def _when_text(ev):
     s = ev.get("dtstart").dt
     if isinstance(s, dt.datetime):
-        local = s.astimezone(dt.timezone(dt.timedelta(hours=5)))   # PKT, for the human-readable line only
-        return local.strftime("%a %d %b %Y, %H:%M") + " PKT"
+        local = s.astimezone(_site_tz())   # site TIMEZONE (/etc/gencore/site.conf), for the human-readable line only
+        return local.strftime("%a %d %b %Y, %H:%M %Z")
     return s.strftime("%a %d %b %Y") + " (all day)"
 
 

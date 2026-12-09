@@ -42,7 +42,7 @@ layout_start('Mail Log', 'maillog', ['crumbs' => [['Mail flow', null]], 'actions
   <button class="btn p" type="submit">Search</button>
 </form>
 <?php if (!$res): ?>
-  <div class="card"><p class="note">Search by full address (<span class="mono">postmaster@azzmedical.info</span>), domain (<span class="mono">gmail.com</span> includes subdomains), sender IP, queue ID, or any text in a subject or address. "Sent" means the term is the sender, signed-in user or client; "Received" means it is a recipient.</p></div>
+  <div class="card"><p class="note">Search by full address (<span class="mono"><?= h(SITE_ADMIN) ?></span>), domain (<span class="mono">gmail.com</span> includes subdomains), sender IP, queue ID, or any text in a subject or address. "Sent" means the term is the sender, signed-in user or client; "Received" means it is a recipient.</p></div>
 <?php else:
     $c = ['sent' => 0, 'deferred' => 0, 'bad' => 0];
     foreach ($rows as $m) foreach ($m['rcpt'] as $r) { if ($r['status'] === 'sent') $c['sent']++; elseif ($r['status'] === 'deferred') $c['deferred']++; else $c['bad']++; } ?>

@@ -128,7 +128,7 @@ layout_start('Shared mailboxes', 'shared');
       <input type="hidden" name="address" value="<?= h($sel) ?>">
       <div class="form-group" style="margin: 0; flex: 1; min-width: 260px;">
         <label for="member">Add a member (their own mailbox)</label>
-        <input type="email" id="member" name="member" list="mailboxes" required placeholder="name@azzmedical.info">
+        <input type="email" id="member" name="member" list="mailboxes" required placeholder="name@<?= h(SITE_DOMAIN) ?>">
       </div>
       <label class="checkbox-label" style="margin-bottom: 8px;"><input type="checkbox" name="can_send" value="1" checked> Can send as <?= h($sel) ?></label>
       <button type="submit" class="btn btn-primary">Add member</button>
@@ -146,7 +146,7 @@ layout_start('Shared mailboxes', 'shared');
 <?php else: ?>
   <div class="page-toolbar">
     <form class="toolbar-left" method="get" style="display: flex; gap: 8px; align-items: center;">
-      <input type="email" name="address" list="mailboxes" required placeholder="Mailbox to share, e.g. info@azzmedical.info" style="min-width: 340px;">
+      <input type="email" name="address" list="mailboxes" required placeholder="Mailbox to share, e.g. info@<?= h(SITE_DOMAIN) ?>" style="min-width: 340px;">
       <button type="submit" class="btn btn-primary">Share a mailbox</button>
     </form>
     <span class="toolbar-info"><?= count($shared) ?> shared mailbox<?= count($shared) !== 1 ? 'es' : '' ?></span>
@@ -163,7 +163,7 @@ layout_start('Shared mailboxes', 'shared');
           <td class="actions-cell"><a href="shared.php?address=<?= urlencode($addr) ?>" class="btn btn-xs btn-ghost">Manage</a></td>
         </tr>
       <?php endforeach; ?>
-      <?php if (!$shared): ?><tr><td colspan="4" class="text-muted">No shared mailboxes yet. Enter a team mailbox above, for example info@azzmedical.info.</td></tr><?php endif; ?>
+      <?php if (!$shared): ?><tr><td colspan="4" class="text-muted">No shared mailboxes yet. Enter a team mailbox above, for example info@<?= h(SITE_DOMAIN) ?>.</td></tr><?php endif; ?>
       </tbody>
     </table>
   </div>

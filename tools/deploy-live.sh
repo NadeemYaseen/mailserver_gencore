@@ -18,6 +18,7 @@ MAP=(
   "config/sbin/|/usr/local/sbin/|*"
   "config/rspamd/lua.local.d/|/etc/rspamd/lua.local.d/|*.lua"
   "config/cron/|/etc/cron.d/|gencore-*"
+  "config/python/|/usr/local/lib/python3.$(python3 -c 'import sys; print(sys.version_info[1])')/dist-packages/|*.py"
 )
 
 pairs() {   # prints "repo_file live_file" for every deployable file
@@ -70,7 +71,7 @@ case "$MODE" in
         case "$f" in config/sbin/*) chmod 755 "$l.deploy-new";; *) chmod 644 "$l.deploy-new";; esac
       fi
       mv "$l.deploy-new" "$l"; echo "deployed $l"
-      case "$f" in config/rspamd/*) reload_rspamd=1;; webmail/server/*) restart_webmail=1;; esac
+      case "$f" in config/rspamd/*) reload_rspamd=1;; webmail/server/*|config/python/*) restart_webmail=1;; esac
     done
     if [ $reload_rspamd -eq 1 ]; then rspamadm configtest >/dev/null && systemctl reload rspamd && echo "rspamd reloaded"; fi
     if [ $restart_webmail -eq 1 ]; then systemctl restart zcom-mail zcom-mail-push && echo "webmail restarted"; fi

@@ -23,7 +23,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($act === 'create') {
         $name = trim((string)($_POST['name'] ?? '')); $pw = (string)($_POST['password'] ?? ''); $sel = $pick();
         $exists = db()->prepare('SELECT (SELECT COUNT(*) FROM admin WHERE username = ?) + (SELECT COUNT(*) FROM mailbox WHERE username = ?) + (SELECT COUNT(*) FROM alias WHERE address = ?)'); $exists->execute([$u, $u, $u]);
-        if (!valid_email($u)) flash('danger', 'The sign-in name must look like an email address, e.g. admin@azzmedical.info.');
+        if (!valid_email($u)) flash('danger', 'The sign-in name must look like an email address, e.g. admin@' . SITE_DOMAIN . '.');
         elseif ((int)$exists->fetchColumn()) flash('danger', "$u is already used by a mailbox, alias or admin. Choose a different sign-in name.");
         elseif (strlen($pw) < 12) flash('danger', 'The password must be at least 12 characters.');
         elseif (!$sel) flash('danger', 'Choose All domains (Admin) or at least one domain.');
@@ -124,7 +124,7 @@ layout_start('Panel admins', 'admins', ['crumbs' => [['Administration', null]],
   <div style="display:flex;flex-direction:column;gap:16px;min-width:0">
     <form class="card" method="post"><?= csrf_field() ?><input type="hidden" name="action" value="create">
       <h3>New admin</h3>
-      <div class="field"><label for="au">Sign-in name</label><input id="au" name="u" type="email" required placeholder="admin@azzmedical.info"><small>Looks like an email address but is not a mailbox. It must not be an existing mailbox.</small></div>
+      <div class="field"><label for="au">Sign-in name</label><input id="au" name="u" type="email" required placeholder="admin@<?= h(SITE_DOMAIN) ?>"><small>Looks like an email address but is not a mailbox. It must not be an existing mailbox.</small></div>
       <div class="field mt-2"><label for="an">Name</label><input id="an" name="name" placeholder="e.g. Ahmed (GIS IT)"></div>
       <div class="field mt-2"><label for="ap">Password</label><div style="display:flex;gap:6px"><input id="ap" name="password" type="text" minlength="12" required autocomplete="off"><button class="btn" type="button" data-genpw="ap">Generate</button></div><small>At least 12 characters. Give it to them in person.</small></div>
       <div class="field mt-2"><label>Role</label><div class="checks-mini"><label class="small"><input type="checkbox" name="domains[]" value="ALL"> <b>All domains: Admin</b> (everything except this page)</label><?php foreach ($doms as $d): ?><label class="small" style="font-weight:400"><input type="checkbox" name="domains[]" value="<?= h($d) ?>"> <?= h($d) ?></label><?php endforeach; ?></div></div>

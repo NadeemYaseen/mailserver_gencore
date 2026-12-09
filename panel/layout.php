@@ -182,7 +182,7 @@ function layout_end(): void {
       </div>
     </div>
     <footer class="footer footer-transparent d-print-none">
-      <div class="container-xl text-secondary small">GenCore Admin · <?= h(PANEL_BRAND) ?> · mail.azzmedical.info</div>
+      <div class="container-xl text-secondary small">GenCore Admin · <?= h(PANEL_BRAND) ?> · <?= h(SITE_HOST) ?></div>
     </footer>
   </div>
 </div>

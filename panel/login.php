@@ -186,14 +186,14 @@ body.auth{min-height:100vh;display:grid;grid-template-columns:minmax(320px,44%) 
 <aside class="brandside" aria-label="About this system">
   <div class="bs-logo"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M2.5 7l9.5 6 9.5-6"/></svg><span>GenCore Admin<small><?= h(PANEL_BRAND) ?></small></span></div>
   <h2 class="bs-h">Mail administration for GenCore</h2>
-  <p class="bs-p">Domains, mailboxes, delivery logs and security for mail.azzmedical.info.</p>
+  <p class="bs-p">Domains, mailboxes, delivery logs and security for <?= h(SITE_HOST) ?>.</p>
   <ul class="bs-list">
     <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2l8 4v6c0 5-3.5 9-8 10-4.5-1-8-5-8-10V6z"/></svg><span><b>Two-step sign-in</b>Password, then a passkey or a code from your authenticator app.</span></li>
     <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span><b>Approved networks only</b>Reachable only from approved office addresses.</span></li>
     <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 4h11v16H5V7z"/><path d="M9 12h7M9 16h5"/></svg><span><b>Every action is recorded</b>Sign-ins and changes go to the audit log with time and IP address.</span></li>
   </ul>
   <div class="bs-foot">
-    <span class="srv"><span class="dot <?= $ok_all ? '' : ($svc ? 'b' : 'n') ?>"></span>mail.azzmedical.info · <?= $ok_all ? 'all services running' : ($svc ? 'service problem' : 'status unknown') ?></span>
+    <span class="srv"><span class="dot <?= $ok_all ? '' : ($svc ? 'b' : 'n') ?>"></span><?= h(SITE_HOST) ?> · <?= $ok_all ? 'all services running' : ($svc ? 'service problem' : 'status unknown') ?></span>
     <span>Authorised administrators only. Your connection from <span class="mono"><?= h(client_ip()) ?></span> is logged.</span>
   </div>
 </aside>
@@ -215,7 +215,7 @@ body.auth{min-height:100vh;display:grid;grid-template-columns:minmax(320px,44%) 
   <form method="post" action="login.php" autocomplete="on" id="pwf">
     <input type="hidden" name="step" value="password">
     <div style="display:flex;flex-direction:column;gap:14px">
-      <div class="f"><label for="email">Email</label><input type="email" id="email" name="email" required autocomplete="username" placeholder="postmaster@azzmedical.info" value="<?= h((string)($_POST['email'] ?? '')) ?>"></div>
+      <div class="f"><label for="email">Email</label><input type="email" id="email" name="email" required autocomplete="username" placeholder="<?= h(SITE_ADMIN) ?>" value="<?= h((string)($_POST['email'] ?? '')) ?>"></div>
       <div class="f"><label for="password">Password</label>
         <div class="pw"><input type="password" id="password" name="password" required autocomplete="current-password"><button type="button" id="pwt" aria-controls="password">Show</button></div>
         <span class="caps" id="caps" hidden>Caps Lock is on</span></div>
@@ -266,7 +266,7 @@ body.auth{min-height:100vh;display:grid;grid-template-columns:minmax(320px,44%) 
   <a href="/admin" class="btn p go">I saved them, continue</a>
 <?php endif; ?>
 
-  <div class="meta"><span><?= h(date('D d M Y, H:i')) ?> PKT</span><span>GenCore Admin · help: postmaster@azzmedical.info</span></div>
+  <div class="meta"><span><?= h(date('D d M Y, H:i T')) ?></span><span>GenCore Admin · help: <?= h(SITE_ADMIN) ?></span></div>
 </div>
 </main>
 <script>

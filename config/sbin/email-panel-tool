@@ -10,6 +10,8 @@ Every argument is validated here; the PHP side is not trusted.
   email-panel-tool offboard <email>         before delete: sign out, leave lists, export+clear GenCore Mail data
 """
 import glob
+
+from gencore_site import SITE  # /etc/gencore/site.conf (F-03)
 import gzip
 import ipaddress
 import json
@@ -30,7 +32,7 @@ DAYS_ALLOWED = {1, 3, 7, 14, 35}
 EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+=-]{1,64}@[A-Za-z0-9.-]{1,190}\.[A-Za-z]{2,24}$")
 TERM_RE = re.compile(r"^[A-Za-z0-9@._+=:-]{3,200}$")
 
-OFFICE = [ipaddress.ip_network(n) for n in ("192.168.0.0/16", "163.61.136.162/32", "223.123.10.70/32")]  # TODO F-03: from settings
+OFFICE = [ipaddress.ip_network(n) for n in SITE["OFFICE_NETS"]]
 MS_CLOUD = [ipaddress.ip_network(n) for n in (
     "40.92.0.0/15", "40.96.0.0/13", "40.104.0.0/15", "40.107.0.0/16",
     "52.96.0.0/14", "52.100.0.0/14", "104.47.0.0/17", "2603:1000::/24")]

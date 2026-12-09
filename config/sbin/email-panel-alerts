@@ -10,6 +10,8 @@ events by email (local sendmail) and optionally Telegram.
   email-panel-alerts --json     same, print a JSON summary (used by the panel's "test" button)
 """
 import configparser
+
+from gencore_site import SITE  # /etc/gencore/site.conf (F-03)
 import fcntl
 import ipaddress
 import json
@@ -34,7 +36,7 @@ STATE = "/var/lib/email-panel/alerts-state.json"
 LOCK = "/run/email-panel-alerts.lock"
 MAIL_LOG = "/var/log/mail.log"
 DOVE_LOGS = ["/var/log/dovecot/imap.log", "/var/log/dovecot/pop3.log"]
-FROM_ADDR = "postmaster@azzmedical.info"
+FROM_ADDR = SITE["ADMIN_EMAIL"]
 WINDOW = 600
 REPEAT_MUTE = 3600
 KNOWN_TTL = 30 * 86400
@@ -334,7 +336,7 @@ def main():
                "%d deliveries to %d domains were refused because of this server's sending reputation or a blocklist.\n\n"
                "Domains: %s\n\nWhat they said:\n%s\n\n"
                "What to do: stop any bulk or unusual sending; check Mail Log for a compromised mailbox (Mass sending alerts); "
-               "look up 163.61.136.162 at talosintelligence.com (Cisco), and the blacklist status in the panel. "
+               "look up " + (", ".join(SITE["PUBLIC_IPS"]) or "this server's IP") + " at talosintelligence.com (Cisco), and the blacklist status in the panel. "
                "Reputation usually recovers in 1-2 weeks of clean, normal volume." %
                (len(state["rep"]), len(doms), ", ".join(doms)[:700], sample), "reputation")
             state["rep_alerted"] = int(NOW)
@@ -380,15 +382,15 @@ def main():
             msg["From"] = "Mail Server Alerts <%s>" % FROM_ADDR
             msg["To"] = ", ".join(emails)
             tkey, tlabel = ALERT_THREADS.get((hi or to_send)[0][2], ("other", "Other alerts"))
-            root = "<zm-alert-%s@mail.azzmedical.info>" % tkey
-            msg["Message-ID"] = email.utils.make_msgid(idstring="alert", domain="mail.azzmedical.info")
+            root = "<zm-alert-%s@%s>" % (tkey, SITE["HOSTNAME"])
+            msg["Message-ID"] = email.utils.make_msgid(idstring="alert", domain=SITE["HOSTNAME"])
             msg["In-Reply-To"] = root
             msg["References"] = root
             msg["Thread-Topic"] = "Mail alert: " + tlabel
             parts = []
             for (_, ets, kind, sev, title, body) in to_send:
                 parts.append("[%s] %s  %s\n%s\n" % (sev.upper(), time.strftime("%d %b %H:%M", time.localtime(ets)), title, body or ""))
-            msg.set_content("\n".join(parts) + "\n--\nGenCore Admin: https://mail.azzmedical.info/admin/alerts.php (office network only)\n")
+            msg.set_content("\n".join(parts) + "\n--\nGenCore Admin: https://%s/admin/alerts.php (office network only)\n" % SITE["HOSTNAME"])
             r = subprocess.run(["/usr/sbin/sendmail", "-f", FROM_ADDR, "-t", "-oi"], input=msg.as_bytes(), capture_output=True, timeout=60)
             ok_mail = r.returncode == 0
             if not ok_mail:
