@@ -65,7 +65,7 @@ case "$MODE" in
       esac
     done
     mkdir -p "$B"; chmod 700 "$B"
-    reload_rspamd=0; restart_webmail=0
+    reload_rspamd=0; restart_webmail=0; restart_controller=0
     for c in "${changed[@]}"; do f=${c%% *}; l=${c#* }
       if [ -e "$l" ]; then
         cp -p "$l" "$B/$(echo "$l" | tr / _)"
@@ -75,10 +75,11 @@ case "$MODE" in
         case "$f" in config/sbin/*) chmod 755 "$l.deploy-new";; *) chmod 644 "$l.deploy-new";; esac
       fi
       mv "$l.deploy-new" "$l"; echo "deployed $l"
-      case "$f" in config/rspamd/*) reload_rspamd=1;; webmail/server/*|config/python/*) restart_webmail=1;; esac
+      case "$f" in config/rspamd/*) reload_rspamd=1;; webmail/server/*|config/python/*) restart_webmail=1;; config/sbin/gencore-controller) restart_controller=1;; esac
     done
     if [ $reload_rspamd -eq 1 ]; then rspamadm configtest >/dev/null && systemctl reload rspamd && echo "rspamd reloaded"; fi
     if [ $restart_webmail -eq 1 ]; then systemctl restart zcom-mail zcom-mail-push && echo "webmail restarted"; fi
+    if [ $restart_controller -eq 1 ]; then systemctl restart gencore-controller && echo "controller restarted (new helper allow-list)"; fi
     echo "backup of replaced files: $B";;
 
   --pull)

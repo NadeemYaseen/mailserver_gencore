@@ -13,12 +13,19 @@ git clone <repository> gencore-mail && cd gencore-mail
 ./gencore install --hostname mail.example.com --email you@example.com
 ```
 This checks the machine, writes `docker/.env` (random passwords) and `docker/backup.passphrase`, builds and starts the
-stack, and prints the DNS records to publish (MX, SPF, DKIM, DMARC, PTR). **Copy `docker/backup.passphrase` somewhere
-safe:** backups cannot be opened without it.
+stack, and prints a link to the **setup wizard** with a one-time code (`./gencore setup` prints it again). **Copy
+`docker/backup.passphrase` somewhere safe:** backups cannot be opened without it.
 
-Until DNS points at the server the certificate is self-signed. Then set `ACME=yes` in `docker/.env` and run
-`./gencore up`: the web container gets a Let's Encrypt certificate and renews it; Postfix and Dovecot are reloaded
-within the hour.
+The wizard (`https://mail.example.com/admin/setup.php`, reachable from anywhere until setup is finished):
+1. **New server:** create the administrator mailbox; choose who may open the admin panel (your current address is
+   offered); publish the DNS records it lists and watch them turn green (a Cloudflare API token can create the missing
+   ones); get a Let's Encrypt certificate with one click once DNS points here. Postfix and Dovecot pick it up within
+   the hour. At the first sign-in you link an authenticator app.
+2. **Restore from a GenCore backup:** upload the archive (or copy it into `backups/` for large ones), enter its
+   passphrase, check what it contains, type RESTORE.
+
+Until DNS points at the server the certificate is self-signed (open the wizard by IP and accept the warning).
+`ACME=yes` in `docker/.env` also switches Let's Encrypt on without the wizard.
 
 - Webmail: `https://mail.example.com/app/` (new app: `/app-next/`)
 - Admin panel: `https://mail.example.com/admin` (allowed networks: `ADMIN_ALLOW` in `docker/.env`)
@@ -28,9 +35,9 @@ within the hour.
 |---|---|
 | `./gencore status` / `logs [service]` | container states / follow logs |
 | `./gencore update` | `git pull`, rebuild, database migrations, health check; rolls back to the previous images if it fails |
-| `./gencore backup [--out DIR]` | one encrypted archive: databases, mail, DKIM keys, calendars and contacts, webmail data, push keys, certificates, settings |
+| `./gencore backup [--out DIR]` | one encrypted archive now (also made every night: panel → Backups, which also downloads and tests them) |
 | `./gencore restore FILE` | replaces everything with the backup (checks the archive and passphrase first) |
-| `./gencore dns` | the DNS records again |
+| `./gencore dns` / `setup` | the DNS records / the setup wizard link |
 
 ## Moving a bare-metal GenCore server to Docker
 On the old server (as root, from a checkout of this repository): `./gencore backup --passphrase-file FILE`. It makes

@@ -80,10 +80,10 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 | D-04 | ~~`controller`, `guard`, `cron`~~ ✅ controller (helpers unchanged via `docker exec` stand-ins; **cron merged in**, its jobs need the same access), guard (fail2ban, host network, nftables prerouting bans, `gencore-banned-db`), rsyslog writes the same log files on a shared volume; all checked in CI | Dev | L |
 | D-05 | ~~`./gencore install | update | backup | restore` CLI~~ ✅ `./gencore` (+ `up/down/status/logs/dns`); install checks Docker/RAM/ports, generates secrets; update keeps `:previous` images and rolls back; guide `docs/INSTALL.md` | Dev | L |
 | D-06 | ~~DB migrations framework~~ ✅ `config/sql/schema/0000-baseline.sql` (checked column-for-column against live) + `config/sbin/gencore-migrate` (checksums, adopts existing installs); tested fresh / re-run / new / edited / adopt | Dev | M |
-| D-07 | **Setup wizard** with live DNS checklist (+ optional Cloudflare API) | Dev | L |
-| D-08 | Panel: Update button; Backup page (download archive, destinations via rclone/SFTP/S3/path, schedule, retention, test restore, alerts) | Dev | L |
+| D-07 | ~~**Setup wizard** with live DNS checklist (+ optional Cloudflare API)~~ ✅ `panel/setup.php`: one-time setup code from `./gencore install`, first administrator, admin networks, live DNS checklist (A/MX/SPF/DKIM/DMARC/PTR) + Cloudflare "create missing records", Let's Encrypt switch; later a "Setup checklist" for super admins. CI drives it end to end | Dev | L |
+| D-08 | 🟡 Panel **Backup page** done (`panel/backup.php`: archives, download, test, delete, back up now, nightly schedule + retention, failure alert; `config/sbin/gencore-backup`). Left: **Update button**; off-site destinations (rclone/SFTP/S3) | Dev | L |
 | D-08b | ~~`gencore backup` → encrypted portable archive; `gencore restore`~~ ✅ tar+zstd+GPG AES-256 with manifest; same layout from a bare-metal server (tested on the dev server); restore checks the archive before wiping; CI: backup → wipe → restore keeps mail, DKIM, sign-in. Optional restic incremental: later | Dev | L |
-| D-08c | Setup wizard: "Restore from backup" as first choice | Dev | M |
+| D-08c | ~~Setup wizard: "Restore from backup" as first choice~~ ✅ upload or pick from `backups/`, check with the passphrase (shows host, date, messages, domain warnings), type RESTORE, live progress; CI: wrong passphrase changes nothing, restore brings data back | Dev | M |
 | D-09 | Image CI + signing, `ghcr.io/<org>/gencore-*` | Dev | M |
 | D-10 | Full install + restore test on the separate clean machine | You + Dev | M |
 | D-11 | Convert the dev server: final archive → remove bare-metal setup → `./gencore install` → restore | You + Ops | M |

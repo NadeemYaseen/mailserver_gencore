@@ -16,6 +16,10 @@ Release with `tools/release.sh <version>` (it reads the section for that version
 - `./gencore install | update | backup | restore | dns`: encrypted portable backups, also from a bare-metal server;
   install guide `docs/INSTALL.md` (D-05, D-08b).
 - Let's Encrypt in the web container (`ACME=yes`).
+- Setup wizard (`/admin/setup.php`): first administrator, admin networks, live DNS checklist with optional Cloudflare
+  record creation, Let's Encrypt, or "Restore from a GenCore backup" (D-07, D-08c).
+- Backup page in the panel: nightly encrypted backups with retention, back up now, download, test, delete, failure
+  alerts (D-08).
 
 ### Changed
 - Scripts, panel and webmail read where the database, Sieve, CalDAV and the SMTP relay are from settings
