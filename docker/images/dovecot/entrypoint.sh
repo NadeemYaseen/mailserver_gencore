@@ -9,6 +9,12 @@ install -d -m 0755 /var/spool/postfix/private
 install -d -o vmail -g vmail /var/vmail /var/vmail/sieve
 cp "$TEMPLATES/sieve/dovecot.sieve" /var/vmail/sieve/dovecot.sieve && chown vmail:vmail /var/vmail/sieve/dovecot.sieve
 sievec /var/vmail/sieve/dovecot.sieve
+# spam learning (M-13): imapsieve scripts + the pipe helper that posts to Rspamd
+install -d -m 0755 /etc/dovecot/sieve-learn
+cp "$TEMPLATES"/sieve/learn/* /etc/dovecot/sieve-learn/ && chmod 0755 /etc/dovecot/sieve-learn/gencore-learn
+for s in /etc/dovecot/sieve-learn/*.sieve; do sievec "$s"; done
+echo "${GENCORE_RSPAMD_CONTROLLER:-http://rspamd:11334}" > /etc/dovecot/gencore-rspamd-controller
+render gencore/site.conf.example /etc/gencore/site.conf 0644   # host name etc. for gencore_site (autoconfig, calendar invites)
 render zcom-mail/config.ini.example /etc/zcom-mail/config.ini 0600
 install -d -o zcommail -g zcommail /var/lib/zcom-mail /var/lib/zcom-mail/scheduled /var/lib/zcom-mail/uploads
 install -d -m 0755 "${GENCORE_VAPID_DIR:-/etc/zcom-mail}"

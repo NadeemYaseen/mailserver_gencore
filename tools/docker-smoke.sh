@@ -106,6 +106,28 @@ else:
 EOF
 [ $? -eq 0 ] || fail "mail path"
 
+# spam learning (M-13): COPY into Junk -> learned as spam, out of Junk -> ham (imapsieve -> gencore-learn -> Rspamd)
+learned() { "${DC[@]}" exec -T rspamd rspamc stat | sed -n "s/.*BAYES_$1 .*learned: \([0-9]*\);.*/\1/p"; }
+spam0=$(learned SPAM) ham0=$(learned HAM)
+python3 - "$USER2" "$PASS" <<'EOF2' || fail "junk moves over IMAP"
+import imaplib, ssl, sys, time
+u, pw = sys.argv[1:]
+ctx = ssl.create_default_context(); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
+words = " ".join("cheap pills offer winner lottery prize claim urgent account verify bank transfer %d" % i for i in range(30))
+def msg(n, body):
+    return ("From: offers@spam.example\r\nTo: %s\r\nSubject: learn %s\r\nMessage-ID: <learn%s-%d@spam.example>\r\n\r\n%s\r\n" % (u, n, n, time.time(), body)).encode()
+with imaplib.IMAP4_SSL("127.0.0.1", 993, ssl_context=ctx) as im:
+    im.login(u, pw); im.create("Junk")
+    im.append("INBOX", None, None, msg("a", words)); im.append("INBOX", None, None, msg("b", words.replace("cheap", "meeting agenda minutes")))
+    im.select("INBOX"); uids = im.uid("SEARCH", None, "ALL")[1][0].split()[-2:]
+    assert im.uid("COPY", b",".join(uids), "Junk")[0] == "OK"       # both learned as spam
+    im.select("Junk"); juid = im.uid("SEARCH", None, "SUBJECT", '"learn b"')[1][0].split()[-1]
+    assert im.uid("COPY", juid, "INBOX")[0] == "OK"                 # b: relearned as ham
+EOF2
+for _ in $(seq 20); do [ "$(learned SPAM)" -gt "$spam0" ] && [ "$(learned HAM)" -gt "$ham0" ] && break; sleep 2; done
+[ "$(learned SPAM)" -gt "$spam0" ] && [ "$(learned HAM)" -gt "$ham0" ] || fail "Rspamd did not learn from Junk moves (spam $spam0 -> $(learned SPAM), ham $ham0 -> $(learned HAM)); $("${DC[@]}" logs --tail 30 dovecot 2>&1 | grep -i 'learn\|sieve' | tail -5)"
+echo "spam learning ok"
+
 echo "== web"
 code() { curl -sk -o /dev/null -w '%{http_code}' --resolve "$HOST:443:127.0.0.1" "$@"; }
 [ "$(code "https://$HOST/app-next/")" = 200 ] || fail "new webmail"
@@ -158,6 +180,14 @@ r=$(scan friend@friend.test "$USER1"); grep GENCORE_ALLOWLIST >/dev/null <<<"$r"
 r=$(scan friend@friend.test "$USER2"); grep 'GENCORE_' >/dev/null <<<"$r" && fail "alice's allow list applied to bob: $r"
 sync_maps; [ "$(sql_q "SELECT hits FROM emailpanel.sender_lists WHERE pattern = 'evil@spam.test'")" -ge 1 ] || fail "list hits not counted"
 sql_q "DELETE FROM emailpanel.sender_lists" >/dev/null
+# spam thresholds (M-03): a mailbox's own refuse score reaches Rspamd (shown as "Score: x / <reject>"); others keep the default
+sql_q "INSERT INTO emailpanel.spam_settings (owner, junk_score, reject_score) VALUES ('$USER2', 30.0, 42.0)" >/dev/null
+sync_maps || fail "sync with spam settings"
+for _ in $(seq 30); do r=$(scan friend@friend.test "$USER2"); grep -E 'Score: .* / 42' >/dev/null <<<"$r" && break; sleep 5; done
+grep -E 'Score: .* / 42' >/dev/null <<<"$r" || fail "per-mailbox spam threshold not applied: $(grep Score <<<"$r")"
+r=$(scan friend@friend.test "$USER1"); grep -E 'Score: .* / 42' >/dev/null <<<"$r" && fail "bob's threshold applied to alice"
+sql_q "DELETE FROM emailpanel.spam_settings" >/dev/null; sync_maps
+ctl spam stat | grep '"ok": *true' >/dev/null || fail "spam stat: $(ctl spam stat)"
 # routing (M-06): alias domain, catch-all and BCC rows (written by the panel's Routing tab) resolve in Postfix
 sql_q "INSERT INTO vmail.alias_domain (alias_domain, target_domain, created, modified, active) VALUES ('alias.test', '$DOMAIN', NOW(), NOW(), 1);
   INSERT INTO vmail.forwardings (address, forwarding, domain, dest_domain, active) VALUES ('$DOMAIN', '$USER2', '$DOMAIN', '$DOMAIN', 1);

@@ -395,3 +395,27 @@ last_login {
     }
     key = last-login/%{service}/%{user}/%{user | domain}
 }
+
+# ── spam learning (M-13): moving mail into Junk = spam, out of Junk = not spam; Rspamd learns from it ──
+sieve_plugins {
+    sieve_imapsieve = yes
+    sieve_extprograms = yes
+}
+sieve_global_extensions {
+    vnd.dovecot.pipe = yes
+}
+sieve_pipe_bin_dir = /etc/dovecot/sieve-learn
+mailbox Junk {
+    sieve_script learn_spam {
+        type = before
+        cause = copy
+        path = /etc/dovecot/sieve-learn/report-spam.sieve
+    }
+}
+imapsieve_from Junk {
+    sieve_script learn_ham {
+        type = before
+        cause = copy
+        path = /etc/dovecot/sieve-learn/report-ham.sieve
+    }
+}

@@ -12,6 +12,12 @@ for f in "$TEMPLATES"/rspamd/*; do
 done
 render rspamd/lua.local.d /etc/rspamd/lua.local.d
 echo 'type = "console";' > /etc/rspamd/local.d/logging.inc
+# spam learning (M-13): Dovecot (fixed address) posts the messages users move into/out of Junk to the controller.
+# The controller trusts that one address without a password; port 11334 is not published outside the network.
+cat >> /etc/rspamd/local.d/worker-controller.inc <<'EOC'
+bind_socket = "*:11334";
+secure_ip = ["127.0.0.1", "::1", "172.30.0.30"];
+EOC
 if [ "${CLAMAV:-no}" = yes ]; then
   sed -i 's#servers = .*#servers = "clamd:3310";#' /etc/rspamd/local.d/antivirus.conf
 else
@@ -19,7 +25,7 @@ else
 fi
 # limits map: written by the cron container through the shared volume; an empty map means defaults only
 install -d /var/lib/gencore/maps
-for m in gencore_limits gencore_lists; do      # sending limits; allow/block lists (M-02)
+for m in gencore_limits gencore_lists gencore_spam; do   # sending limits; allow/block lists (M-02); spam thresholds (M-03)
   touch "/var/lib/gencore/maps/$m.map"
   ln -sfn "/var/lib/gencore/maps/$m.map" "/etc/rspamd/local.d/$m.map"
 done

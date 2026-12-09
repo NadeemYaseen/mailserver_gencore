@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Webmail API (FastAPI/uvicorn) behind nginx at /app/api/. Push and the task loop run in the dovecot container.
 . /usr/local/lib/gencore-entry.sh
+render gencore/site.conf.example /etc/gencore/site.conf 0644   # host name etc. for gencore_site (autoconfig, calendar invites)
 render zcom-mail/config.ini.example /etc/zcom-mail/config.ini 0640
 chgrp zcommail /etc/zcom-mail/config.ini
 install -d -o zcommail -g zcommail /var/lib/zcom-mail /var/lib/zcom-mail/uploads /var/lib/zcom-mail/icons \

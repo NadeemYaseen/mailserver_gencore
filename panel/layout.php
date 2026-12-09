@@ -108,6 +108,7 @@ function layout_start(string $title, string $active_page = '', array $opt = []):
           <?= $group('Mail flow') ?>
           <?= $nav('maillog', 'maillog.php', 'search', 'Mail Log') ?>
           <?= $nav('senderlists', 'lists.php', 'shield', 'Allow & block lists') ?>
+          <?= $nav('spam', 'spam.php', 'filter', 'Spam filter') ?>
           <?php if ($GA): ?>
           <?= $nav('queue', 'queue.php', 'queue', 'Queue', $queue ? (string)$queue : '', $queue > 50 ? 'bg-warning text-warning-fg' : 'bg-secondary-lt') ?>
           <?= $group('Security') ?>

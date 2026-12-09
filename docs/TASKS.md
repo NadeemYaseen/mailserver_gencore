@@ -93,7 +93,7 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 |---|---|---|---|
 | M-01 | Quarantine (Rspamd → DB, panel + webmail, user digest, release) | Dev | XL |
 | M-02 | ~~Allow/block lists global/domain/user (Rspamd multimap)~~ ✅ panel → Allow & block lists (address, @domain, IP/range; server, domain or mailbox; domain admins for their domains; hit counts); table `sender_lists` (migration 0002) → `gencore-ratelimit-sync` → `gencore_lists.map` → Lua plugin `gencore_lists` (most specific wins; allow needs SPF/DMARC not failing). CI scans with rspamc. **Dev server: plugin not yet loaded** (needs an Rspamd reload: owner to approve; `HOLD` in deploy-live) | Dev | M |
-| M-03 | Spam thresholds per domain/user (Rspamd settings) | Dev | M |
+| M-03 | ~~Spam thresholds per domain/user (Rspamd settings)~~ ✅ panel → Spam filter: Junk/refuse scores for server, domain or mailbox (domain admins: their own), counters (checked/Junk/refused/learned); table `spam_settings` (migration 0003) → sync → `gencore_spam.map` → Lua prefilter `gencore_spam` (`task:set_settings`; mixed recipients = most lenient). CI checks the threshold per mailbox. **Dev server:** plugin held (Rspamd reload, owner to approve); the page says so | Dev | M |
 | M-04 | App passwords (2nd Dovecot passdb) + user 2FA in webmail | Dev | L |
 | M-05 | ~~Password policy~~ ✅ panel → Policies (length, character kinds, passphrase exemption, mailbox name, common passwords); enforced in the panel (new, change, import, Generate) and GenCore Mail (`/api/password-policy`, view `emailpanel.password_policy`, migration 0001); CI checks the webmail follows it | Dev | S |
 | M-06 | ~~Alias domains, catch-all, BCC~~ ✅ domain page → Routing tab (server admins): alias domains, catch-all, copies of all received/sent mail (journal) per domain and per mailbox; all audited. Uses the existing Postfix SQL maps (no config change). CI checks them with postmap | Dev | S |
@@ -103,7 +103,7 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 | M-10 | ~~Autodiscover/autoconfig/iOS `.mobileconfig` + DNS records~~ ✅ webmail `autoconfig.py`: Thunderbird/K-9 autoconfig, Outlook autodiscover (POX), Apple profile (mail + CalDAV + CardDAV, download link in webmail Settings); nginx `gencore-autoconfig.tmpl` on HTTP and HTTPS; domain DNS tab suggests `autoconfig.` CNAME + `_autodiscover._tcp` SRV. CI fetches all three. **Dev server:** `/app/api/*` endpoints live; the well-known paths need the nginx include (owner to approve) | Dev | M |
 | M-11 | Unbound, MTA-STS + TLS-RPT, outbound TLS policy/DANE (postfix-tlspol style) | Dev | L |
 | M-12 | Olefy macro scanning | Dev | S |
-| M-13 | Spam learning from Junk / Not junk (imapsieve → rspamc) | Dev | S |
+| M-13 | ~~Spam learning from Junk / Not junk (imapsieve → rspamc)~~ ✅ Dovecot imapsieve: copy/move into Junk = spam, out of Junk (not to Trash) = ham → `gencore-learn` → Rspamd controller (Docker: trusts only the Dovecot address); works from every IMAP client. Panel → Spam filter shows learned counts. CI moves messages and checks the Bayes counters. **Dev server:** needs the Dovecot config block (reload, owner to approve) | Dev | S |
 | M-14 | Quota notifications, forwarding hosts, branding page, templates, system mail | Dev | L |
 | M-15 | Watchdog service + alerts; `/dav` public behind guard | Dev | M |
 | M-16 | Wow: command palette (Ctrl+K), skeleton loaders | Dev | M |

@@ -52,7 +52,7 @@ function require_auth(): void {
 }
 
 // ─── Roles: global admins see everything; domain admins only their domains (iRedMail's domain_admins table) ───
-const DOMAIN_ADMIN_PAGES = ['domain.php', 'mailbox.php', 'maillog.php', 'import.php', 'security.php', 'lists.php'];
+const DOMAIN_ADMIN_PAGES = ['domain.php', 'mailbox.php', 'maillog.php', 'import.php', 'security.php', 'lists.php', 'spam.php'];
 
 /** null = global admin; otherwise the list of domains this admin manages (may be empty = no access). */
 function panel_scope(): ?array {

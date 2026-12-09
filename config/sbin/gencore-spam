@@ -1,0 +1,50 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""gencore-spam stat: Rspamd counters as JSON for the panel's Spam filter page (M-03, M-13), via gencore-controller.
+
+scanned, per-action counts, messages learned as spam / not spam, and the thresholds in actions.conf. Rspamd runs
+here on a bare-metal server; on Docker the command runs in the rspamd container (gencore-in rspamd ...).
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+
+DOCKER = os.path.exists("/run/gencore-project") and os.path.getsize("/run/gencore-project") > 0
+
+
+def run(*cmd):
+    full = ["gencore-in", "rspamd", *cmd] if DOCKER else list(cmd)
+    r = subprocess.run(full, capture_output=True, text=True, timeout=30)
+    if r.returncode:
+        raise RuntimeError((r.stderr or r.stdout).strip()[:300] or "rspamc failed")
+    return r.stdout
+
+
+def main():
+    if sys.argv[1:] != ["stat"]:
+        print(json.dumps({"ok": False, "error": "usage: gencore-spam stat"}))
+        return 1
+    try:
+        out = run("rspamc", "stat")
+        conf = run("rspamadm", "configdump", "actions")
+        plugins = run("sh", "-c", "ls /etc/rspamd/lua.local.d/ 2>/dev/null || true").split()
+    except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:
+        print(json.dumps({"ok": False, "error": str(e)}))
+        return 1
+    num = lambda pat, text=out: int(m.group(1)) if (m := re.search(pat, text)) else 0  # noqa: E731
+    actions = {a: num(r"action %s: (\d+)" % a) for a in ("reject", "soft reject", "add header", "greylist", "no action")}
+    thr = {}
+    for k in ("reject", "add_header", "greylist"):
+        m = re.search(r"^\s*%s\s*=\s*([\d.]+)" % k, conf, re.M)
+        if m:
+            thr[k] = float(m.group(1))
+    print(json.dumps({"ok": True, "scanned": num(r"Messages scanned: (\d+)"), "actions": actions,
+                      "learned_spam": num(r"BAYES_SPAM .*?learned: (\d+)"), "learned_ham": num(r"BAYES_HAM .*?learned: (\d+)"),
+                      "thresholds": thr, "thresholds_active": "gencore_spam.lua" in plugins}))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
