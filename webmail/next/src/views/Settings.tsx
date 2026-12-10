@@ -413,7 +413,7 @@ function AppPasswords() {
           <button class="btn ghost" onClick={() => setMade(null)}>Done</button></div>
       </div>}
       {!enabled && <p class="muted sm">Not available on this server yet: use your mailbox password in mail apps for now.</p>}
-      {!enabled ? null : list === null ? <p class="muted sm">Loading…</p> : list.length === 0 ? <p class="muted sm">No app passwords yet.</p> :
+      {!enabled ? null : list === null ? <SkelRows /> : list.length === 0 ? <p class="muted sm">No app passwords yet.</p> :
         list.map((p) => (
           <div class="set-card acct-row" key={p.id}>
             <div class="grow"><strong>{p.name}</strong><div class="muted sm">Made {new Date(p.created * 1000).toLocaleDateString()}</div></div>
@@ -445,7 +445,7 @@ function TwoStep() {
     <Section title="Two-step sign-in" intro="After your password, this app also asks for a code from an authenticator app on your phone (Google Authenticator, Microsoft Authenticator, 2FAS, …). Someone who learns your password still cannot sign in here.">
       {me.accounts.length > 1 && <label class="field"><span>Mailbox</span>
         <select value={acct} onChange={(e) => setAcct((e.target as HTMLSelectElement).value)}>{me.accounts.map((a) => <option key={a.email} value={a.email}>{a.email}</option>)}</select></label>}
-      {st === null ? <p class="muted sm">Loading…</p> : codes ? (
+      {st === null ? <SkelRows /> : codes ? (
         <div class="set-card" role="status">
           <strong>Two-step sign-in is on. Save these recovery codes</strong>
           <p class="sm">Each works once, if your phone is lost. Keep them somewhere safe (printed, or in a password manager). They are shown only now.</p>
@@ -492,7 +492,7 @@ function Quarantine() {
     <Section title="Quarantine" intro="Mail sent to you that the server refused as spam. The sender was told; a copy is kept here for two weeks. If something you expected is here, deliver it to your inbox.">
       {me.accounts.length > 1 && <label class="field"><span>Mailbox</span>
         <select value={acct} onChange={(e) => setAcct((e.target as HTMLSelectElement).value)}>{me.accounts.map((a) => <option key={a.email} value={a.email}>{a.email}</option>)}</select></label>}
-      {list === null ? <p class="muted sm">Loading…</p> : list.length === 0 ? <p class="muted sm">Nothing in the quarantine.</p> :
+      {list === null ? <SkelRows /> : list.length === 0 ? <p class="muted sm">Nothing in the quarantine.</p> :
         list.map((m) => (
           <div class="set-card" key={m.id}>
             <div class="acct-row">
@@ -510,4 +510,8 @@ function Quarantine() {
           </div>))}
     </Section>
   );
+}
+
+function SkelRows() {
+  return <div aria-busy="true" aria-label="Loading">{[0, 1].map((i) => <div class="set-card" key={i}><span class="skel-lines"><i /><i style={{ width: '60%' }} /></span></div>)}</div>;
 }

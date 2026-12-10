@@ -144,8 +144,8 @@ function layout_start(string $title, string $active_page = '', array $opt = []):
       <div class="container-xl">
         <div class="search flex-fill" role="search">
           <?= p2_icon('search', 16) ?>
-          <input id="gq" type="search" class="form-control" placeholder="Find a mailbox, domain, IP or queue ID…" aria-label="Search everything" autocomplete="off">
-          <kbd>/</kbd>
+          <input id="gq" type="search" class="form-control" placeholder="Find a page, mailbox, domain, IP or queue ID…" aria-label="Search everything" autocomplete="off">
+          <kbd title="or Ctrl+K">/</kbd>
           <div class="results" id="gres" hidden></div>
         </div>
         <div class="navbar-nav flex-row order-md-last ms-3 align-items-center gap-2">

@@ -100,8 +100,25 @@
   // global search
   var q = document.getElementById('gq'), res = document.getElementById('gres'), timer = null, items = [], idx = -1;
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  // command palette (M-16): every sidebar page and a few actions match as you type, before the server search
+  var ACTIONS = [['New domain', 'domain-admin.php'], ['Back up now', 'backup.php'], ['Add to a block list', 'lists.php'],
+    ['Held spam (quarantine)', 'quarantine.php'], ['DNS and deliverability check', 'setup.php?s=dns'], ['Rotate a DKIM key', 'dkim.php']];
+  function pages() {
+    var seen = {}, out = [];
+    Array.prototype.forEach.call(document.querySelectorAll('aside a[href]'), function (a) {
+      var t = (a.textContent || '').replace(/\s+/g, ' ').trim(), href = a.getAttribute('href');
+      if (t && href && href.charAt(0) !== '#' && !seen[href]) { seen[href] = 1; out.push([t, href]); }
+    });
+    ACTIONS.forEach(function (x) { out.push(x); });
+    return out;
+  }
+  function pageHits(v) {
+    v = v.toLowerCase();
+    return pages().filter(function (p) { return p[0].toLowerCase().indexOf(v) >= 0; }).slice(0, 6);
+  }
   function show(data) {
-    var h = '';
+    var h = '', ph = pageHits(q.value.trim());
+    if (ph.length) h += '<div class="rh">Go to</div>' + ph.map(function (p) { return '<a href="' + esc(p[1]) + '"><b>' + esc(p[0]) + '</b></a>'; }).join('');
     if (data.mailboxes && data.mailboxes.length) {
       h += '<div class="rh">Mailboxes</div>' + data.mailboxes.map(function (m) {
         return '<a href="mailbox.php?u=' + encodeURIComponent(m.u) + '"><span style="flex:1;min-width:0"><b>' + esc(m.u) + '</b><div class="note">' + esc(m.n || '') + '</div></span><span class="pill ' + esc(m.c) + '">' + esc(m.s) + '</span></a>';
@@ -117,7 +134,8 @@
     q.addEventListener('input', function () {
       clearTimeout(timer);
       var v = q.value.trim();
-      if (v.length < 2) { res.hidden = true; return; }
+      if (!v) { res.hidden = true; return; }
+      if (v.length < 2) { show({}); return; }
       timer = setTimeout(function () {
         fetch('api.php?a=search&q=' + encodeURIComponent(v), {credentials: 'same-origin'})
           .then(function (r) { return r.ok ? r.json() : {}; }).then(show).catch(function () { show({}); });
@@ -135,6 +153,7 @@
     document.addEventListener('keydown', function (e) {
       var tag = (document.activeElement && document.activeElement.tagName) || '';
       if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(tag)) { e.preventDefault(); q.focus(); }
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); q.focus(); q.select(); }
     });
   }
 
