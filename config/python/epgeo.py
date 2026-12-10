@@ -54,7 +54,7 @@ def _name(d):
 def lookup(ip_s):
     if ip_s in _cache:
         return _cache[ip_s]
-    res = {"label": "", "place": "", "isp": "", "asn": 0, "cc": "", "text": ""}
+    res = {"label": "", "place": "", "isp": "", "asn": 0, "cc": "", "text": "", "lat": None, "lon": None}
     try:
         ip = ipaddress.ip_address(ip_s)
     except ValueError:
@@ -68,6 +68,9 @@ def lookup(ip_s):
                 subs = r.get("subdivisions") or []
                 cc = (r.get("country") or {}).get("iso_code", "")
                 res["cc"] = cc
+                loc = r.get("location") or {}
+                if loc.get("latitude") is not None and loc.get("longitude") is not None:
+                    res["lat"], res["lon"] = float(loc["latitude"]), float(loc["longitude"])
                 res["place"] = ", ".join(p for p in (_name(r.get("city")), _name(subs[0]) if subs else "", cc) if p)
             except Exception:  # noqa: BLE001
                 pass

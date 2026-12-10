@@ -140,10 +140,13 @@ def msg(n, body):
     return ("From: offers@spam.example\r\nTo: %s\r\nSubject: learn %s\r\nMessage-ID: <learn%s-%d@spam.example>\r\n\r\n%s\r\n" % (u, n, n, time.time(), body)).encode()
 with imaplib.IMAP4_SSL("127.0.0.1", 993, ssl_context=ctx) as im:
     im.login(u, pw); im.create("Junk")
-    im.append("INBOX", None, None, msg("a", words)); im.append("INBOX", None, None, msg("b", words.replace("cheap", "meeting agenda minutes")))
+    # whole words in the subjects: the full-text index (S-02) ignores one-letter terms
+    im.append("INBOX", None, None, msg("alpha", words)); im.append("INBOX", None, None, msg("bravo", words.replace("cheap", "meeting agenda minutes")))
     im.select("INBOX"); uids = im.uid("SEARCH", None, "ALL")[1][0].split()[-2:]
     assert im.uid("COPY", b",".join(uids), "Junk")[0] == "OK"       # both learned as spam
-    im.select("Junk"); juid = im.uid("SEARCH", None, "SUBJECT", '"learn b"')[1][0].split()[-1]
+    im.select("Junk"); found = im.uid("SEARCH", None, "SUBJECT", "bravo")[1][0].split()
+    assert found, "SUBJECT search in Junk found nothing; Junk has %r" % (im.uid("SEARCH", None, "ALL")[1],)
+    juid = found[-1]
     assert im.uid("COPY", juid, "INBOX")[0] == "OK"                 # b: relearned as ham
 EOF2
 for _ in $(seq 20); do [ "$(learned SPAM)" -gt "$spam0" ] && [ "$(learned HAM)" -gt "$ham0" ] && break; sleep 2; done
@@ -449,6 +452,9 @@ api /v1/stats GET "$AKS" | grep -q 'lacks the scope' || fail "api: missing scope
 api /v1/domains GET wrongwrongwrongwrongwrongwrongwrongwrong | grep -q 'unknown or revoked' || fail "api: bad key not refused"
 sql_q "SELECT COUNT(*) FROM emailpanel.audit_log WHERE admin = 'api:smoke' AND action = 'api-mailbox-create'" | grep -qx 1 || fail "api: create not audited"
 echo "api ok"
+# attack map (I-07): the helper answers through the controller (placing needs the DB-IP database, fetched in the background)
+ctl attackmap points 24 | grep -q '"ok":true' || fail "attack map: $(ctl attackmap points 24)"
+echo "attack map ok"
 # updates from the panel (D-08): status answers, a request is left for the host job
 ctl update status | grep -q '"current"' || fail "update status: $(ctl update status)"
 ctl update request smoke | grep -q '"ok":true' || fail "update request: $(ctl update request smoke)"

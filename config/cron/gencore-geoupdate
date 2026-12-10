@@ -1,0 +1,2 @@
+# GenCore IP locations (Mail Log, Security Center map): monthly DB-IP Lite refresh
+17 4 3 * * root /usr/local/sbin/email-panel-geoupdate >>/var/log/gencore-geoupdate.log 2>&1

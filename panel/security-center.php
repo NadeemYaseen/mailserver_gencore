@@ -44,6 +44,13 @@ require_once __DIR__ . '/report-lib.php';
 $rep = rep_refusals(time() - 86400, time() + 1, 3);
 $pass = (int)$pdo->query("SELECT COUNT(*) FROM login_attempts WHERE ok = 0 AND ts > UNIX_TIMESTAMP() - 86400")->fetchColumn();
 
+// attack map (I-07): where the failed sign-ins, refused SMTP clients and bans came from; cached 5 minutes
+require_once __DIR__ . '/worldmap-lib.php';
+$am = json_decode(ep_setting('attackmap_cache', ''), true);
+if (!is_array($am) || time() - (int)($am['at'] ?? 0) > 300) {
+    $am = controller_json('attackmap', ['points', '24']);
+    if (!empty($am['ok'])) { $am['at'] = time(); ep_setting_set('attackmap_cache', json_encode($am)); }
+}
 $total_banned = array_sum(array_map(fn($j) => (int)$j['currently_banned'], $jails));
 $trend = $prev ? (int)round(((int)$k['bad'] - $prev) / $prev * 100) : null;
 layout_start('Security Center', 'seccenter', ['crumbs' => [['Security', null]], 'sub' => 'Attacks, targets and protection status for the last 24 hours.']);
@@ -55,6 +62,30 @@ layout_start('Security Center', 'seccenter', ['crumbs' => [['Security', null]], 
   <a class="card kpi" href="security-center.php#targets" title="Jump to the most targeted mailboxes"><div class="l">Mailboxes targeted</div><div class="v"><?= number_format((int)$k['users']) ?></div><div class="s">addresses tried, 24 h</div></a>
   <a class="card kpi" href="fwaudit.php"><div class="l"><span class="dot <?= $ext ? 'b' : '' ?>"></span>Copies to outside</div><div class="v"><?= $ext ?></div><div class="s">active forwarding rules</div></a>
   <a class="card kpi" href="fail2ban.php#static"><div class="l">Permanent blocks</div><div class="v"><?= count($static) ?></div><div class="s">firewall drop rules</div></a>
+</div>
+
+<div class="card" id="attackmap"><h3>Where attacks come from · 24 h</h3>
+<?php if (empty($am['ok'])): ?><p class="small text-muted">The attack map is not available: <?= h((string)($am['error'] ?? 'the helper did not answer')) ?></p>
+<?php elseif (empty($am['geo'])): ?><p class="small text-muted">No IP location database yet, so attacks cannot be placed on the map. It is downloaded monthly by <span class="mono">email-panel-geoupdate</span> (DB-IP Lite); on this server it has not run yet.</p>
+<?php else: $pts = $am['points']; $max = max(1, ...array_map(fn($p) => $p['signin'] + $p['smtp'] + $p['ban'], $pts ?: [['signin' => 1, 'smtp' => 0, 'ban' => 0]])); ?>
+  <div class="attackmap-wrap">
+    <svg class="attackmap" viewBox="0 0 360 145" role="img" aria-label="World map of attack sources in the last 24 hours">
+      <path class="land" d="<?= WORLD_LAND ?>"/>
+      <?php foreach ($pts as $i => $p): [$x, $y] = worldmap_xy((float)$p['lat'], (float)$p['lon']); $t = $p['signin'] + $p['smtp'] + $p['ban'];
+        $kind = $p['signin'] >= $p['smtp'] ? 'signin' : 'smtp'; $r = round(1.2 + 5 * sqrt($t / $max), 1); ?>
+        <circle class="pt <?= $kind ?>" cx="<?= $x ?>" cy="<?= $y ?>" r="<?= $r ?>" style="animation-delay:<?= ($i % 12) * 0.25 ?>s"><title><?= h(($p['place'] ?: $p['cc']) . " · {$p['ips']} IP(s) · {$p['signin']} failed sign-ins · {$p['smtp']} refused mail · {$p['ban']} bans · top {$p['top_ip']}") ?></title></circle>
+      <?php endforeach; ?>
+    </svg>
+    <div class="attackmap-side">
+      <div class="small"><span class="dot signin"></span> mostly failed sign-ins &nbsp; <span class="dot smtp"></span> mostly refused mail</div>
+      <table class="t mt-2"><thead><tr><th>Country</th><th class="num">IPs</th><th class="num">Events</th></tr></thead><tbody>
+      <?php foreach ($am['countries'] as $c): ?><tr><td><?= h($c['cc']) ?></td><td class="num"><?= (int)$c['ips'] ?></td><td class="num"><b><?= number_format((int)$c['events']) ?></b></td></tr><?php endforeach; ?>
+      <?php if (!$am['countries']): ?><tr><td colspan="3" class="text-muted">No attacks from outside in the last 24 hours.</td></tr><?php endif; ?></tbody></table>
+      <?php if ((int)$am['unplaced']): ?><p class="note"><?= number_format((int)$am['unplaced']) ?> event(s) could not be placed.</p><?php endif; ?>
+      <p class="note">IP location by <a href="https://db-ip.com" target="_blank" rel="noopener">DB-IP</a> (CC BY 4.0). Updated every 5 minutes.</p>
+    </div>
+  </div>
+<?php endif; ?>
 </div>
 
 <div class="grid g-2">

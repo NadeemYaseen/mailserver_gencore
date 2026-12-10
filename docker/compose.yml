@@ -155,6 +155,7 @@ services:
       - maps:/var/lib/gencore/maps
       - vmail:/var/vmail
       - guard-conf:/etc/fail2ban/jail.d
+      - geo:/var/lib/email-panel/geo                           # DB-IP Lite city/ASN (email-panel-geoupdate, monthly)
       - certs:/etc/gencore/tls:ro
       - settings:/var/lib/gencore/settings                     # setup wizard: admin networks, Let's Encrypt switch
       # backups (gencore-backup): the folder, the passphrase written by ./gencore install, uploads, and the data
@@ -191,6 +192,7 @@ networks:
 
 volumes:
   mysql: {}
+  geo: {}
   redis: {}
   vmail: {}
   postfix-spool: {}

@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""gencore-attackmap: where attacks came from in the last N hours (Security Center attack map, roadmap I-07).
+
+  gencore-attackmap points [HOURS]     JSON {"ok", "geo", "since", "points": [...], "countries": [...], "unplaced"}
+
+Sources: failed sign-ins (emailpanel.lg), refused SMTP clients (emailpanel.mx_rej) and fail2ban bans
+(fail2ban.banned). Each IP is placed with epgeo (DB-IP Lite city database, see email-panel-geoupdate); "geo" is
+false when no database is installed, and then nothing can be placed. Points are grouped to about 1 degree.
+"""
+import json
+import sys
+import time
+
+import epgeo
+from gencore_site import db_connect
+
+
+def main(hours):
+    since = int(time.time()) - hours * 3600
+    per_ip = {}
+
+    def add(ip, kind, n):
+        if not ip:
+            return
+        d = per_ip.setdefault(ip, {"signin": 0, "smtp": 0, "ban": 0})
+        d[kind] += int(n)
+
+    conn = db_connect("emailpanel")
+    with conn.cursor() as cur:
+        cur.execute("SELECT ip, COUNT(*) FROM lg WHERE ok = 0 AND ts > %s GROUP BY ip ORDER BY 2 DESC LIMIT 3000", (since,))
+        for ip, n in cur.fetchall():
+            add(ip, "signin", n)
+        cur.execute("SELECT client_ip, COUNT(*) FROM mx_rej WHERE ts > %s GROUP BY client_ip ORDER BY 2 DESC LIMIT 3000", (since,))
+        for ip, n in cur.fetchall():
+            add(ip, "smtp", n)
+        try:
+            cur.execute("SELECT ip, COUNT(*) FROM fail2ban.banned WHERE timestamp > FROM_UNIXTIME(%s) GROUP BY ip LIMIT 3000", (since,))
+            for ip, n in cur.fetchall():
+                add(ip, "ban", n)
+        except Exception:  # noqa: BLE001  (no fail2ban database, e.g. a fresh install)
+            pass
+    have_geo = epgeo._reader(epgeo.CITY_DB) is not None
+    points, countries, unplaced = {}, {}, 0
+    for ip, d in per_ip.items():
+        g = epgeo.lookup(ip)
+        if g["label"]:          # our own networks, office, private ranges: not attacks
+            continue
+        total = d["signin"] + d["smtp"] + d["ban"]
+        if g["lat"] is None:
+            unplaced += total
+            continue
+        key = (round(g["lat"]), round(g["lon"]))
+        p = points.setdefault(key, {"lat": g["lat"], "lon": g["lon"], "place": g["place"], "cc": g["cc"], "ips": 0,
+                                    "signin": 0, "smtp": 0, "ban": 0, "top": ("", 0)})
+        p["ips"] += 1
+        for k in ("signin", "smtp", "ban"):
+            p[k] += d[k]
+        if total > p["top"][1]:
+            p["top"] = (ip, total)
+        c = countries.setdefault(g["cc"] or "?", {"cc": g["cc"] or "?", "ips": 0, "events": 0})
+        c["ips"] += 1
+        c["events"] += total
+    pts = sorted(points.values(), key=lambda p: -(p["signin"] + p["smtp"] + p["ban"]))[:200]
+    for p in pts:
+        p["top_ip"] = p.pop("top")[0]
+    print(json.dumps({"ok": True, "geo": have_geo, "since": since, "points": pts, "unplaced": unplaced,
+                      "countries": sorted(countries.values(), key=lambda c: -c["events"])[:15]}))
+
+
+if __name__ == "__main__":
+    a = sys.argv[1:]
+    if a and a[0] == "points" and (len(a) == 1 or (len(a) == 2 and a[1].isdigit() and 1 <= int(a[1]) <= 720)):
+        main(int(a[1]) if len(a) == 2 else 24)
+    else:
+        print(__doc__, file=sys.stderr)
+        sys.exit(2)

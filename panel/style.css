@@ -358,3 +358,17 @@ body.p2 .alert{margin:0}
 .fr-k::before{content:"";width:8px;height:8px;border-radius:2px;background:var(--c)}
 .fr-ev.in,.fr-k.in{--c:var(--in)}.fr-ev.out,.fr-k.out{--c:var(--out)}.fr-ev.defer,.fr-k.defer{--c:var(--tblr-yellow)}
 .fr-ev.bounce,.fr-k.bounce{--c:var(--tblr-orange)}.fr-ev.refused,.fr-k.refused{--c:var(--rej)}.fr-ev.dlp,.fr-k.dlp{--c:var(--tblr-purple)}
+
+/* Security Center attack map (I-07) */
+.attackmap-wrap{display:grid;grid-template-columns:minmax(0,3fr) minmax(200px,1fr);gap:16px;align-items:start}
+@media (max-width:900px){.attackmap-wrap{grid-template-columns:1fr}}
+.attackmap{width:100%;height:auto;display:block}
+.attackmap .land{fill:var(--tblr-border-color,#e2e8f0);stroke:none}
+.attackmap .pt{fill-opacity:.55;stroke-width:.4;transform-box:fill-box;transform-origin:center;animation:am-pulse 3s ease-in-out infinite}
+.attackmap .pt.signin{fill:#d63939;stroke:#d63939}
+.attackmap .pt.smtp{fill:#f59f00;stroke:#f59f00}
+.attackmap .pt:hover{fill-opacity:.9}
+.attackmap-side .dot{display:inline-block;width:9px;height:9px;border-radius:50%;vertical-align:middle}
+.attackmap-side .dot.signin{background:#d63939}.attackmap-side .dot.smtp{background:#f59f00}
+@keyframes am-pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.25)}}
+@media (prefers-reduced-motion:reduce){.attackmap .pt{animation:none}}

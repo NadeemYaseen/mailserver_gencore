@@ -132,7 +132,7 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 | I-04 | Mailing lists on mlmmj: GUI, RFC 8058 one-click unsubscribe, DMARC-safe From rewrite, DKIM, double opt-in, members-only posting, moderation queue, bounces, archive | Dev | L |
 | I-05 | Resources (rooms) via Radicale scheduling | Dev | M |
 | I-06 | ~~Per-user TLS enforcement~~ ✅ per recipient domain: `vmail.tls_policy` (migration 0013) → Postfix `smtp_tls_policy_maps` (`mysql/tls_policy.cf`): always encrypted / verified (MX name or domain) / DANE only; panel → Policies → Encrypted delivery to chosen domains. Clients already need TLS (submission). **Dev server:** Postfix map held | Dev | S |
-| I-07 | Wow: Security Center attack map | Dev | M |
+| I-07 | ~~Wow: Security Center attack map~~ ✅ Security Center → "Where attacks come from": world map (Natural Earth 1:110m, `panel/worldmap-lib.php` from `tools/make-worldmap.py`) with pulsing points for failed sign-ins, refused SMTP clients and bans of the last 24 h, grouped per ~1°, sized by count, plus a top-countries table; `gencore-attackmap` via the controller, cached 5 min. Needs the DB-IP Lite database: Docker controller has `python3-maxminddb`, a `geo` volume, a first fetch in the background and a monthly refresh (`GENCORE_GEO=0` turns it off); dev server: installed 2026-12-10, cron `gencore-geoupdate` | Dev | M |
 
 ## v0.6: Scale & polish (Oct 2027)
 | ID | Task | Who | Size |
