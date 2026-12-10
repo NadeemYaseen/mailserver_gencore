@@ -20,7 +20,7 @@ if [ "$MODE" = docker ]; then
 else
   PROBES=("smtp 127.0.0.1 25" "submission 127.0.0.1 587" "imap 127.0.0.1 143" "https 127.0.0.1 443")
 fi
-SERVICES=(postfix dovecot rspamd redis-server mariadb nginx php8.4-fpm clamav-daemon zcom-mail gencore-controller)
+SERVICES=(postfix dovecot rspamd redis-server mariadb nginx php8.4-fpm clamav-daemon clamav-freshclam zcom-mail gencore-controller)
 
 setting() { mariadb -N -B emailpanel -e "SELECT v FROM settings WHERE k = '$1'" 2>/dev/null | head -1; }
 event() {   # SEVERITY DEDUPE TITLE BODY
@@ -108,6 +108,15 @@ for n, v in cur["probes"].items():
     elif v["ok"] and was >= 2:
         print("info\twd:up:%s:%d\t%s answers again\t%s is back after %d failed checks." % (n, cur["ts"] // 600, n.upper(), n.upper(), was))
 PY
+  # virus signatures (single server; the Docker clamd image updates itself): an updater that died does not stop
+  # ClamAV, it only stops it from learning new viruses, so no probe would notice
+  if [ "$MODE" = server ] && [ "$(systemctl is-enabled clamav-daemon 2>/dev/null)" = enabled ]; then
+    local newest; newest=$(stat -c %Y /var/lib/clamav/daily.c[lv]d 2>/dev/null | sort -n | tail -1)
+    if [ -n "$newest" ] && [ $(( $(date +%s) - newest )) -gt $((3 * 86400)) ]; then
+      event warn "wd:clamsigs:$(date +%F)" "Virus signatures are out of date" \
+        "ClamAV's daily signatures on $hostn were last updated $(date -d "@$newest" '+%F %H:%M'). Check: systemctl status clamav-freshclam; tail /var/log/clamav/freshclam.log"
+    fi
+  fi
   # heartbeat
   local url; url=$(setting watchdog_ping_url)
   if [[ "$url" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~/%-]*)?$ ]]; then
