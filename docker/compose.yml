@@ -52,7 +52,8 @@ services:
     environment: { GENCORE_SERVICE: postfix }
     ports: ["25:25", "465:465", "587:587"]
     volumes: [postfix-spool:/var/spool/postfix, dovecot-sockets:/run/dovecot-sockets, certs:/etc/gencore/tls:ro, logs:/var/log]
-    depends_on: { init: { condition: service_completed_successfully }, dovecot: { condition: service_started }, rspamd: { condition: service_started } }
+    dns: [172.30.0.53]                       # outside names through our DNSSEC resolver (DANE); service names still work
+    depends_on: { init: { condition: service_completed_successfully }, dovecot: { condition: service_started }, rspamd: { condition: service_started }, unbound: { condition: service_healthy } }
 
   dovecot:
     <<: *common
@@ -79,7 +80,16 @@ services:
     image: ${GENCORE_IMAGE_PREFIX:-gencore}/rspamd:${GENCORE_VERSION:-dev}
     environment: { GENCORE_SERVICE: rspamd }
     volumes: [rspamd:/var/lib/rspamd, maps:/var/lib/gencore/maps]
-    depends_on: { init: { condition: service_completed_successfully }, redis: { condition: service_healthy } }
+    dns: [172.30.0.53]                       # block lists see this server's address, not a public resolver's
+    depends_on: { init: { condition: service_completed_successfully }, redis: { condition: service_healthy }, unbound: { condition: service_healthy } }
+
+  unbound:                                   # DNSSEC resolver for Postfix (DANE) and Rspamd (block lists), M-11
+    <<: *common
+    build: { <<: *build, target: unbound }
+    image: ${GENCORE_IMAGE_PREFIX:-gencore}/unbound:${GENCORE_VERSION:-dev}
+    environment: { GENCORE_SERVICE: unbound }
+    volumes: [unbound:/var/lib/unbound]
+    networks: { gencore: { ipv4_address: 172.30.0.53 } }
 
   olefy:                                     # Office macro scanning (M-12); OLEFY=no in .env turns it off in Rspamd
     <<: *common
@@ -186,6 +196,7 @@ volumes:
   postfix-spool: {}
   dovecot-sockets: {}
   rspamd: {}
+  unbound: {}
   maps: {}
   certs: {}
   acme: {}

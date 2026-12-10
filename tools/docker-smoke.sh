@@ -289,6 +289,12 @@ echo "notices ok"
 # MTA-STS policy (M-11) on any host name of the server, and the certificate-name job
 curl -sk --resolve "mta-sts.$DOMAIN:443:127.0.0.1" "https://mta-sts.$DOMAIN/.well-known/mta-sts.txt" | grep -q "^mx: $HOST" || fail "MTA-STS policy: $(curl -sk --resolve "mta-sts.$DOMAIN:443:127.0.0.1" "https://mta-sts.$DOMAIN/.well-known/mta-sts.txt")"
 "${DC[@]}" exec -T controller bash -c 'export GENCORE_DB_HOST=mariadb GENCORE_DB_USER=gencore_maint GENCORE_DB_PASSWORD=$DB_PASS_MAINT; gencore-acme-names' || fail "acme-names run"
+# own DNSSEC resolver (M-11): validates, and Postfix uses DANE
+"${DC[@]}" exec -T unbound dig +dnssec +time=5 +tries=2 @127.0.0.1 isc.org SOA | grep -q "flags:.* ad" || fail "unbound does not validate DNSSEC: $("${DC[@]}" exec -T unbound dig +dnssec @127.0.0.1 isc.org SOA | grep flags)"
+"${DC[@]}" exec -T unbound dig +time=5 @127.0.0.1 dnssec-failed.org A | grep -q "status: SERVFAIL" || fail "unbound accepts a broken DNSSEC signature"
+[ "$("${DC[@]}" exec -T postfix postconf -h smtp_tls_security_level | tr -d '\r')" = dane ] || fail "postfix outbound TLS is not DANE"
+"${DC[@]}" exec -T postfix grep -q trust-ad /etc/resolv.conf || fail "postfix resolv.conf lacks trust-ad"
+echo "dns ok"
 ctl backup offsite-set none | grep '"ok": *true' >/dev/null || fail "backup offsite-set none: $(ctl backup offsite-set none)"
 # quarantine (M-01): a message refused for its score is kept; panel preview; the user's release request delivers it
 sql_q "INSERT INTO emailpanel.spam_settings (owner, junk_score, reject_score) VALUES ('$USER2', 0.2, 0.5)" >/dev/null

@@ -15,6 +15,8 @@ newaliases
 # Dovecot's LMTP and auth sockets live on the shared volume; same paths as on a single server
 install -d -o postfix -g root -m 0700 /var/spool/postfix/private
 for s in dovecot-lmtp dovecot-auth; do ln -sfn "/run/dovecot-sockets/$s" "/var/spool/postfix/private/$s"; done
+# DANE: let the C library pass on the resolver's DNSSEC "authenticated" flag
+grep -q 'trust-ad' /etc/resolv.conf || echo 'options trust-ad' >> /etc/resolv.conf || true
 wait_file "$TLS_CERT"
 postfix check
 exec postfix start-fg

@@ -79,8 +79,10 @@ smtpd_tls_security_level = may
 # List of CAs for SMTP Client to trust
 # Prefer this over _CApath when smtp is running chrooted
 smtp_tls_CAfile = /etc/ssl/certs/ca-certificates.crt
-# SMTP Client TLS security level: none|may|encrypt|...
-smtp_tls_security_level = may
+# SMTP Client TLS security level (M-11): DANE where the receiver publishes TLSA records under DNSSEC, otherwise
+# opportunistic TLS ("may"). Needs a validating resolver (Docker: the unbound service); without one it acts as "may".
+smtp_dns_support_level = dnssec
+smtp_tls_security_level = dane
 # SMTP Client TLS session cache
 smtp_tls_session_cache_database = btree:${data_directory}/smtp_scache
 smtpd_relay_restrictions = permit_mynetworks permit_sasl_authenticated defer_unauth_destination

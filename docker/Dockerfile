@@ -43,6 +43,14 @@ COPY docker/images/dovecot/entrypoint.sh /entrypoint.sh
 EXPOSE 110 143 993 995 4190
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s CMD doveadm service status imap-login >/dev/null 2>&1 || exit 1
 
+# ── unbound: DNSSEC-validating resolver (M-11: DANE for Postfix, direct block-list lookups for Rspamd) ─────────
+FROM base AS unbound
+RUN apt-get update && apt-get install -y --no-install-recommends unbound unbound-anchor dns-root-data dnsutils \
+    && rm -rf /var/lib/apt/lists/* && rm -f /etc/unbound/unbound.conf.d/*
+COPY docker/unbound/unbound.conf /etc/unbound/unbound.conf
+COPY docker/unbound/entrypoint.sh /entrypoint.sh
+HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD dig +short +time=2 @127.0.0.1 localhost >/dev/null || exit 1
+
 # ── olefy: Office macro scanning for Rspamd (M-12) ────────────────────────────────────────────────────────────
 FROM base AS olefy
 ARG OLETOOLS_VERSION=0.60.2

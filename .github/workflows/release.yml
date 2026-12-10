@@ -53,7 +53,7 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        service: [init, postfix, dovecot, rspamd, olefy, dav, webmail, panel, web, controller, guard]
+        service: [init, postfix, dovecot, rspamd, olefy, unbound, dav, webmail, panel, web, controller, guard]
     steps:
       - uses: actions/checkout@v4
         with: { ref: "${{ inputs.tag || github.ref }}" }
