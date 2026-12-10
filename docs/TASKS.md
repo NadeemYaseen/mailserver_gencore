@@ -142,7 +142,7 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 | S-03 | ~~Message trace view~~ ✅ panel `trace.php` (Mail Log → details → Full trace; global admins): sender, client, verdict, per-recipient results, DLP hold, and the raw Postfix/Dovecot/Rspamd log lines for the message's queue ids + Message-ID (`gencore-trace` via the controller; rotated and .gz logs, only files from the message's time on) | Dev | M |
 | S-04 | Lookalike-domain / BEC detection | Dev | M |
 | S-05 | S/MIME + secure-message portal (DLP "require encryption") | Dev | XL |
-| S-06 | Log viewers for every service | Dev | M |
+| S-06 | ~~Log viewers for every service~~ ✅ panel → Administration → **Logs** (`logs.php`, global admins): 21 logs in 5 groups (mail, web, security, jobs), newest 100–2000 lines, text filter over the newest 32 MB, errors/warnings coloured, audited; `gencore-logs` reads only its fixed list through the controller | Dev | M |
 | S-07 | i18n: English, Urdu, Arabic (RTL) | Dev | L |
 | S-08 | Tuning for 2,000–5,000 mailboxes | Dev | M |
 | S-09 | Wow: view transitions, brand theming | Dev | M |

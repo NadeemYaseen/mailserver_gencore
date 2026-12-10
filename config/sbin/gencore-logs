@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""gencore-logs: read the server's log files for the panel's log viewer (roadmap S-06).
+
+  gencore-logs list                   the logs that exist here: [{"key", "label", "group", "size", "mtime"}]
+  gencore-logs tail KEY N [FILTER]    the newest N lines (at most 2000) of one log; FILTER = text the line must
+                                      contain (any capitals), searched in the newest 32 MB
+
+Only the files in LOGS can be read (the controller runs this as root). In Docker the services write the same paths
+on the shared log volume.
+"""
+import json
+import os
+import sys
+
+LOGS = {   # key: (path, label, group)
+    "mail": ("/var/log/mail.log", "Postfix (sending and receiving)", "Mail"),
+    "dovecot": ("/var/log/dovecot/dovecot.log", "Dovecot (mailboxes, delivery)", "Mail"),
+    "imap": ("/var/log/dovecot/imap.log", "IMAP sign-ins", "Mail"),
+    "pop3": ("/var/log/dovecot/pop3.log", "POP3 sign-ins", "Mail"),
+    "rspamd": ("/var/log/rspamd/rspamd.log", "Rspamd (spam filter)", "Mail"),
+    "clamav": ("/var/log/clamav/clamav.log", "ClamAV (virus scanner)", "Mail"),
+    "nginx-access": ("/var/log/nginx/access.log", "Web requests", "Web"),
+    "nginx-error": ("/var/log/nginx/error.log", "Web server errors", "Web"),
+    "webmail-auth": ("/var/log/zcom-mail/auth.log", "Webmail sign-ins", "Web"),
+    "php": ("/var/log/php8.4-fpm.log", "PHP (admin panel)", "Web"),
+    "radicale": ("/var/log/radicale.log", "Calendars and contacts", "Web"),
+    "fail2ban": ("/var/log/fail2ban.log", "Fail2ban (blocked addresses)", "Security"),
+    "auth": ("/var/log/auth.log", "System sign-ins (SSH, sudo)", "Security"),
+    "alerts": ("/var/log/email-panel-alerts.log", "Alerts and mail index", "Jobs"),
+    "backup": ("/var/log/gencore-backup.log", "Backups", "Jobs"),
+    "watchdog": ("/var/log/gencore-watchdog.log", "Watchdog", "Jobs"),
+    "quarantine": ("/var/log/gencore-quarantine.log", "Quarantine", "Jobs"),
+    "dlp": ("/var/log/gencore-dlp.log", "Data protection", "Jobs"),
+    "import": ("/var/log/gencore-import.log", "Mailbox migrations", "Jobs"),
+    "quota": ("/var/log/gencore-quota-notify.log", "Quota notices", "Jobs"),
+    "update": ("/var/log/gencore-update.log", "Updates", "Jobs"),
+}
+MAX_LINES = 2000
+SCAN = 32 * 1024 * 1024
+
+
+def out(obj, code=0):
+    print(json.dumps(obj))
+    sys.exit(code)
+
+
+def tail(key, n, flt):
+    if key not in LOGS:
+        out({"ok": False, "error": "unknown log"})
+    path = LOGS[key][0]
+    if not os.path.isfile(path):
+        out({"ok": False, "error": "this log does not exist on this server"})
+    n = max(1, min(MAX_LINES, n))
+    size = os.path.getsize(path)
+    need = n * 400 if not flt else SCAN
+    start = max(0, size - min(need, SCAN))
+    with open(path, "rb") as fh:
+        fh.seek(start)
+        data = fh.read()
+    lines = data.decode("utf-8", errors="replace").splitlines()
+    if start:
+        lines = lines[1:]    # the first one is cut
+    if flt:
+        f = flt.lower()
+        lines = [x for x in lines if f in x.lower()]
+    lines = [x[:2000] for x in lines[-n:]]
+    out({"ok": True, "lines": lines, "size": size, "mtime": int(os.path.getmtime(path)), "scanned_all": start == 0})
+
+
+def main():
+    a = sys.argv[1:]
+    if a == ["list"]:
+        res = []
+        for k, (p, label, group) in LOGS.items():
+            if os.path.isfile(p):
+                res.append({"key": k, "label": label, "group": group, "size": os.path.getsize(p), "mtime": int(os.path.getmtime(p))})
+        out({"ok": True, "logs": res})
+    if len(a) in (3, 4) and a[0] == "tail" and a[2].isdigit():
+        flt = a[3] if len(a) == 4 else ""
+        tail(a[1], int(a[2]), flt[:200])
+    print(__doc__, file=sys.stderr)
+    sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()

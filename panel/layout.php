@@ -120,6 +120,7 @@ function layout_start(string $title, string $active_page = '', array $opt = []):
           <?= $nav('alerts', 'alerts.php', 'bell', 'Alerts', $hi ? (string)$hi : '', 'bg-red text-red-fg') ?>
           <?= $group('Administration') ?>
           <?= $nav('audit', 'audit.php', 'doc', 'Audit Log') ?>
+          <?php if ($GA): ?><?= $nav('logs', 'logs.php', 'doc', 'Logs') ?><?php endif; ?>
           <?= $nav('reports', 'reports.php', 'chart', 'Weekly report') ?>
           <?= $nav('limits', 'limits.php', 'gauge', 'Sending limits') ?>
           <?= $nav('policies', 'policies.php', 'shield', 'Policies') ?>

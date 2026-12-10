@@ -236,6 +236,10 @@ TQ=$(sql_q "SELECT CONCAT(qid, ' ', ts) FROM emailpanel.mx_q ORDER BY ts DESC LI
 [ -n "$TQ" ] || fail "Mail Log index is empty after mail was sent: $("${DC[@]}" exec -T controller head -c 300 /var/log/mail.log)"
 ctl trace show ${TQ% *} ${TQ#* } | grep -q "${TQ% *}:" || fail "trace found no log lines for ${TQ% *}"
 echo "mail log index + trace ok"
+ctl logs list | grep -q '"key":"mail"' || fail "log viewer: mail.log not listed: $(ctl logs list | head -c 300)"
+ctl logs tail mail 20 postfix | grep -q 'postfix' || fail "log viewer: tail"
+ctl logs tail ../../etc/shadow 5 | grep -q '"ok":false' || fail "log viewer read a file outside its list"
+echo "logs ok"
 "${DC[@]}" exec -T rspamd grep -q '@\.' /var/lib/gencore/maps/gencore_limits.map || fail "rate-limit map not written"
 "${DC[@]}" exec -T controller systemctl is-active postfix dovecot nginx mariadb >/dev/null || fail "service states"
 # allow & block lists (M-02): panel table -> sync -> map -> Rspamd plugin gencore_lists
