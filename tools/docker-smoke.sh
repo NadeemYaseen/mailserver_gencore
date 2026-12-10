@@ -13,7 +13,7 @@ DC=(docker compose -p gencore-smoke)
 DOMAIN=gencore.test HOST=mail.gencore.test USER1=alice@gencore.test USER2=bob@gencore.test
 PASS=$(openssl rand -hex 12)
 fail() { echo "FAIL: $*" >&2; "${DC[@]}" ps -a >&2 || true; "${DC[@]}" logs --tail 80 >&2 || true; exit 1; }
-cleanup() { [ "${KEEP:-0}" = 1 ] || { docker rm -f gencore-smoke-ldap >/dev/null 2>&1 || true; "${DC[@]}" down -v --remove-orphans >/dev/null 2>&1 || true; rm -f .env backup.passphrase "${J:-/nonexistent}"; rm -rf "${BK:-/nonexistent}"; }; }
+cleanup() { [ "${KEEP:-0}" = 1 ] || { docker rm -f gencore-smoke-ldap gencore-smoke-idp >/dev/null 2>&1 || true; "${DC[@]}" down -v --remove-orphans >/dev/null 2>&1 || true; rm -f .env backup.passphrase "${J:-/nonexistent}"; rm -rf "${BK:-/nonexistent}"; }; }
 trap cleanup EXIT
 
 export GENCORE_PROJECT=gencore-smoke GENCORE_BACKUP_PASSPHRASE
@@ -719,6 +719,62 @@ ctl ldap apply | grep -q '"ok": *true' || fail "ldap apply (off)"
 imap_ok "dora@$DOMAIN" 'Dora-pw-1' && fail "directory sign-in still works after switching it off"
 docker rm -f gencore-smoke-ldap >/dev/null
 echo "directory sign-in ok"
+
+echo "== single sign-on (I-02)"
+docker run -d --name gencore-smoke-idp --network gencore-smoke_gencore --network-alias idp --entrypoint python3 \
+  -v "$(cd .. && pwd)/tools/mock-oidc.py:/mock-oidc.py:ro" \
+  "$(docker inspect gencore-smoke-webmail-1 --format '{{.Config.Image}}')" /mock-oidc.py >/dev/null || fail "could not start the test identity provider"
+for kv in oidc_on=1 oidc_panel=1 oidc_issuer=http://idp:8080 oidc_client_id=smoke-client oidc_client_secret=smoke-secret \
+          oidc_claim=email oidc_allow_http=1 "oidc_label=Sign in with Smoke"; do
+  sql_q "INSERT INTO emailpanel.settings (k, v) VALUES ('${kv%%=*}', '${kv#*=}') ON DUPLICATE KEY UPDATE v = VALUES(v)" >/dev/null
+done
+sleep 2
+idp_go() {   # the browser's visit to the provider: follow its sign-in for $2 and print where it sends the browser back
+  docker exec -i gencore-smoke-idp python3 - "$1" "$2" <<'EOF2'
+import sys, urllib.parse, urllib.request
+class N(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k): return None
+url = sys.argv[1] + "&" + urllib.parse.urlencode({"mock_user": sys.argv[2]})
+try:
+    urllib.request.build_opener(N).open(url)
+except urllib.error.HTTPError as e:
+    print(e.headers.get("Location", ""))
+EOF2
+}
+wcurl "https://$HOST/app/api/sso" | grep -q '"label": *"Sign in with Smoke"' || fail "webmail SSO info: $(wcurl "https://$HOST/app/api/sso")"
+SJ=$(mktemp)
+loc=$(wcurl -c "$SJ" -b "$SJ" -o /dev/null -w '%{redirect_url}' "https://$HOST/app/api/sso/start?next=/app-next/")
+[[ "$loc" == http://idp:8080/authorize\?* ]] || fail "SSO start did not go to the provider: $loc"
+back=$(idp_go "$loc" "$USER1")
+[[ "$back" == "https://$HOST/app/api/sso/callback?"* ]] || fail "provider did not send the browser back: $back"
+r=$(wcurl -c "$SJ" -b "$SJ" -o /dev/null -w '%{http_code} %{redirect_url}' "$back")
+[ "$r" = "303 https://$HOST/app-next/" ] || fail "SSO callback: $r"
+wcurl -b "$SJ" "https://$HOST/app/api/me" | grep -q "$USER1" || fail "not signed in after SSO: $(wcurl -b "$SJ" "https://$HOST/app/api/me" | head -c 300)"
+[ "$(wcurl -b "$SJ" -o /dev/null -w '%{http_code}' "https://$HOST/app/api/a/$USER1/folders")" = 200 ] || fail "IMAP through the SSO sign-in"
+[ "$(sql_q "SELECT COUNT(*) FROM vmail.webmail_tokens WHERE username = '$USER1'")" = 1 ] || fail "no SSO mail secret"
+[ "$(wcurl -c "$SJ" -b "$SJ" -o /dev/null -w '%{redirect_url}' "$back")" = "https://$HOST/app-next/?sso_error=The%20sign-in%20took%20too%20long%20or%20was%20started%20elsewhere.%20Try%20again." ] \
+  || fail "an SSO answer was accepted twice"
+[ "$(wcurl -b "$SJ" -X POST -H 'X-ZM: 1' -o /dev/null -w '%{http_code}' "https://$HOST/app/api/logout")" = 200 ] || fail "SSO sign-out"
+[ "$(sql_q "SELECT COUNT(*) FROM vmail.webmail_tokens WHERE username = '$USER1'")" = 0 ] || fail "SSO mail secret kept after sign-out"
+loc=$(wcurl -c "$SJ" -b "$SJ" -o /dev/null -w '%{redirect_url}' "https://$HOST/app/api/sso/start")
+r=$(wcurl -c "$SJ" -b "$SJ" -o /dev/null -w '%{redirect_url}' "$(idp_go "$loc" "nobody@$DOMAIN")")
+[[ "$r" == *sso_error=There%20is%20no%20mailbox* ]] || fail "SSO for an address without a mailbox: $r"
+loc=$(wcurl -o /dev/null -w '%{redirect_url}' "https://$HOST/app/api/sso/start")
+r=$(wcurl -o /dev/null -w '%{redirect_url}' "$(idp_go "$loc" "$USER1")")
+[[ "$r" == *sso_error=The%20sign-in%20was%20started%20in%20another%20browser* ]] || fail "SSO answer accepted without the browser cookie: $r"
+# panel: the provider replaces the password; the panel's own second step follows
+PJ=$(mktemp)
+loc=$(wcurl -c "$PJ" -b "$PJ" -o /dev/null -w '%{redirect_url}' "https://$HOST/admin/sso-login.php?start=1")
+[[ "$loc" == http://idp:8080/authorize\?* ]] || fail "panel SSO start: $loc"
+back=$(idp_go "$loc" "$ADMIN")
+[[ "$back" == "https://$HOST/admin/sso-login.php?"* ]] || fail "panel SSO: provider did not send back: $back"
+wcurl -c "$PJ" -b "$PJ" -L "$back" | grep -q 'Set up two-step sign-in' || fail "panel SSO did not lead to the second step"
+loc=$(wcurl -c "$PJ" -b "$PJ" -o /dev/null -w '%{redirect_url}' "https://$HOST/admin/sso-login.php?start=1")
+wcurl -c "$PJ" -b "$PJ" -L "$(idp_go "$loc" "$USER2")" | grep -q "is not a panel administrator" || fail "panel SSO let a non-administrator in"
+sql_q "UPDATE emailpanel.settings SET v = '0' WHERE k IN ('oidc_on', 'oidc_panel')" >/dev/null
+wcurl "https://$HOST/app/api/sso" | grep -q '"on": *false' || fail "SSO still on"
+docker rm -f gencore-smoke-idp >/dev/null; rm -f "$SJ" "$PJ"
+echo "single sign-on ok"
 
 echo "== guard"
 "${DC[@]}" exec -T guard fail2ban-client status | grep 'postfix, dovecot' >/dev/null || "${DC[@]}" exec -T guard fail2ban-client status | grep 'dovecot' >/dev/null || fail "fail2ban jails"

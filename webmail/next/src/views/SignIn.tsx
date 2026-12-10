@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Sign-in for mailbox users: the first app's centred card, refined (soft brand background, show password, what is included).
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { api, ApiError, type Brand, type Me } from '../api';
 import { Icon } from '../icons';
 import { LANGS, lang, setLang, t } from '../i18n';
@@ -15,6 +15,14 @@ export function SignIn({ brand, onSignedIn }: { brand: Brand | null; onSignedIn:
   const [err, setErr] = useState('');
   const [code, setCode] = useState('');
   const [needCode, setNeedCode] = useState(false);   // two-step sign-in: the password was right, now the code
+  const [sso, setSso] = useState<{ on: boolean; label: string } | null>(null);   // I-02: single sign-on button
+
+  useEffect(() => {
+    api.sso().then(setSso).catch(() => setSso(null));
+    const q = new URLSearchParams(location.search);   // the identity provider's answer comes back as ?sso_error=
+    const e = q.get('sso_error');
+    if (e) { setErr(e); q.delete('sso_error'); history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '')); }
+  }, []);
   const domain = brand?.domains?.[0] || 'example.com';
   const app = brand?.app || 'GenCore Mail';
 
@@ -73,6 +81,10 @@ export function SignIn({ brand, onSignedIn }: { brand: Brand | null; onSignedIn:
           </label>
           {err && <div class="form-err" role="alert">{err}</div>}
           <button class="btn primary block lg" disabled={busy}>{busy ? t('Signing in…') : t('Sign in')}</button>
+          {sso?.on && <>
+            <div class="signin-or" aria-hidden="true"><span>{t("or")}</span></div>
+            <a class="btn block lg" href={'/app/api/sso/start?next=' + encodeURIComponent(import.meta.env.BASE_URL)}>{sso.label}</a>
+          </>}
           </>}
         </form>
         <div class="signin-apps" aria-label={t("Included")}>

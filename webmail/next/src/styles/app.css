@@ -40,6 +40,8 @@ button.link { border: 0; background: none; color: var(--accent-text); cursor: po
 .field input:focus { outline: 2px solid var(--accent-text); outline-offset: -1px; }
 .check { display: flex; gap: 10px; align-items: center; font-size: 13px; }
 .check input { accent-color: var(--accent); width: 16px; height: 16px; }
+.signin-or { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; margin: 2px 0; }
+.signin-or::before, .signin-or::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
 .form-err { background: var(--warn-bg); color: var(--warn-text); padding: 10px 12px; border-radius: var(--radius-sm); font-size: 13px; }
 
 /* ── sign-in: centred card on a soft brand background ── */

@@ -557,6 +557,9 @@ def zmail_signout(email):
         r = _sql("zcommail", query + "; SELECT ROW_COUNT();")
         if "sessions WHERE" in query or "session_accounts WHERE email" in query:
             n += int(r.split()[-1] or 0)
+    # I-02: the mail secrets of its single sign-on sign-ins (no table before migration 0020: ignored)
+    subprocess.run(["/usr/bin/mysql", "-N", "-B", "vmail", "-e", "DELETE FROM webmail_tokens WHERE username=%s" % q],
+                   capture_output=True, text=True, timeout=60)
     out({"ok": True, "message": "%d GenCore Mail sign-in(s) ended" % n, "count": n})
 
 

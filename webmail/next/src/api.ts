@@ -114,6 +114,7 @@ export const api = {
   brand: () => get<Brand>('/brand'),
   me: () => get<Me>('/me'),
   login: (email: string, password: string, remember: boolean, code = '') => post<Me>('/login', { email, password, remember, code }),
+  sso: () => get<{ on: boolean; label: string }>('/sso'),
   logout: () => post<{ ok: boolean }>('/logout'),
   saveSettings: (settings: Settings) => put<{ ok: boolean }>('/settings', { settings }),
   folders: (acct: string) => get<{ folders: Folder[] }>(acctPath(acct) + '/folders'),

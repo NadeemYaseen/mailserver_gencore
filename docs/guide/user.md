@@ -65,3 +65,9 @@ when you type an address, even if they are not in your contacts.
   and mail program (they cannot ask for a code).
 - If a phone is lost, remove its app password. Nothing else needs to change.
 - Your IT team never asks for your password by email. Use *Report junk* on messages that do.
+
+## Signing in with your organisation's account
+
+If your IT team has switched it on, the GenCore Mail sign-in page shows a button such as **Sign in with Microsoft**.
+It uses your normal work account, including its two-step sign-in. Your mail apps (Outlook, phone mail) still use your
+mailbox password or an app password.

@@ -14,10 +14,10 @@ from typing import List, Optional
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel
 
-from . import __version__, autoconfig, auth, twofa, calendars, compose, config, contacts, dav, db, events, icons, imap, lists, mime, push, scheduled, sieve
+from . import __version__, autoconfig, auth, twofa, calendars, compose, config, contacts, dav, db, events, icons, imap, lists, mime, push, scheduled, sieve, sso
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 API = "/app/api"
@@ -322,6 +322,70 @@ def login(body: LoginIn, request: Request, response: Response):
     response.set_cookie(config.COOKIE_NAME, cookie, max_age=life if body.remember else None, httponly=True,
                         secure=True, samesite="strict", path=COOKIE_PATH)
     return me_payload(auth.load(cookie))
+
+
+# ── single sign-on (I-02): OpenID Connect; the identity provider checks the person, Dovecot gets a per-sign-in secret ──
+SSO_COOKIE = "zm_sso"
+
+
+def _sso_redirect_uri():
+    from gencore_site import SITE
+    return "https://%s%s/sso/callback" % (SITE["HOSTNAME"], API)
+
+
+def _sso_next(v):
+    v = v or "/app-next/"
+    return v if re.fullmatch(r"/app(-next)?/[A-Za-z0-9/_\-.]*", v) and "//" not in v and ".." not in v else "/app-next/"
+
+
+@app.get(API + "/sso")
+def sso_info():
+    s = sso.settings()
+    return {"on": sso.enabled(s), "label": sso.label(s) if sso.enabled(s) else ""}
+
+
+@app.get(API + "/sso/start")
+def sso_start(request: Request, next: str = ""):
+    try:
+        url, browser = sso.start(_sso_redirect_uri(), _sso_next(next))
+    except sso.SSOError as e:
+        return RedirectResponse(_sso_next(next) + "?sso_error=" + urllib.parse.quote(str(e)), status_code=303)
+    r = RedirectResponse(url, status_code=303)
+    r.set_cookie(SSO_COOKIE, browser, max_age=sso.STATE_LIFE, httponly=True, secure=True, samesite="lax", path=API + "/sso/")
+    return r
+
+
+@app.get(API + "/sso/callback")
+def sso_callback(request: Request, code: str = "", state: str = "", error: str = "", error_description: str = ""):
+    ip = client_ip(request)
+    nxt = "/app-next/"
+    try:
+        if error:
+            raise sso.SSOError("The identity provider did not sign you in: %s" % (error_description or error)[:200])
+        email, nxt = sso.finish(_sso_redirect_uri(), code, state, request.cookies.get(SSO_COOKIE, ""))
+        nxt = _sso_next(nxt)
+        if not auth.domain_allowed(email) or not db.one("SELECT 1 AS x FROM vmail.mailbox WHERE username = %s AND active = 1", (email,)):
+            auth.log("failed-sso", email, ip)
+            raise sso.SSOError("There is no mailbox for %s here" % email)
+        token = secrets.token_urlsafe(32)
+        cookie, life = auth.create(email, token, ip, request.headers.get("user-agent"), False)
+        sess = auth.load(cookie)
+        db.run("INSERT INTO vmail.webmail_tokens (username, secret_hash, session_id, created) VALUES (%s, SHA2(%s, 256), %s, %s)",
+               (email, token, sess.id, int(time.time())))
+        try:
+            imap.connect(email, token).logout()
+        except Exception:  # noqa: BLE001
+            auth.destroy(sess)
+            raise sso.SSOError("The mail server does not accept single sign-on yet. Ask IT, or sign in with your password.")
+        auth.log("login-sso", email, ip)
+    except sso.SSOError as e:
+        r = RedirectResponse(nxt + "?sso_error=" + urllib.parse.quote(str(e)), status_code=303)
+        r.delete_cookie(SSO_COOKIE, path=API + "/sso/")
+        return r
+    r = RedirectResponse(nxt, status_code=303)
+    r.delete_cookie(SSO_COOKIE, path=API + "/sso/")
+    r.set_cookie(config.COOKIE_NAME, cookie, httponly=True, secure=True, samesite="strict", path=COOKIE_PATH)
+    return r
 
 
 @app.post(API + "/logout")

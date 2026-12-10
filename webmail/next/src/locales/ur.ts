@@ -318,6 +318,7 @@ const ur: Record<string, string> = {
   "Send (in a new message)": "بھیجیں (نئے پیغام میں)",
   "This list": "یہ فہرست",
   "Sign in with your work email": "اپنی دفتری ای میل سے سائن ان کریں",
+  "or": "یا",
   "Keep me signed in on this computer": "اس کمپیوٹر پر مجھے سائن ان رکھیں",
   "Included": "شامل",
   "· Need help?": "· مدد چاہیے؟",

@@ -185,6 +185,18 @@ passdb app_password {
              AND mailbox.`enable%{protocol | lower}%{secured | lower}` = 1 \
              AND mailbox.active = 1 AND mailbox.domain = domain.domain AND domain.active = 1
 }
+# single sign-on (I-02): a webmail sign-in through the identity provider has no mailbox password; the webmail makes a
+# random secret per sign-in (only its SHA-256 is stored) and deletes it when the sign-in ends.
+passdb webmail_token {
+    driver = sql
+    sql_query = SELECT NULL AS password, 'Y' AS nopassword, mailbox.allow_nets \
+        FROM webmail_tokens, mailbox, domain \
+       WHERE webmail_tokens.username = '%{user | lower}' \
+             AND webmail_tokens.secret_hash = SHA2('%{password}', 256) \
+             AND mailbox.username = webmail_tokens.username \
+             AND mailbox.`enable%{protocol | lower}%{secured | lower}` = 1 \
+             AND mailbox.active = 1 AND mailbox.domain = domain.domain AND domain.active = 1
+}
 namespace inbox {
     type = private
     separator = /

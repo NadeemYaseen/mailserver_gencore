@@ -111,6 +111,21 @@ nothing; **Save and switch on** tests first and only then switches on.
   to set a password on a directory mailbox.
 - Active Directory: switched-off Windows accounts cannot sign in. OpenLDAP: the group option needs the memberOf overlay.
 
+### Single sign-on (Microsoft, Google, Keycloak)
+
+**Security → Single sign-on** adds a "Sign in with Microsoft" (or Google, Keycloak, any OpenID Connect provider)
+button to GenCore Mail and, separately, to this panel. Register GenCore with the provider using the two redirect
+addresses the page shows, then enter the issuer, client ID and client secret. **Save and check the provider** reads
+its discovery document before anything is switched on.
+
+- The address the provider returns must already be an active mailbox (GenCore Mail) or a panel administrator
+  (panel). Nothing is created. For Microsoft, the sign-in name (`preferred_username`) is the email address.
+- GenCore Mail gets no password from the provider; it makes a secret for that one sign-in, which is deleted when the
+  person signs out or is signed out everywhere. The password sign-in keeps working, and mail apps on phones and
+  computers keep using the mailbox password or an app password.
+- Two-step sign-in: in GenCore Mail the provider's own two-step sign-in applies; the panel still asks for its
+  authenticator code or passkey after the provider.
+
 ## Administration
 
 | Page | Use |

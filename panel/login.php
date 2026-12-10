@@ -6,6 +6,7 @@
  */
 require_once __DIR__ . '/functions.php';
 require_once __DIR__ . '/webauthn-lib.php';
+require_once __DIR__ . '/oidc-lib.php';
 
 if (isset($_GET['logout'])) {
     if (!empty($_SESSION['admin_user'])) audit('logout', $_SESSION['admin_user'], '', 'ok', 'Signed out');
@@ -21,6 +22,7 @@ try {
 } catch (Throwable $e) {}
 
 $error = '';
+if (!empty($_SESSION['sso_error'])) { $error = (string)$_SESSION['sso_error']; unset($_SESSION['sso_error']); }   // I-02
 $info = isset($_GET['expired']) ? 'Your session ended after an hour without activity. Please sign in again.' : (isset($_GET['bye']) ? 'You are signed out.' : '');
 $pre = $_SESSION['preauth'] ?? null;
 if ($pre && time() - $pre['ts'] > PREAUTH_TTL) { unset($_SESSION['preauth'], $_SESSION['enroll_secret']); $pre = null; $error = 'The verification step timed out. Please sign in again.'; }
@@ -183,6 +185,10 @@ $ok_all = $svc && !array_filter($svc, fn($s) => $s !== 'active');
       <button class="btn p go" type="submit">Continue</button>
     </div>
   </form>
+  <?php $oidc = oidc_settings(); if (oidc_panel_on($oidc)): ?>
+  <div class="authsteps" style="margin:14px 0 10px"><span class="ln"></span><span>or</span><span class="ln"></span></div>
+  <a class="btn go" href="sso-login.php?start=1" style="display:flex;justify-content:center;text-decoration:none"><?= h(oidc_label($oidc)) ?></a>
+  <?php endif; ?>
 
 <?php elseif ($stage === 'totp'): ?>
   <?php $haspk = (bool)wa_list($pre['user'], wa_rp_id()); ?>

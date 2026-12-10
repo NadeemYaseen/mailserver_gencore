@@ -133,6 +133,7 @@ def revoke_others(s, email):
     n = db.run("DELETE sa FROM session_accounts sa JOIN sessions x ON x.id=sa.session_id WHERE x.primary_email=%s AND x.id<>%s", (email, s.id))
     n2 = db.run("DELETE FROM sessions WHERE primary_email=%s AND id<>%s", (email, s.id))
     n3 = db.run("DELETE FROM session_accounts WHERE email=%s AND session_id<>%s", (email, s.id))   # added as an extra account elsewhere
+    _drop_sso_tokens()
     return n2 + n3
 
 
@@ -140,9 +141,21 @@ def remove_account(s, email):
     db.run("DELETE FROM session_accounts WHERE session_id=%s AND email=%s", (s.id, email))
 
 
+def _drop_sso_tokens(session_id=None):
+    """I-02: an SSO sign-in's mail secret ends with the sign-in (one session, or every one that no longer exists)."""
+    try:
+        if session_id:
+            db.run("DELETE FROM vmail.webmail_tokens WHERE session_id=%s", (session_id,))
+        else:
+            db.run("DELETE t FROM vmail.webmail_tokens t LEFT JOIN sessions s ON s.id = t.session_id WHERE s.id IS NULL")
+    except Exception:  # noqa: BLE001 - migration 0020 not applied: there are no tokens
+        pass
+
+
 def destroy(s):
     db.run("DELETE FROM session_accounts WHERE session_id=%s", (s.id,))
     db.run("DELETE FROM sessions WHERE id=%s", (s.id,))
+    _drop_sso_tokens(s.id)
 
 
 def accounts_now(session_id):
@@ -156,6 +169,7 @@ def purge_expired():
     now = int(time.time())
     db.run("DELETE sa FROM session_accounts sa JOIN sessions s ON s.id=sa.session_id WHERE s.expires<=%s", (now,))
     db.run("DELETE FROM sessions WHERE expires<=%s", (now,))
+    _drop_sso_tokens()
 
 
 def get_settings(email):
