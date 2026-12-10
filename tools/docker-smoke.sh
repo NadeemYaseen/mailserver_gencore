@@ -771,7 +771,10 @@ back=$(idp_go "$loc" "$ADMIN")
 pg=$(wcurl -c "$PJ" -b "$PJ" -L "$back")
 grep -qE 'Set up two-step sign-in|Enter your code|Verify it is you' <<<"$pg" || fail "panel SSO did not lead to the second step: $(grep -oE '<h1>[^<]*|msg err[^<]*<[^<]*' <<<"$pg" | head -3 | tr '\n' ' ')"
 loc=$(wcurl -c "$PJ" -b "$PJ" -o /dev/null -w '%{redirect_url}' "https://$HOST/admin/sso-login.php?start=1")
-wcurl -c "$PJ" -b "$PJ" -L "$(idp_go "$loc" "$USER2")" | grep -q "is not a panel administrator" || fail "panel SSO let a non-administrator in"
+pg=$(wcurl -c "$PJ" -b "$PJ" -L "$(idp_go "$loc" "$USER2")")
+grep -qE "is not a panel administrator|Too many failed attempts" <<<"$pg" \
+  || fail "panel SSO for a non-administrator: $(grep -oE '<h1>[^<]*|msg err[^<]*<[^<]*' <<<"$pg" | head -3 | tr '\n' ' ')"
+[[ "$(wcurl -c "$PJ" -b "$PJ" -o /dev/null -w '%{redirect_url}' "https://$HOST/admin/")" == */admin/login.php ]] || fail "panel SSO let a non-administrator in"
 sql_q "UPDATE emailpanel.settings SET v = '0' WHERE k IN ('oidc_on', 'oidc_panel')" >/dev/null
 wcurl "https://$HOST/app/api/sso" | grep -q '"on": *false' || fail "SSO still on"
 docker rm -f gencore-smoke-idp >/dev/null; rm -f "$SJ" "$PJ"

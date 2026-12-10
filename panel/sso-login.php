@@ -9,7 +9,7 @@ require_once __DIR__ . '/functions.php';
 require_once __DIR__ . '/oidc-lib.php';
 
 $s = oidc_settings();
-$fail = function (string $msg) { $_SESSION['sso_error'] = $msg; header('Location: login.php'); exit; };
+$fail = function (string $msg) { unset($_SESSION['preauth'], $_SESSION['enroll_secret']); $_SESSION['sso_error'] = $msg; header('Location: login.php'); exit; };
 if (!oidc_panel_on($s)) $fail('Single sign-on is not switched on for the panel.');
 try {
     if (isset($_GET['start'])) { header('Location: ' . oidc_start($s)); exit; }
