@@ -70,7 +70,8 @@ sql_q "REPLACE INTO emailpanel.settings (k, v) VALUES ('upgrade_test', '$FROM')"
 printf 'From: %s\r\nTo: %s\r\nSubject: before the upgrade\r\nMessage-ID: <upg-%s@upgrade.test>\r\n\r\nkeep me\r\n' "$USER1" "$USER2" "$(date +%s)" \
   | "${DC[@]}" exec -T dovecot doveadm save -u "$USER2" || fail "seed mail"
 check_data "before the upgrade"
-../gencore backup --out "$BK" || fail "backup with $FROM"
+# older versions fail a backup when a file changes while it is read (fixed later): try again
+for t in 1 2 3; do ../gencore backup --out "$BK" && break; [ "$t" = 3 ] && fail "backup with $FROM"; rm -f "$BK"/*; sleep 5; done
 echo "installed $FROM, data added, backup made"
 
 echo "== 2. update to $(git -C "$ROOT" rev-parse --short HEAD)"

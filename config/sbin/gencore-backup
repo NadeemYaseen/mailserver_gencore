@@ -25,6 +25,10 @@
 # the same archive from the host paths, so a server can move onto Docker with `./gencore restore`.
 # NAME is a file in the backup folder or in the upload folder (uploads from the setup wizard).
 set -euo pipefail
+
+# tar of live data: files written while they are read (Rspamd, Redis, new mail) make GNU tar exit 1 with "file changed
+# as we read it". That copy is still a consistent file of its own, so 1 is success here; 2 is a real error.
+tar_live() { local rc=0; tar --warning=no-file-changed --warning=no-file-shrank --warning=no-file-removed "$@" || rc=$?; [ "$rc" -le 1 ]; }
 umask 077
 
 if [ -n "${GENCORE_PROJECT:-}" ] || [ -s /run/gencore-project ]; then MODE=docker; else MODE=server; fi
@@ -82,7 +86,7 @@ cmd_create() {
       | sort > "$stage/settings.env" || true
     local parts=() v
     for v in "${VOLS[@]}"; do [ -d "/vol/$v" ] && parts+=("vol/$v"); done
-    tar -C "$stage" -cf - manifest.json settings.env db -C / --exclude='*.sock' --exclude='*.pid' "${parts[@]}" \
+    tar_live -C "$stage" -cf - manifest.json settings.env db -C / --exclude='*.sock' --exclude='*.pid' "${parts[@]}" \
       | zstd -q -T0 -10 | gpg --batch --yes --quiet --pinentry-mode loopback --passphrase-file "$PASSFILE" \
           --symmetric --cipher-algo AES256 -o "$DIR/$name.part"
   else
@@ -101,7 +105,7 @@ cmd_create() {
     [ -d /var/lib/rspamd/dkim ] && parts+=(var/lib/rspamd/dkim)
     [ -d /var/lib/radicale ] && parts+=(var/lib/radicale)
     [ -d /var/lib/zcom-mail ] && parts+=(var/lib/zcom-mail)
-    tar -C "$stage" -cf - manifest.json settings.env db vol -C / --exclude='*.sock' \
+    tar_live -C "$stage" -cf - manifest.json settings.env db vol -C / --exclude='*.sock' \
         --transform='s,^var/vmail,vol/vmail,;s,^var/lib/rspamd/dkim,vol/rspamd/dkim,;s,^var/lib/radicale,vol/dav,;s,^var/lib/zcom-mail,vol/webmail-data,' \
         "${parts[@]}" \
       | zstd -q -T0 -10 | gpg --batch --yes --quiet --pinentry-mode loopback --passphrase-file "$PASSFILE" \

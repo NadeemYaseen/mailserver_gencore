@@ -231,10 +231,18 @@ echo "web ok"
 echo "== webmail workers and live updates (S-01)"
 nw=$("${DC[@]}" exec -T webmail sh -c 'for p in /proc/[0-9]*; do tr "\0" " " < $p/cmdline 2>/dev/null; echo; done' | grep -c 'spawn_main' || true)
 [ "$nw" -ge 2 ] || fail "webmail runs $nw worker process(es), expected WEBMAIL_WORKERS=2"
-LJ=$(mktemp); wcurl -c "$LJ" -o /dev/null -X POST -H 'X-ZM: 1' -H 'Content-Type: application/json' \
-  -d "{\"email\":\"$USER2\",\"password\":\"$PASS\",\"remember\":false}" "$W/app/api/login"
+# sign in inside the webmail container: by now this address has used up nginx's 10 sign-ins a minute
+LJ=$(mktemp)
+CK=$("${DC[@]}" exec -T -e U="$USER2" -e P="$PASS" webmail python3 -c '
+import http.client, json, os
+c = http.client.HTTPConnection("127.0.0.1", 8095, timeout=30)
+c.request("POST", "/app/api/login", body=json.dumps({"email": os.environ["U"], "password": os.environ["P"], "remember": False}),
+          headers={"Content-Type": "application/json", "X-ZM": "1"})
+r = c.getresponse(); r.read()
+print("; ".join(v.split(";", 1)[0] for k, v in r.getheaders() if k.lower() == "set-cookie"))')
+[ -n "$CK" ] || fail "webmail sign-in for the live-update test"
 evpids=()
-for i in 1 2 3 4; do wcurl -N -b "$LJ" --max-time 60 "$W/app/api/events" >"$LJ.ev$i" 2>/dev/null & evpids+=($!); done
+for i in 1 2 3 4; do wcurl -N -H "Cookie: $CK" --max-time 60 "$W/app/api/events" >"$LJ.ev$i" 2>/dev/null & evpids+=($!); done
 sleep 8
 subj="live update $(date +%s)"
 printf 'From: %s\r\nTo: %s\r\nSubject: %s\r\n\r\nhello\r\n' "$USER1" "$USER2" "$subj" | "${DC[@]}" exec -T dovecot doveadm save -u "$USER2"
