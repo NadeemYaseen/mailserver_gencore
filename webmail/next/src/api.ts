@@ -29,6 +29,7 @@ export interface Message {
   messageId: string; references: string; seen: boolean; flagged: boolean; answered: boolean; high: boolean;
   html: string; plain: boolean; remoteImages: number; blockedImages: number; attachments: Attachment[];
   listUnsubscribe: boolean | string; invite: any;
+  smime?: SmimeInfo | null;
 }
 export interface ConvItem { folder: string; uid: number; from: Addr[]; to: Addr[]; cc: Addr[]; subject: string; date: string; seen: boolean; msgid: string; preview: string }
 
@@ -43,8 +44,12 @@ export interface SieveState { script: string | null; rules: Rule[]; autoreply: P
 export type ContactIn = Pick<Contact, 'name' | 'email' | 'company' | 'title' | 'phone' | 'notes'>;
 export interface AttRef { acct: string; folder: string; uid: number; part: number }
 export interface OutAttachment { upload?: string; ref?: AttRef; name: string; size: number; type?: string }
+/** S/MIME state of a message as read (S-05b). */
+export interface SmimeInfo { signed?: boolean; valid?: boolean; trusted?: boolean; signer?: string; signerEmail?: string; fromMatches?: boolean; encrypted?: boolean; error?: string }
+export interface SmimeStatus { has: boolean; subject?: string; notAfter?: number; created?: number }
+
 export interface OutMail {
-  to: Addr[]; cc: Addr[]; bcc: Addr[]; subject: string; html: string; high?: boolean; secure?: boolean; attachments: OutAttachment[];
+  to: Addr[]; cc: Addr[]; bcc: Addr[]; subject: string; html: string; high?: boolean; secure?: boolean; sign?: boolean; encrypt?: boolean; attachments: OutAttachment[];
   inReplyTo?: string; references?: string; replyOf?: { folder: string; uid: number }; mode?: string; draftUid?: number | null; sendAs?: string;
 }
 export interface Quote { html: string; messageId: string; references: string; subject: string; date: string; from: Addr[]; to: Addr[]; cc: Addr[]; replyTo: Addr[]; attachments: OutAttachment[] }
@@ -165,6 +170,10 @@ export const api = {
   appPasswords: (acct: string) => get<{ items: AppPassword[]; max: number; enabled: boolean }>(acctPath(acct) + '/app-passwords'),
   newAppPassword: (acct: string, name: string) => post<{ ok: boolean; name: string; password: string }>(acctPath(acct) + '/app-passwords', { name }),
   deleteAppPassword: (acct: string, id: number) => del<{ ok: boolean }>(acctPath(acct) + '/app-passwords/' + id),
+  smime: (acct: string) => get<SmimeStatus>(acctPath(acct) + '/smime'),
+  smimeUpload: (acct: string, p12: string, password: string) => post<SmimeStatus>(acctPath(acct) + '/smime', { p12, password }),
+  smimeRemove: (acct: string) => del<{ ok: boolean }>(acctPath(acct) + '/smime'),
+  smimeKnown: (acct: string, addresses: string[]) => post<{ known: string[]; own: boolean }>(acctPath(acct) + '/smime/known', { addresses }),
   sieve: (acct: string) => get<SieveState>(acctPath(acct) + '/sieve'),
   saveSieve: (acct: string, st: Pick<SieveState, 'rules' | 'autoreply' | 'blocked'>) => put<SieveState>(acctPath(acct) + '/sieve', st),
   pushKey: () => get<{ key: string }>('/push/key'),

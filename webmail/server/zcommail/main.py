@@ -17,7 +17,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel
 
-from . import __version__, autoconfig, auth, twofa, calendars, compose, config, contacts, dav, db, events, icons, imap, lists, mime, push, scheduled, secure, sieve, sso
+from . import __version__, autoconfig, auth, twofa, calendars, compose, config, contacts, dav, db, events, icons, imap, lists, mime, push, scheduled, secure, sieve, smime, sso
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 API = "/app/api"
@@ -288,6 +288,45 @@ def app_password_delete(pid: int, request: Request, sa=Depends(account)):
     return {"ok": True}
 
 
+class SmimeIn(BaseModel):
+    p12: str
+    password: str = ""
+
+
+@app.get(API + "/a/{acct}/smime")
+def smime_status(sa=Depends(account)):
+    _, acct = sa
+    return smime.status(acct)
+
+
+@app.post(API + "/a/{acct}/smime")
+def smime_upload(body: SmimeIn, request: Request, sa=Depends(account)):
+    _, acct = sa
+    try:
+        st = smime.upload(acct, body.p12, body.password)
+    except smime.SmimeError as e:
+        raise HTTPException(400, str(e))
+    auth.log("smime-add", acct, client_ip(request))
+    return st
+
+
+@app.delete(API + "/a/{acct}/smime")
+def smime_delete(request: Request, sa=Depends(account)):
+    _, acct = sa
+    smime.remove(acct)
+    auth.log("smime-remove", acct, client_ip(request))
+    return {"ok": True}
+
+
+@app.post(API + "/a/{acct}/smime/known")
+def smime_known(body: dict, sa=Depends(account)):
+    """Which of these addresses we can encrypt to (compose shows who is missing)."""
+    _, acct = sa
+    addrs = [str(a).strip().lower() for a in (body.get("addresses") or [])][:100]
+    have = smime.known([a for a in addrs if "@" in a])
+    return {"known": sorted(have), "own": smime.status(acct).get("has", False)}
+
+
 _brand_cache = {"ts": 0.0, "v": None}
 
 
@@ -456,7 +495,7 @@ def _embed_signature_images(s, value):
         if key not in done:
             try:
                 with imap.use(s, acct) as c:
-                    data, ctype, _name = imap.part(c, folder, int(uid), cid=cid)
+                    data, ctype, _name = imap.part(c, folder, int(uid), cid=cid, acct=acct)
                 ok = _SAFE_INLINE.match(ctype) and 0 < len(data) <= 300_000
                 done[key] = 'src="data:%s;base64,%s"' % (ctype, base64.b64encode(data).decode()) if ok else m.group(0)
             except Exception:  # noqa: BLE001  (leave the link as it was)
@@ -820,7 +859,7 @@ def _send_part(data, ctype, name, inline):
 def get_attachment(folder: str, uid: int, part: int, inline: int = 0, sa=Depends(account)):
     s, acct = sa
     with imap.use(s, acct) as c:
-        data, ctype, name = mail_errors(lambda: imap.part(c, folder, uid, idx=part))
+        data, ctype, name = mail_errors(lambda: imap.part(c, folder, uid, idx=part, acct=acct))
     return _send_part(data, ctype, name, bool(inline) and (bool(_SAFE_INLINE.match(ctype)) or ctype == "application/pdf"))
 
 
@@ -828,7 +867,7 @@ def get_attachment(folder: str, uid: int, part: int, inline: int = 0, sa=Depends
 def get_cid(folder: str, uid: int, cid: str, sa=Depends(account)):
     s, acct = sa
     with imap.use(s, acct) as c:
-        data, ctype, name = mail_errors(lambda: imap.part(c, folder, uid, cid=cid))
+        data, ctype, name = mail_errors(lambda: imap.part(c, folder, uid, cid=cid, acct=acct))
     if not _SAFE_INLINE.match(ctype):
         raise HTTPException(415, "Not an image")
     return _send_part(data, ctype, name, True)
@@ -985,8 +1024,9 @@ def quote(folder: str, uid: int, images: int = 0, sa=Depends(account)):
     def run():
         with imap.use(s, acct) as c:
             raw, _ = imap._raw(c, folder, uid)
-            msg = mime.parse(raw)
+            msg, sm = imap.parsed(raw, acct)
             return {
+                "smime": {"encrypted": bool(sm and sm.get("encrypted"))},
                 "html": mime.quote_html(msg, bool(images), _cid_url(acct, folder, uid)),
                 "messageId": str(msg.get("Message-ID") or "").strip(), "references": str(msg.get("References") or ""),
                 "subject": mime.dh(str(msg.get("Subject") or "")), "date": str(msg.get("Date") or ""),
@@ -1011,6 +1051,25 @@ def _remember_recipients(s, body):
     auth.put_settings(s.primary, st)
 
 
+def _smime_check(body, send_as):
+    """S-05b: refuse what cannot be signed / encrypted before anything is built."""
+    if not (body.get("sign") or body.get("encrypt")):
+        return
+    if send_as:
+        raise HTTPException(400, "Signing and encryption use your own certificate: send from your own address, or turn them off.")
+    if body.get("secure") and body.get("encrypt"):
+        raise HTTPException(400, "Choose one: send securely through the portal, or encrypt with certificates.")
+
+
+def _smime_protect(acct, msg, rcpts, body):
+    if not (body.get("sign") or body.get("encrypt")):
+        return msg
+    try:
+        return smime.protect(acct, msg, rcpts, bool(body.get("sign")), bool(body.get("encrypt")))
+    except smime.SmimeError as e:
+        raise compose.ComposeError(400, str(e))
+
+
 @app.post(API + "/a/{acct}/send")
 def send(body: dict, request: Request, sa=Depends(account)):
     s, acct = sa
@@ -1020,11 +1079,13 @@ def send(body: dict, request: Request, sa=Depends(account)):
     send_as = (body.pop("sendAs", None) or "").strip().lower() or None
     if send_as == acct:
         send_as = None
+    _smime_check(body, send_as)
 
     def run():
         name = check_send_as(acct, send_as) if send_as else sender_name(s, acct)
         with imap.use(s, acct) as c:
             msg, rcpts = compose.build(s, acct, name, body, c, from_addr=send_as)
+        msg = _smime_protect(acct, msg, rcpts, body)
         refused = compose.smtp_send(acct, s.password(acct), msg, rcpts, env_from=send_as)
         with imap.use(s, acct) as c:
             compose.append(c, "sent", msg, [b"\\Seen"], owner=send_as)   # sent as a shared mailbox: its own Sent
@@ -1249,9 +1310,12 @@ def schedule_send(body: dict, request: Request, sa=Depends(account)):
     if body.get("sendAs"):
         raise HTTPException(400, "Send later isn't available when sending as a shared mailbox yet. Send it now, or send later from your own address.")
 
+    _smime_check(body, None)
+
     def run():
         with imap.use(s, acct) as c:
             msg, rcpts = compose.build(s, acct, sender_name(s, acct), body, c)
+            msg = _smime_protect(acct, msg, rcpts, body)
             compose.mark_original(c, body.get("replyOf"), body.get("mode"))
             compose.discard_draft(c, body.get("draftUid"))
         to = ", ".join((a.get("name") or a.get("email") or "") for a in (body.get("to") or []))

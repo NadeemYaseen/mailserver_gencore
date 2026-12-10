@@ -28,6 +28,8 @@ export function Compose({ req, onClose }: { req: ComposeReq; onClose: () => void
   const [subject, setSubject] = useState('');
   const [high, setHigh] = useState(false);
   const [secure, setSecure] = useState(false);   // S-05a: outside recipients get a link to the secure portal
+  const [sign, setSign] = useState(false); const [encrypt, setEncrypt] = useState(false);   // S-05b: S/MIME
+  const [hasCert, setHasCert] = useState(false); const [noCert, setNoCert] = useState<string[]>([]);
   const [atts, setAtts] = useState<Att[]>([]);
   const [initialHtml, setInitialHtml] = useState<string | null>(req.mode && req.mode !== 'new' ? null : '');
   const [meta, setMeta] = useState<Pick<OutMail, 'inReplyTo' | 'references' | 'replyOf' | 'mode'>>({});
@@ -41,6 +43,16 @@ export function Compose({ req, onClose }: { req: ComposeReq; onClose: () => void
   const book = useAddressBook();
   const acctOwn = from.split('|')[0];
   const sendAs = from.includes('|') ? from.split('|')[1] : undefined;
+
+  // S/MIME: offered when this address has its own certificate; encrypting needs everyone's certificate
+  useEffect(() => { let on = true; api.smime(acctOwn).then((r) => { if (on) setHasCert(r.has); }).catch(() => {}); return () => { on = false; }; }, [acctOwn]);
+  useEffect(() => {
+    if (!encrypt) { setNoCert([]); return; }
+    const all = [...to, ...cc, ...bcc].map((a) => a.email.toLowerCase()).filter(Boolean);
+    const tm = window.setTimeout(() => api.smimeKnown(acctOwn, all).then((r) => setNoCert(all.filter((a) => !r.known.includes(a)))).catch(() => {}), 400);
+    return () => clearTimeout(tm);
+  }, [encrypt, to, cc, bcc, acctOwn]);
+  const certOk = hasCert && !sendAs;
 
   const signature = (acct: string, reply: boolean) => {
     const s = settings.signatures?.[acct];
@@ -57,7 +69,7 @@ export function Compose({ req, onClose }: { req: ComposeReq; onClose: () => void
         if (mode === 'draft') {
           const d = await api.openDraft(req.acct, folder, uid);
           setTo(d.to || []); setCc(d.cc || []); setBcc(d.bcc || []); setShowCc(!!(d.cc?.length || d.bcc?.length));
-          setSubject(d.subject || ''); setHigh(!!d.high); setSecure(!!d.secure); setDraftUid(d.draftUid);
+          setSubject(d.subject || ''); setHigh(!!d.high); setSecure(!!d.secure); setSign(!!d.sign); setEncrypt(!!d.encrypt); setDraftUid(d.draftUid);
           setMeta({ inReplyTo: d.inReplyTo, references: d.references, replyOf: d.replyOf, mode: d.mode });
           setAtts((d.attachments || []).map((a, i) => ({ ...a, key: 'd' + i })));
           setInitialHtml(d.html || '');
@@ -100,7 +112,7 @@ export function Compose({ req, onClose }: { req: ComposeReq; onClose: () => void
   const draftFolder = useRef(req.mode === 'draft' && req.folder ? req.folder : 'Drafts');
   useEffect(() => { draftRef.current = draftUid; }, [draftUid]);
   const body = (): OutMail => ({
-    to, cc, bcc, subject, high, secure, html: editor.current?.html() || '', draftUid: draftRef.current, sendAs, ...meta,
+    to, cc, bcc, subject, high, secure, sign, encrypt, html: editor.current?.html() || '', draftUid: draftRef.current, sendAs, ...meta,
     attachments: atts.filter((a) => (a.upload || a.ref) && !a.error).map(({ upload, ref, name, size, type }) => ({ upload, ref, name, size, type })),
   });
 
@@ -131,7 +143,7 @@ export function Compose({ req, onClose }: { req: ComposeReq; onClose: () => void
   };
   // field edits count as changes only after the initial content is in (loading a reply or draft is not an edit)
   const ready = useRef(false);
-  useEffect(() => { if (ready.current) changed(); }, [to, cc, bcc, subject, high, secure, atts.length]);
+  useEffect(() => { if (ready.current) changed(); }, [to, cc, bcc, subject, high, secure, sign, encrypt, atts.length]);
   useEffect(() => { if (initialHtml !== null) ready.current = true; }, [initialHtml]);
   useEffect(() => () => clearTimeout(saveTimer.current), []);
 
@@ -266,8 +278,12 @@ export function Compose({ req, onClose }: { req: ComposeReq; onClose: () => void
             <button type="button" class="icon-btn" title={t("Attach files")} aria-label={t("Attach files")} onClick={() => filePick.current?.click()}><Icon name="paperclip" /></button>
             <input ref={filePick} type="file" multiple hidden onChange={(e) => { const f = (e.target as HTMLInputElement).files; if (f) upload(f); (e.target as HTMLInputElement).value = ''; }} />
             <button class={cx('icon-btn', high && 'on-danger')} aria-pressed={high} title={t("High importance")} aria-label={t("High importance")} onClick={() => setHigh(!high)}><Icon name="alert" /></button>
-            {me.secureSend && <button class={cx('icon-btn', secure && 'on')} aria-pressed={secure} title={t("Send securely: people outside get a link instead of the message")} aria-label={t("Send securely")} onClick={() => setSecure(!secure)}><Icon name="shield" /></button>}
+            {me.secureSend && <button class={cx('icon-btn', secure && 'on')} aria-pressed={secure} title={t("Send securely: people outside get a link instead of the message")} aria-label={t("Send securely")} onClick={() => { setSecure(!secure); if (!secure) setEncrypt(false); }}><Icon name="shield" /></button>}
             {secure && <span class="pill ok">{t("Send securely")}</span>}
+            {(certOk || sign) && <button class={cx('icon-btn', sign && 'on')} aria-pressed={sign} title={t("Sign with your certificate (S/MIME)")} aria-label={t("Sign")} onClick={() => setSign(!sign)}><Icon name="pencil" /></button>}
+            {(certOk || encrypt) && <button class={cx('icon-btn', encrypt && 'on')} aria-pressed={encrypt} title={t("Encrypt with certificates (S/MIME)")} aria-label={t("Encrypt")} onClick={() => { setEncrypt(!encrypt); if (!encrypt) setSecure(false); }}><Icon name="envelope" /></button>}
+            {sign && <span class="pill ok">{t("Signed")}</span>}
+            {encrypt && <span class={cx('pill', noCert.length ? 'warn' : 'ok')} title={noCert.length ? t('No certificate for {who}', { who: noCert.join(', ') }) : undefined}>{noCert.length ? t('No certificate for {n} recipient(s)', { n: noCert.length }) : t("Encrypted")}</span>}
             <span class="grow" />
             <span class="c-saved muted">{saved === 'saving' ? 'Saving…' : saved === 'saved' ? 'Draft saved' : saved === 'error' ? 'Not saved yet' : ''}</span>
             <button class="icon-btn" title={t("Discard draft")} aria-label={t("Discard draft")} onClick={discard}><Icon name="trash" /></button>

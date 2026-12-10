@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Reading pane: one message, or a conversation (older messages collapsed, newest open).
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { api, ApiError, type Addr, type ConvItem, type Folder, type Message } from '../api';
+import { api, ApiError, type Addr, type ConvItem, type Folder, type Message, type SmimeInfo } from '../api';
 import { Icon } from '../icons';
 import { useApp } from '../state';
 import { addrName, avatarColor, cx, fileSize, fullDate, initials, listDate } from '../util';
@@ -125,6 +125,7 @@ export function MessageView({ acct, folder, uid, showSubject, onCollapse }: { ac
           </Menu>
         </div>
       </header>
+      {m.smime && <SmimeBanner info={m.smime} />}
       {m.invite && <InviteCard acct={acct} folder={folder} uid={uid} invite={m.invite} />}
       {m.blockedImages > 0 && !images && (
         <div class="notice"><Icon name="image" size={18} />{t("Pictures from the internet are hidden to protect your privacy.")}<button class="link" onClick={() => setImages(true)}>{t("Show pictures")}</button></div>
@@ -203,4 +204,18 @@ blockquote{margin:8px 0;padding-left:12px;border-left:3px solid #c9d1dc;color:in
       <iframe ref={frame} onLoad={onLoad} title={t("Message")} srcdoc={doc} sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" style={{ height: h + 'px' }} />
     </div>
   );
+}
+
+/** S/MIME state of the message (S-05b): signed by whom and whether it checks out, encrypted. */
+function SmimeBanner({ info }: { info: SmimeInfo }) {
+  const bad = !!info.error || (info.signed && !info.valid);
+  const parts: string[] = [];
+  if (info.encrypted && !info.error) parts.push(t('Encrypted'));
+  if (info.signed && info.valid) parts.push(info.trusted && info.fromMatches !== false
+    ? t('Signed by {who}', { who: info.signerEmail || info.signer || '' })
+    : info.fromMatches === false ? t('Signed by {who}, not by the sender shown', { who: info.signerEmail || info.signer || '' })
+    : t('Signed by {who} (certificate not from a known authority)', { who: info.signerEmail || info.signer || '' }));
+  const warn = bad || (info.signed && (!info.trusted || info.fromMatches === false));
+  return <div class={cx('notice', warn && 'bad')} role="status"><Icon name={bad || warn ? 'alert' : 'shield'} size={18} />
+    {bad ? (info.error || t('The signature does not match: the message may have been changed.')) : parts.join(' · ')}</div>;
 }

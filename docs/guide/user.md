@@ -77,3 +77,15 @@ mailbox password or an app password.
 For sensitive information to someone outside the organisation, switch on the **shield** in the compose toolbar
 ("Send securely"). Colleagues get the message as usual; people outside get a link and open it with a one-time code
 sent to their address. They can reply from the same page, and the reply arrives in your Inbox.
+
+## Signing and encrypting (S/MIME)
+
+If you have a personal email certificate (a `.p12` or `.pfx` file from a certificate provider or your IT team),
+add it in **Settings → Email certificate**. Compose then shows two more buttons:
+
+- **Sign** (pen): recipients can check that the message really comes from you and was not changed on the way.
+- **Encrypt** (envelope): only the recipients can read it. This needs each recipient's certificate, which GenCore
+  Mail collects from signed messages they send you; a warning shows who is missing.
+
+Signed and encrypted messages you receive open as usual, with a line above the text saying who signed it and
+whether the signature checks out.

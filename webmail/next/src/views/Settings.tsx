@@ -3,7 +3,7 @@
 // app passwords.
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { api, ApiError, type AppPassword, type QuarantineItem, type AutoReply, type Folder, type Rule, type SieveState } from '../api';
+import { api, ApiError, type AppPassword, type SmimeStatus, type QuarantineItem, type AutoReply, type Folder, type Rule, type SieveState } from '../api';
 import { Icon } from '../icons';
 import { href, themeOf, useApp } from '../state';
 import { avatarColor, cx, initials } from '../util';
@@ -14,7 +14,7 @@ import { LANGS, locale, setLang, t } from '../i18n';
 const SECTIONS: [string, string][] = [
   ['accounts', 'Accounts'], ['signatures', 'Signatures'], ['writing', 'Writing'], ['autoreply', 'Automatic replies'], ['rules', 'Rules'],
   ['junk', 'Junk email'], ['quarantine', 'Quarantine'], ['appearance', 'Appearance'], ['notifications', 'Notifications'], ['phones', 'Phones & other apps'],
-  ['twostep', 'Two-step sign-in'], ['apppasswords', 'App passwords'],
+  ['twostep', 'Two-step sign-in'], ['apppasswords', 'App passwords'], ['certificate', 'Email certificate'],
 ];
 
 export function SettingsDialog({ section, back }: { section: string; back: string }) {
@@ -47,6 +47,7 @@ export function SettingsDialog({ section, back }: { section: string; back: strin
             {cur === 'twostep' && <TwoStep />}
             {cur === 'quarantine' && <Quarantine />}
             {cur === 'apppasswords' && <AppPasswords />}
+            {cur === 'certificate' && <Certificate />}
           </div>
         </div>
       </div>
@@ -431,6 +432,47 @@ function AppPasswords() {
       {enabled && list !== null && list.length < max && <form class="set-sub" onSubmit={create}>
         <label class="field"><span>{t("New app password for")}</span><input required maxLength={100} placeholder={t("e.g. iPhone, Outlook at the office")} value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} /></label>
         <div class="ev-actions"><button class="btn primary" disabled={busy}>{busy ? t('Making…') : t('Make app password')}</button></div>
+      </form>}
+    </Section>
+  );
+}
+
+// ── email certificate (S/MIME, S-05b) ──
+function Certificate() {
+  const { me, toast } = useApp();
+  const [acct, setAcct] = useState(me.primary);
+  const [st, setSt] = useState<SmimeStatus | null>(null);
+  const [file, setFile] = useState<File | null>(null); const [pw, setPw] = useState(''); const [busy, setBusy] = useState(false);
+  const load = () => api.smime(acct).then(setSt).catch((e) => toast(err(e)));
+  useEffect(() => { setSt(null); setFile(null); setPw(''); load(); }, [acct]);
+  const add = async (e: Event) => {
+    e.preventDefault(); if (!file) return; setBusy(true);
+    try {
+      const buf = new Uint8Array(await file.arrayBuffer()); let bin = '';
+      for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i]);
+      setSt(await api.smimeUpload(acct, btoa(bin), pw)); setFile(null); setPw(''); toast(t('Certificate added'));
+    } catch (x) { toast(err(x)); } finally { setBusy(false); }
+  };
+  return (
+    <Section title={t("Email certificate")} intro={t("With a personal email certificate (S/MIME) you can sign messages, so people can check they really come from you and were not changed, and read and send encrypted mail. Certificates of other people are collected from signed messages they send you.")}>
+      {me.accounts.length > 1 && <label class="field"><span>{t("Mailbox")}</span>
+        <select value={acct} onChange={(e) => setAcct((e.target as HTMLSelectElement).value)}>{me.accounts.map((a) => <option key={a.email} value={a.email}>{a.email}</option>)}</select></label>}
+      {st === null ? <SkelRows /> : st.has ? (
+        <div class="set-card acct-row">
+          <Icon name="shield" />
+          <div class="grow"><strong>{st.subject}</strong>
+            <div class="muted sm">{t('Valid until {date}', { date: new Date((st.notAfter || 0) * 1000).toLocaleDateString(locale()) })}</div></div>
+          <button class="btn sm ghost danger-text" onClick={async () => {
+            if (!confirm(t('Remove your certificate? You can no longer sign, or read encrypted mail, here until you add it again.'))) return;
+            try { await api.smimeRemove(acct); toast(t('Certificate removed')); load(); } catch (x) { toast(err(x)); }
+          }}>{t("Remove")}</button>
+        </div>
+      ) : <p class="muted sm">{t("No certificate yet. Get one from a certificate provider (or your IT team) for this address, then add the file here.")}</p>}
+      {st !== null && <form class="set-sub" onSubmit={add}>
+        <label class="field"><span>{st.has ? t('Replace with a new certificate (.p12 or .pfx)') : t('Certificate file (.p12 or .pfx)')}</span>
+          <input type="file" accept=".p12,.pfx,application/x-pkcs12" required onChange={(e) => setFile((e.target as HTMLInputElement).files?.[0] || null)} /></label>
+        <label class="field"><span>{t("Password of the file")}</span><input type="password" autocomplete="off" value={pw} onInput={(e) => setPw((e.target as HTMLInputElement).value)} /></label>
+        <div class="ev-actions"><button class="btn primary" disabled={busy || !file}>{busy ? t('Adding…') : t('Add certificate')}</button></div>
       </form>}
     </Section>
   );

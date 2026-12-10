@@ -134,7 +134,7 @@ def build(session, acct, display_name, d, conn, from_addr=None):
         msg["X-GenCore-Secure"] = "sender"
     msg["X-Mailer"] = config.BRAND["app"] + " " + __version__
     if d.get("draft"):
-        state = {k: d.get(k) for k in ("to", "cc", "bcc", "subject", "high", "secure", "inReplyTo", "references", "replyOf", "mode")}
+        state = {k: d.get(k) for k in ("to", "cc", "bcc", "subject", "high", "secure", "sign", "encrypt", "inReplyTo", "references", "replyOf", "mode")}
         msg["X-ZCOM-Draft"] = base64.b64encode(json.dumps(state).encode()).decode()
 
     html = _clean_html(d.get("html"))
@@ -144,11 +144,11 @@ def build(session, acct, display_name, d, conn, from_addr=None):
         """A part of a message in this account or in another account of the same session."""
         src_acct = (src_acct or acct).lower()
         if src_acct == acct:
-            return imap.part(conn, folder, uid, idx=idx, cid=cid)
+            return imap.part(conn, folder, uid, idx=idx, cid=cid, acct=acct)
         if src_acct not in session.accounts:
             raise ComposeError(403, "That attachment belongs to an account that is not added")
         with imap.use(session, src_acct) as c2:
-            return imap.part(c2, folder, uid, idx=idx, cid=cid)
+            return imap.part(c2, folder, uid, idx=idx, cid=cid, acct=src_acct)
 
     def own_img(m):
         url = urllib.parse.urlsplit(m.group(1).replace("&amp;", "&"))

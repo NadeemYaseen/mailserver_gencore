@@ -141,6 +141,13 @@ sent securely (the shield button in GenCore Mail's compose, or a Data protection
 The page lists who opened what and lets you withdraw a message. GenCore Mail refuses to send a message marked
 "Send securely" in plain text when the portal is not switched on.
 
+### Email certificates (S/MIME)
+
+Users add their own certificate in GenCore Mail (Settings → Email certificate) and can then sign and encrypt mail;
+nothing needs switching on. The certificate file is stored in the webmail database; its password is encrypted with
+a key in the webmail's data folder (`smime.key`), so a database copy alone cannot use it. Back up the data folder
+with the database (the GenCore backup does).
+
 ## Administration
 
 | Page | Use |

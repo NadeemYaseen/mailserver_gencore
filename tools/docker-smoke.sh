@@ -163,8 +163,13 @@ grep -qi "<form" <<<"$page" || fail "admin sign-in form"
 [ "$(code -X POST -H 'X-ZM: 1' -H 'Content-Type: application/json' -d "{\"email\":\"$USER1\",\"password\":\"$PASS\",\"remember\":false}" "https://$HOST/app/api/login")" = 200 ] || fail "webmail sign-in"
 [ "$(code -X POST -H 'X-ZM: 1' -H 'Content-Type: application/json' -d "{\"email\":\"$USER1\",\"password\":\"wrong-$PASS\",\"remember\":false}" "https://$HOST/app/api/login")" != 200 ] || fail "wrong password accepted"
 # password policy (M-05): the webmail follows the panel's rules
-WJ=$(mktemp); curl -sk -c "$WJ" --resolve "$HOST:443:127.0.0.1" -o /dev/null -X POST -H 'X-ZM: 1' -H 'Content-Type: application/json' \
-  -d "{\"email\":\"$USER1\",\"password\":\"$PASS\",\"remember\":false}" "https://$HOST/app/api/login"
+WJ=$(mktemp)
+for _ in $(seq 8); do   # sign-ins are rate limited (nginx, 10 a minute): the two above may use up the burst
+  lc=$(curl -sk -c "$WJ" --resolve "$HOST:443:127.0.0.1" -o /dev/null -w '%{http_code}' -X POST -H 'X-ZM: 1' -H 'Content-Type: application/json' \
+    -d "{\"email\":\"$USER1\",\"password\":\"$PASS\",\"remember\":false}" "https://$HOST/app/api/login")
+  [ "$lc" = 200 ] && break; sleep 8
+done
+[ "$lc" = 200 ] || fail "webmail sign-in for the password policy: HTTP $lc"
 sql_q "REPLACE INTO emailpanel.settings (k, v) VALUES ('pw_min_length', '20')" >/dev/null
 pp=$(curl -sk -b "$WJ" --resolve "$HOST:443:127.0.0.1" "https://$HOST/app/api/password-policy")
 grep '"min":20' >/dev/null <<<"$pp" || fail "webmail ignores the password policy: $pp"
@@ -852,6 +857,75 @@ for _ in $(seq 40); do v=$(sql_q "SELECT via FROM vmail.secure_messages WHERE su
 [ "$v" = rule ] || fail "the 'send securely' rule did not send it securely: '$v' $(grep -E 'Action|GENCORE' <<<"$r")"
 sql_q "DELETE FROM emailpanel.dlp_rules WHERE name = 'smoke secure'" >/dev/null; sync_maps
 echo "secure messages ok"
+
+echo "== S/MIME (S-05b)"
+SM=$(mktemp -d)
+openssl req -x509 -newkey rsa:2048 -nodes -keyout "$SM/ca.key" -out "$SM/ca.pem" -days 30 -subj "/CN=Smoke CA" 2>/dev/null
+for u in "$USER1" "$USER2"; do
+  openssl req -newkey rsa:2048 -nodes -keyout "$SM/$u.key" -out "$SM/$u.csr" -subj "/CN=${u%@*}/emailAddress=$u" 2>/dev/null
+  printf 'subjectAltName=email:%s\nextendedKeyUsage=emailProtection\nkeyUsage=digitalSignature,keyEncipherment\n' "$u" > "$SM/ext"
+  openssl x509 -req -in "$SM/$u.csr" -CA "$SM/ca.pem" -CAkey "$SM/ca.key" -CAcreateserial -out "$SM/$u.pem" -days 30 -extfile "$SM/ext" 2>/dev/null
+  openssl pkcs12 -export -inkey "$SM/$u.key" -in "$SM/$u.pem" -certfile "$SM/ca.pem" -out "$SM/$u.p12" -passout pass:p12-pass
+done
+slogin() {   # $1 user, $2 cookie jar
+  local lc
+  for _ in $(seq 8); do
+    lc=$(curl -sk -c "$2" --resolve "$HOST:443:127.0.0.1" -o /dev/null -w '%{http_code}' -X POST -H 'X-ZM: 1' -H 'Content-Type: application/json' \
+      -d "{\"email\":\"$1\",\"password\":\"$PASS\",\"remember\":false}" "https://$HOST/app/api/login")
+    [ "$lc" = 200 ] && return 0; sleep 8
+  done
+  fail "webmail sign-in for S/MIME ($1): HTTP $lc"
+}
+sj() { local jar=$1; shift; curl -sk -b "$jar" --resolve "$HOST:443:127.0.0.1" -H 'X-ZM: 1' -H 'Content-Type: application/json' "$@"; }
+J1="$SM/j1"; J2="$SM/j2"; slogin "$USER1" "$J1"; slogin "$USER2" "$J2"
+up() { python3 -c 'import base64,json,sys; print(json.dumps({"p12": base64.b64encode(open(sys.argv[1],"rb").read()).decode(), "password": sys.argv[2]}))' "$SM/$1.p12" "$2"; }
+r=$(sj "$J1" -X POST -d "$(up "$USER1" wrong)" "https://$HOST/app/api/a/$USER1/smime"); grep -q "check the password" <<<"$r" || fail "S/MIME: wrong file password accepted: $r"
+r=$(sj "$J1" -X POST -d "$(up "$USER2" p12-pass)" "https://$HOST/app/api/a/$USER1/smime"); grep -q "This certificate is for" <<<"$r" || fail "S/MIME: someone else's certificate accepted: $r"
+for u in "$USER1" "$USER2"; do j=$J1; [ "$u" = "$USER2" ] && j=$J2
+  r=$(sj "$j" -X POST -d "$(up "$u" p12-pass)" "https://$HOST/app/api/a/$u/smime"); grep -q '"has":true' <<<"$r" || fail "S/MIME upload for $u: $r"; done
+smsend() {   # $1 subject, $2 sign, $3 encrypt, $4 recipient
+  sj "$J1" -X POST -d "{\"to\":[{\"email\":\"$4\",\"name\":\"\"}],\"cc\":[],\"bcc\":[],\"subject\":\"$1\",\"html\":\"<p>smime body $1</p>\",\"attachments\":[],\"sign\":$2,\"encrypt\":$3}" \
+    "https://$HOST/app/api/a/$USER1/send"
+}
+r=$(smsend "sm-nocert" false true "nobody@$DOMAIN"); grep -q "No certificate for" <<<"$r" || fail "S/MIME: encrypted to an address without a certificate: $r"
+r=$(smsend "sm-signed" true false "$USER2"); grep -q '"ok":true' <<<"$r" || fail "S/MIME signed send: $r"
+r=$(smsend "sm-sealed" true true "$USER2"); grep -q '"ok":true' <<<"$r" || fail "S/MIME encrypted send: $r"
+smread() {   # $1 subject -> message JSON as USER2 sees it
+  local uid=""
+  for _ in $(seq 30); do
+    uid=$("${DC[@]}" exec -T dovecot doveadm search -u "$USER2" mailbox INBOX subject "$1" 2>/dev/null | awk '{print $2}' | tail -1)
+    [ -n "$uid" ] && break; sleep 2
+  done
+  [ -n "$uid" ] || fail "S/MIME: '$1' did not arrive"
+  sj "$J2" "https://$HOST/app/api/a/$USER2/message?folder=INBOX&uid=$uid&peek=1"
+}
+m=$(smread sm-signed)
+python3 - "$m" <<'EOF2' || fail "S/MIME signed message as read: $(head -c 400 <<<"$m")"
+import json, sys
+m = json.loads(sys.argv[1]); sm = m.get("smime") or {}
+assert sm.get("signed") and sm.get("valid") and sm.get("fromMatches"), sm
+assert "smime body sm-signed" in (m.get("html") or ""), m.get("html")
+assert not [a for a in m.get("attachments", []) if a["name"].endswith(".p7s")], m.get("attachments")
+EOF2
+raw=$("${DC[@]}" exec -T dovecot doveadm fetch -u "$USER2" text mailbox INBOX subject sm-sealed 2>/dev/null)
+grep -qi "application/pkcs7-mime" <<<"$raw" || fail "S/MIME: the encrypted message is not pkcs7-mime"
+grep -q "smime body sm-sealed" <<<"$raw" && fail "S/MIME: the encrypted message is readable on the server"
+m=$(smread sm-sealed)
+python3 - "$m" <<'EOF2' || fail "S/MIME encrypted message as read: $(head -c 400 <<<"$m")"
+import json, sys
+m = json.loads(sys.argv[1]); sm = m.get("smime") or {}
+assert sm.get("encrypted") and sm.get("signed") and sm.get("valid"), sm
+assert "smime body sm-sealed" in (m.get("html") or ""), m.get("html")
+EOF2
+# the sender can read their own Sent copy (encrypted to them too)
+suid=$("${DC[@]}" exec -T dovecot doveadm search -u "$USER1" mailbox Sent subject sm-sealed 2>/dev/null | awk '{print $2}' | tail -1)
+sj "$J1" "https://$HOST/app/api/a/$USER1/message?folder=Sent&uid=$suid&peek=1" | grep -q "smime body sm-sealed" || fail "S/MIME: the sender cannot read their encrypted Sent copy"
+sj "$J2" -X DELETE "https://$HOST/app/api/a/$USER2/smime" | grep -q '"ok":true' || fail "S/MIME: remove certificate"
+sj "$J2" "https://$HOST/app/api/a/$USER2/message?folder=INBOX&uid=$("${DC[@]}" exec -T dovecot doveadm search -u "$USER2" mailbox INBOX subject sm-sealed | awk '{print $2}' | tail -1)&peek=1" \
+  | grep -q "not set up here" || fail "S/MIME: encrypted message without the certificate"
+sj "$J1" -X DELETE "https://$HOST/app/api/a/$USER1/smime" >/dev/null
+rm -rf "$SM"
+echo "smime ok"
 
 echo "== guard"
 "${DC[@]}" exec -T guard fail2ban-client status | grep 'postfix, dovecot' >/dev/null || "${DC[@]}" exec -T guard fail2ban-client status | grep 'dovecot' >/dev/null || fail "fail2ban jails"

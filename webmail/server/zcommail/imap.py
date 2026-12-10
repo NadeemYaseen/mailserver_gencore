@@ -633,12 +633,25 @@ def _raw(c, folder, uid):
     return raw, r[uid].get(b"FLAGS", ())
 
 
+def parsed(raw, acct=None):
+    """(message, S/MIME info or None): signed / encrypted mail is opened, so that its text and attachments show."""
+    msg = mime.parse(raw)
+    ct = msg.get_content_type()
+    if ct == "multipart/signed" or "pkcs7-mime" in ct:
+        try:
+            from . import smime
+            return smime.unwrap(msg, acct or "")
+        except Exception:
+            return msg, {"error": "This signed or encrypted message could not be checked."}
+    return msg, None
+
+
 def message(c, folder, uid, mark_seen, allow_remote, cid_url, acct=None):
     raw, flags = _raw(c, folder, uid)
     if mark_seen and b"\\Seen" not in flags:
         c.add_flags([uid], [b"\\Seen"])
         flags = tuple(flags) + (b"\\Seen",)
-    msg = mime.parse(raw)
+    msg, sm = parsed(raw, acct)
     b = mime.body(msg, allow_remote, cid_url)
     date = None
     try:
@@ -667,12 +680,13 @@ def message(c, folder, uid, mark_seen, allow_remote, cid_url, acct=None):
         # pictures used inside the HTML (signature logos, pasted images) are not attachments
         "attachments": [a for a in mime.attachments(msg) if not (a["cid"] and a["cid"].lower() in refs)],
         "listUnsubscribe": bool(msg.get("List-Unsubscribe")),
+        "smime": sm,
     }
 
 
-def part(c, folder, uid, idx=None, cid=None):
+def part(c, folder, uid, idx=None, cid=None, acct=None):
     raw, _ = _raw(c, folder, uid)
-    msg = mime.parse(raw)
+    msg, _sm = parsed(raw, acct)
     p = mime.part_by_index(msg, idx) if idx is not None else mime.part_by_cid(msg, cid)
     if p is None:
         raise NotFound()
