@@ -5,7 +5,7 @@ The product repo for **GenCore Mail**, a self-hosted mail platform. How it works
 ## Where things come from
 - Imported on 2026-12-08 from mail.azzmedical.info, the **dev server** (live, for testing; it converts to Docker at roadmap task D-11). Ops notes for that server are in `/root/CLAUDE.md` and `/root/HANDOVER.md` on the host.
 - `panel/` = `/opt/www/email-admin` · `webmail/server/zcommail` = `/opt/zcom-mail/server/zcommail` · `webmail/web` = `/opt/zcom-mail/web` (compiled build; source not obtainable, to be rebuilt: roadmap v0.1b) · `config/` = `/etc/...` snapshot.
-- **Deploying to the dev server (until v0.2):** `tools/deploy-live.sh` (`--check` shows drift, `--apply` backs up, validates, deploys and reloads what changed, `--pull <live-file>` brings a server hotfix back). It covers code only; real configs under `/etc` are still changed by hand (backup + check commands) and mirrored as `*.example`. Run `--check` before and after work: no drift.
+- **Deploying to the dev server:** since 2026-12-11 (D-11) it runs the Docker stack from `/opt/gencore`, a clone of this repo. Commit here, then `cd /opt/gencore && ./gencore update` (pulls from this repo, rebuilds, migrates, checks health, rolls back on failure). `tools/deploy-live.sh` only applies to the old bare-metal layout and is kept for reference.
 - Before every commit: `tools/lint.sh` and `tools/leak-check.sh`.
 
 ## Hard rules
