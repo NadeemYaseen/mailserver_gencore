@@ -143,6 +143,24 @@ These are not in mailcow, but customers (medical first) need them.
 
 ---
 
+## H. Status on 2026-12-11 (after roadmap v0.2–v0.5)
+
+Of the 59 comparable mailcow features, **52 are built** (all P1 gaps closed), plus the section F extras mailcow does
+not have. Left:
+
+| Feature | Status | Priority | Note |
+|---|---|---|---|
+| **Relay hosts / transport maps** (send through a smarthost, per domain or destination) | ❌ (not in the original catalogue) | P2 | useful when the server's IP has a poor reputation or port 25 is blocked |
+| Global regex filters (inbound/outbound) | ❌ | P3 | outbound is largely covered by DLP rules; inbound by allow/block lists |
+| Admin Sieve pre/post filters per mailbox | ❌ | P3 | users have their own rules in the webmail |
+| Temporary **spam aliases** (expiring addresses) | ❌ | P3 | |
+| Recipient maps (rewrite a recipient) | ❌ | P3 | aliases and forwarding cover most cases |
+| Mailbox templates (quota/services bundles) | 🟡 signature templates and domain limits only | P3 | |
+| Plus-address handling choice (folder or subject tag) | 🟡 folder only (`lmtp_save_to_detail_mailbox`) | P3 | |
+| Rspamd web UI link for experts | ⛔ for now | P3 | the panel covers spam settings; the UI stays on localhost |
+| **ActiveSync** (SOGo EAS), SOGo groupware | ⛔ | — | the only large functional gap: Outlook desktop has no CalDAV/CardDAV. Phones and Thunderbird use IMAP + CalDAV/CardDAV. A future option is Z-Push or SOGo as an optional container |
+| Yubikey OTP, Pushover, OAuth2 provider | ⛔ | — | passkeys, webhooks and OIDC sign-in cover the need |
+
 ## G. Gap count and how each gap gets built (2026-12-08)
 
 Comparable mailcow features catalogued: **65**. We deliberately skip 6 (SOGo, ActiveSync, Yubikey OTP, Pushover, OAuth2 IdP, memcached/dockerapi/ofelia). Of the remaining **59**:
