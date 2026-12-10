@@ -372,3 +372,18 @@ body.p2 .alert{margin:0}
 .attackmap-side .dot.signin{background:#d63939}.attackmap-side .dot.smtp{background:#f59f00}
 @keyframes am-pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.25)}}
 @media (prefers-reduced-motion:reduce){.attackmap .pt{animation:none}}
+
+/* S-09: smooth page changes (cross-document view transitions; browsers without them just load the page) */
+@view-transition{navigation:auto}
+.navbar-vertical{view-transition-name:p2-nav}
+.page-header{view-transition-name:p2-head}
+#main{view-transition-name:p2-main}
+::view-transition-old(p2-main){animation:p2-vt-out .14s ease-in both}
+::view-transition-new(p2-main){animation:p2-vt-in .2s ease-out both}
+@keyframes p2-vt-out{to{opacity:0;transform:translateY(-4px)}}
+@keyframes p2-vt-in{from{opacity:0;transform:translateY(6px)}}
+@media (prefers-reduced-motion:reduce){@view-transition{navigation:none}}
+/* Branding preview (S-09) */
+.brand-preview{border:1px solid var(--tblr-border-color);border-radius:10px;padding:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.brand-preview .bp-btn{border-radius:6px;padding:6px 12px;color:#fff;font-weight:600;font-size:13px}
+.brand-preview .bp-link{font-weight:600;font-size:13px}

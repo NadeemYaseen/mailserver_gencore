@@ -63,7 +63,21 @@ function p2_head(string $title): void { ?>
 <script>(function(){var t=null;try{t=localStorage.getItem('ep-theme');}catch(e){}if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-bs-theme',t);})();</script>
 <link rel="stylesheet" href="vendor/tabler/css/tabler.min.css?v=1.7.4">
 <link rel="stylesheet" href="style.css?v=<?= filemtime(__DIR__ . '/style.css') ?>">
-<?php }
+<?php if (($bc = p2_brand_color()) !== ''): [$r, $g, $b] = sscanf($bc, '#%02x%02x%02x'); ?>
+<style>:root,[data-bs-theme]{--tblr-primary:<?= $bc ?>;--tblr-primary-rgb:<?= "$r,$g,$b" ?>}[data-bs-theme=dark]{--accent-text:color-mix(in srgb,<?= $bc ?> 60%,#fff)}</style>
+<?php endif;
+}
+
+/** The brand colour from Administration -> Branding (S-09), or '' for the standard blue. Read once per request. */
+function p2_brand_color(): string {
+    static $c = null;
+    if ($c === null) {
+        try { $c = (string)(ep_db()->query("SELECT v FROM branding WHERE k = 'color'")->fetchColumn() ?: ''); }
+        catch (Throwable $e) { $c = ''; }
+        if (!preg_match('/^#[0-9a-f]{6}$/', $c)) $c = '';
+    }
+    return $c;
+}
 
 function layout_start(string $title, string $active_page = '', array $opt = []): void {
     $active = P2_ACTIVE_MAP[$active_page] ?? $active_page;

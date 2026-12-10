@@ -527,3 +527,11 @@ ul.people-list { list-style: none; margin: 0; padding: 0; }
 
 .menu.fixed { position: fixed; top: 0; left: 0; right: auto; max-height: calc(100vh - 16px); overflow-y: auto; z-index: 55; }
 .menu.fixed.measuring { visibility: hidden; }
+
+/* S-09: app and folder changes as view transitions (state.tsx); the rail stays put */
+.rail { view-transition-name: gc-rail; }
+#main { view-transition-name: gc-main; }
+::view-transition-old(gc-main) { animation: gc-vt-out .12s ease-in both; }
+::view-transition-new(gc-main) { animation: gc-vt-in .18s ease-out both; }
+@keyframes gc-vt-out { to { opacity: 0; } }
+@keyframes gc-vt-in { from { opacity: 0; transform: translateY(6px); } }

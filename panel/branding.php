@@ -64,7 +64,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             if (!empty($_POST['logo_remove'])) br_set('logo', '');
             audit('branding', SITE_HOST, ['app' => $p('app_name'), 'org' => $p('org_name'), 'color' => $color], 'ok', 'Branding saved');
-            flash('success', 'Saved. GenCore Mail shows it within a minute.');
+            flash('success', 'Saved. This panel uses the colour now; GenCore Mail within a minute.');
         } elseif ($act === 'notices') {
             $from = strtolower($p('system_from'));
             if ($from !== '' && !filter_var($from, FILTER_VALIDATE_EMAIL)) throw new RuntimeException('The sender is not a valid email address.');
@@ -121,8 +121,25 @@ layout_start('Branding & notices', 'branding', ['crumbs' => [['Administration', 
       <small class="note">Square PNG, JPEG or WebP, under 150 KB. Shown on the sign-in page and in the top bar.</small>
       <?php if (!empty($b['logo'])): ?><label class="small mt-1"><input type="checkbox" name="logo_remove" value="1"> Use the standard logo again</label><?php endif; ?>
     </div>
+    <div class="field mt-2"><label>Preview</label>
+      <div class="brand-preview" id="bp"><span class="bp-btn" id="bp-btn">Send</span><span class="bp-link" id="bp-link">Open message</span><span class="small" id="bp-note"></span></div>
+      <small class="note">The colour is used in GenCore Mail and in this panel. White text on it should be easy to read.</small></div>
     <div class="actions"><button class="btn p" type="submit">Save</button></div>
   </form>
+  <script>
+  (function () {   // live preview + WCAG contrast of white text on the colour (S-09)
+    var c = document.getElementById('co'), btn = document.getElementById('bp-btn'), link = document.getElementById('bp-link'), note = document.getElementById('bp-note');
+    function lum(hex) { return [1, 3, 5].map(function (i) { var v = parseInt(hex.substr(i, 2), 16) / 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); })
+      .reduce(function (a, v, i) { return a + v * [0.2126, 0.7152, 0.0722][i]; }, 0); }
+    function show() {
+      var v = c.value, ratio = 1.05 / (lum(v) + 0.05);
+      btn.style.background = v; link.style.color = v;
+      note.textContent = 'Contrast ' + ratio.toFixed(1) + ':1 ' + (ratio >= 4.5 ? '✓ easy to read' : ratio >= 3 ? '· fine for large text only' : '· too light: white text will be hard to read');
+      note.style.color = ratio >= 4.5 ? 'var(--tblr-success)' : ratio >= 3 ? 'var(--tblr-warning)' : 'var(--tblr-danger)';
+    }
+    c.addEventListener('input', show); show();
+  })();
+  </script>
 
   <form class="card" method="post"><?= csrf_field() ?><input type="hidden" name="action" value="notices">
     <h3>Notices</h3>

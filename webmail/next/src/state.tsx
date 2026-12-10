@@ -28,12 +28,28 @@ export function href(r: Route): string {
   return h;
 }
 
+// One hashchange listener for every useRoute(). Moving to another app or folder runs as a view transition (S-09):
+// the old view fades out and the new one in, where the browser supports it and motion is not reduced.
+const routeSubs = new Set<(r: Route) => void>();
+let lastRoute = parseHash();
+addEventListener('hashchange', () => {
+  const r = parseHash(), prev = lastRoute;
+  lastRoute = r;
+  const update = () => routeSubs.forEach((f) => f(r));
+  const doc = document as Document & { startViewTransition?: (cb: () => Promise<void> | void) => unknown };
+  const big = r.view !== prev.view || r.folder !== prev.folder || r.acct !== prev.acct;
+  if (big && doc.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    // Preact renders after a microtask: the transition waits until the new view is in the DOM
+    doc.startViewTransition(() => { update(); return new Promise<void>((res) => setTimeout(res, 0)); });
+  } else update();
+});
+
 export function useRoute(): Route {
   const [r, setR] = useState(parseHash);
   useEffect(() => {
-    const on = () => setR(parseHash());
-    addEventListener('hashchange', on);
-    return () => removeEventListener('hashchange', on);
+    routeSubs.add(setR);
+    setR(parseHash());
+    return () => { routeSubs.delete(setR); };
   }, []);
   return r;
 }
