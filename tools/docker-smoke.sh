@@ -415,6 +415,14 @@ for _ in $(seq 60); do st=$(sql_q "SELECT state FROM emailpanel.import_jobs ORDE
 [ -z "$(sql_q "SELECT secret FROM emailpanel.import_jobs ORDER BY id DESC LIMIT 1")" ] || fail "import password not wiped"
 [ "$(sql_q "SELECT copied > 0 FROM emailpanel.import_jobs ORDER BY id DESC LIMIT 1")" = 1 ] || fail "import copied nothing: $(sql_q "SELECT total, copied, folders, error FROM emailpanel.import_jobs ORDER BY id DESC LIMIT 1")"
 echo "import ok"
+# retention (C-09): a policy previews through the controller; the nightly job runs (dry) and skips legal holds
+sql_q "INSERT INTO emailpanel.retention_policies (id, scope, folder, days, created) VALUES (900, '*', 'Junk', 30, UNIX_TIMESTAMP());
+  INSERT INTO emailpanel.legal_holds (target, reason, created) VALUES ('$USER1', 'smoke', UNIX_TIMESTAMP())" >/dev/null
+ctl retention preview 900 | grep -q '"ok":true' || fail "retention preview: $(ctl retention preview 900)"
+ctl retention preview 900 | grep -q "\"checked\":$(( $(sql_q "SELECT COUNT(*) FROM vmail.mailbox") - 1 ))" || fail "retention preview did not skip the legal hold: $(ctl retention preview 900)"
+"${DC[@]}" exec -T controller bash -c 'export GENCORE_DB_HOST=mariadb GENCORE_DB_USER=gencore_maint GENCORE_DB_PASSWORD=$DB_PASS_MAINT; gencore-retention run --dry' | grep -q 'retention 900' || fail "retention run"
+sql_q "DELETE FROM emailpanel.retention_policies; DELETE FROM emailpanel.legal_holds" >/dev/null
+echo "retention ok"
 # updates from the panel (D-08): status answers, a request is left for the host job
 ctl update status | grep -q '"current"' || fail "update status: $(ctl update status)"
 ctl update request smoke | grep -q '"ok":true' || fail "update request: $(ctl update request smoke)"

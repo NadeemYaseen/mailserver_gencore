@@ -1,0 +1,2 @@
+# GenCore retention policies (C-09): remove mail older than each policy allows, skipping legal holds
+40 3 * * * root /usr/local/sbin/gencore-retention run >>/var/log/gencore-retention.log 2>&1

@@ -39,7 +39,17 @@ def main():
         c.execute("SELECT id, username, maildir, delete_date, bytes, messages FROM deleted_mailboxes "
                   "WHERE delete_date IS NOT NULL AND delete_date <= CURDATE() ORDER BY id")
         due = c.fetchall()
+    holds = set()
+    with ep.cursor() as c:
+        try:
+            c.execute("SELECT LOWER(target) FROM legal_holds")   # C-09: a held mailbox's files are kept
+            holds = {r[0] for r in c.fetchall()}
+        except Exception:   # noqa: BLE001  (migration 0014 not applied yet)
+            pass
     for rid, user, maildir, ddate, nbytes, nmsgs in due:
+        if str(user).lower() in holds or "@" + str(user).lower().rsplit("@", 1)[-1] in holds:
+            print("KEEP %s: under legal hold" % user)
+            continue
         path = norm(maildir)
         rel = path[len(ROOT):] if path.startswith(ROOT) else ""
         problem = None

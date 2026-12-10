@@ -93,7 +93,7 @@ function dlp_form_detectors(array $p): array {
     return $dets;
 }
 
-$tab = in_array($_GET['tab'] ?? '', ['rules', 'held', 'incidents', 'test', 'text', 'attach'], true) ? $_GET['tab'] : 'rules';
+$tab = in_array($_GET['tab'] ?? '', ['rules', 'held', 'incidents', 'test', 'text', 'attach', 'retention'], true) ? $_GET['tab'] : 'rules';
 $test = null;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -156,6 +156,37 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             audit('dlp-hold-days', SITE_HOST, ['days' => $d], 'ok', 'Held messages refused after ' . $d . ' days');
             flash('success', 'Saved.');
             header('Location: dlp.php?tab=held'); exit;
+        } elseif ($act === 'ret-add') {   // C-09
+            $scope = strtolower(trim((string)($_POST['scope'] ?? '*'))) ?: '*';
+            if ($scope !== '*' && !preg_match('/^(@[a-z0-9.-]+|[a-z0-9._%+=-]+@[a-z0-9.-]+)$/', $scope)) throw new RuntimeException('"Mailboxes" must be *, @domain or one address.');
+            $folder = trim((string)($_POST['folder'] ?? '*')) === 'other' ? trim((string)($_POST['folder_other'] ?? '')) : trim((string)($_POST['folder'] ?? '*'));
+            if ($folder === '' || mb_strlen($folder) > 200 || preg_match('/[\x00-\x1f"\\]/', $folder)) throw new RuntimeException('Give a folder name.');
+            $days = (int)($_POST['days'] ?? 0);
+            if ($days < 7 || $days > 36500) throw new RuntimeException('Keep mail at least 7 days (and at most 100 years).');
+            ep_db()->prepare('INSERT INTO retention_policies (scope, folder, days, created_by, created) VALUES (?, ?, ?, ?, UNIX_TIMESTAMP())')->execute([$scope, $folder, $days, current_user()]);
+            audit('retention-add', $scope, ['folder' => $folder, 'days' => $days], 'ok', 'Retention policy added');
+            flash('success', 'Added. It runs every night; use Preview to see what it would remove.');
+            header('Location: dlp.php?tab=retention'); exit;
+        } elseif ($act === 'ret-del' || $act === 'ret-toggle') {
+            $id = (int)($_POST['id'] ?? 0);
+            if ($act === 'ret-del') ep_db()->prepare('DELETE FROM retention_policies WHERE id = ?')->execute([$id]);
+            else ep_db()->prepare('UPDATE retention_policies SET enabled = 1 - enabled WHERE id = ?')->execute([$id]);
+            audit('retention-' . ($act === 'ret-del' ? 'delete' : 'toggle'), (string)$id, [], 'ok', 'Retention policy ' . ($act === 'ret-del' ? 'deleted' : 'switched on/off'));
+            header('Location: dlp.php?tab=retention'); exit;
+        } elseif ($act === 'hold-add') {
+            $t = strtolower(trim((string)($_POST['target'] ?? '')));
+            if (!preg_match('/^(@[a-z0-9.-]+\.[a-z]{2,}|[a-z0-9._%+=-]+@[a-z0-9.-]+\.[a-z]{2,})$/', $t)) throw new RuntimeException('A legal hold is for one address or @domain.');
+            ep_db()->prepare('INSERT INTO legal_holds (target, reason, created_by, created) VALUES (?, ?, ?, UNIX_TIMESTAMP()) ON DUPLICATE KEY UPDATE reason = VALUES(reason)')
+                ->execute([$t, mb_substr(trim((string)($_POST['reason'] ?? '')), 0, 255), current_user()]);
+            audit('legal-hold-add', $t, ['reason' => (string)($_POST['reason'] ?? '')], 'ok', 'Legal hold placed');
+            flash('success', "Legal hold on $t: retention skips it and it cannot be deleted.");
+            header('Location: dlp.php?tab=retention'); exit;
+        } elseif ($act === 'hold-del') {
+            $t = (string)($_POST['target'] ?? '');
+            ep_db()->prepare('DELETE FROM legal_holds WHERE target = ?')->execute([$t]);
+            audit('legal-hold-remove', $t, [], 'ok', 'Legal hold removed');
+            flash('success', "Legal hold on $t removed.");
+            header('Location: dlp.php?tab=retention'); exit;
         } elseif ($act === 'attach') {
             $exts = array_values(array_unique(array_filter(array_map(fn($v) => strtolower(ltrim(trim($v), '.')), preg_split('/[\s,;]+/', (string)($_POST['attach_block'] ?? ''))), fn($v) => preg_match('/^[a-z0-9]{1,15}$/', $v))));
             $vals = ['attach_on' => !empty($_POST['attach_on']) ? '1' : '0', 'attach_dir' => ($_POST['attach_dir'] ?? '') === 'both' ? 'both' : 'in',
@@ -230,7 +261,7 @@ layout_start('Data protection', 'dlp', ['crumbs' => [['Mail flow', null]],
   <div class="card kpi"><div class="l">Not reviewed</div><div class="v"><?= (int)($stats['open'] ?? 0) ?></div><div class="s">last 7 days</div></div>
 </div>
 <div class="tabs mt-3" role="tablist">
-  <?php foreach (['rules' => 'Rules', 'held' => 'Held' . (!empty($stats['held']) ? ' (' . (int)$stats['held'] . ')' : ''), 'incidents' => 'Incidents', 'test' => 'Test a message', 'text' => 'Disclaimer & tag', 'attach' => 'Attachments'] as $k => $l): ?><a role="tab" class="tab<?= $tab === $k ? ' on' : '' ?>" href="dlp.php?tab=<?= $k ?>" <?= $tab === $k ? 'aria-selected="true"' : '' ?>><?= h($l) ?></a><?php endforeach; ?>
+  <?php foreach (['rules' => 'Rules', 'held' => 'Held' . (!empty($stats['held']) ? ' (' . (int)$stats['held'] . ')' : ''), 'incidents' => 'Incidents', 'test' => 'Test a message', 'text' => 'Disclaimer & tag', 'attach' => 'Attachments', 'retention' => 'Retention'] as $k => $l): ?><a role="tab" class="tab<?= $tab === $k ? ' on' : '' ?>" href="dlp.php?tab=<?= $k ?>" <?= $tab === $k ? 'aria-selected="true"' : '' ?>><?= h($l) ?></a><?php endforeach; ?>
 </div>
 
 <?php if ($tab === 'rules'): ?>
@@ -342,6 +373,43 @@ layout_start('Data protection', 'dlp', ['crumbs' => [['Mail flow', null]],
   <?php if (!is_file('/etc/rspamd/lua.local.d/gencore_mailtext.lua') && (string)getenv('GENCORE_SERVICE') === ''): ?><div class="alert alert-warning small mt-2">Not switched on in this server's spam filter yet (Rspamd plugin gencore_mailtext). The settings are saved and used once it is.</div><?php endif; ?>
   <div class="actions"><button class="btn p" type="submit">Save</button></div>
 </form>
+
+<?php elseif ($tab === 'retention'):
+    try { $pols = ep_db()->query('SELECT * FROM retention_policies ORDER BY id')->fetchAll(); $lholds = ep_db()->query('SELECT * FROM legal_holds ORDER BY target')->fetchAll(); }
+    catch (PDOException $e) { $pols = null; }
+    $prev = null;
+    if ($pols !== null && isset($_GET['preview'])) { $prev = controller_json('retention', ['preview', (string)(int)$_GET['preview']]); $prev['id'] = (int)$_GET['preview']; } ?>
+<?php if ($pols === null): ?><div class="alert alert-danger mt-3">The retention tables are missing: run the database migrations (0014).</div><?php else: ?>
+<div class="card mt-3"><h3>Retention policies</h3>
+  <p class="small">Remove mail after a time, every night. Mail counts from the day it was saved in the mailbox. Mailboxes under legal hold are skipped. With no policy, mail is kept until people delete it.</p>
+  <?php if ($prev): ?><div class="alert <?= empty($prev['ok']) ? 'alert-warning' : 'alert-info' ?> small"><?php if (empty($prev['ok'])): ?>Preview failed: <?= h((string)($prev['error'] ?? '')) ?><?php else: ?>Policy <?= (int)$prev['id'] ?> would remove <b><?= number_format((int)$prev['total']) ?></b> message(s) now, in <?= count($prev['mailboxes']) ?> of <?= (int)$prev['checked'] ?> mailboxes<?= $prev['mailboxes'] ? ': ' . h(implode(', ', array_map(fn($u, $n) => "$u $n", array_keys($prev['mailboxes']), $prev['mailboxes']))) : '' ?>.<?php endif; ?></div><?php endif; ?>
+  <div class="tablewrap"><table class="t"><thead><tr><th>Mailboxes</th><th>Folder</th><th>Keep</th><th>Last night</th><th></th></tr></thead><tbody>
+  <?php foreach ($pols as $p): ?><tr class="<?= $p['enabled'] ? '' : 'muted' ?>"><td><?= $p['scope'] === '*' ? 'everyone' : h($p['scope']) ?></td><td><?= $p['folder'] === '*' ? 'every folder' : h($p['folder']) ?></td><td><?= (int)$p['days'] ?> days</td>
+    <td class="small"><?= $p['last_run'] ? number_format((int)$p['last_removed']) . ' removed · ' . h(ago2((int)$p['last_run'])) : '—' ?></td>
+    <td class="actions-cell"><a class="btn btn-xs btn-ghost" href="dlp.php?tab=retention&amp;preview=<?= (int)$p['id'] ?>">Preview</a>
+      <form method="post" style="display:inline"><?= csrf_field() ?><input type="hidden" name="action" value="ret-toggle"><input type="hidden" name="id" value="<?= (int)$p['id'] ?>"><button class="btn btn-xs btn-ghost" type="submit"><?= $p['enabled'] ? 'Turn off' : 'Turn on' ?></button></form>
+      <form method="post" style="display:inline"><?= csrf_field() ?><input type="hidden" name="action" value="ret-del"><input type="hidden" name="id" value="<?= (int)$p['id'] ?>"><button class="btn btn-xs btn-danger-ghost" type="submit" data-confirm="Delete this policy?">Delete</button></form></td></tr><?php endforeach; ?>
+  <?php if (!$pols): ?><tr><td colspan="5" class="text-muted">No policies: nothing is removed automatically.</td></tr><?php endif; ?></tbody></table></div>
+  <form method="post" class="mt-2" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end"><?= csrf_field() ?><input type="hidden" name="action" value="ret-add">
+    <div class="field"><label for="rsc">Mailboxes</label><input id="rsc" name="scope" value="*" placeholder="*, @domain or an address"></div>
+    <div class="field"><label for="rfo">Folder</label><select id="rfo" name="folder"><?php foreach (['Junk' => 'Junk', 'Trash' => 'Trash', 'Sent' => 'Sent', 'INBOX' => 'Inbox', '*' => 'Every folder', 'other' => 'Other…'] as $v => $l): ?><option value="<?= h($v) ?>"><?= h($l) ?></option><?php endforeach; ?></select></div>
+    <div class="field"><label for="rot">Other folder</label><input id="rot" name="folder_other" placeholder="Archive/2019"></div>
+    <div class="field" style="max-width:130px"><label for="rdy">Keep (days)</label><input id="rdy" name="days" type="number" min="7" max="36500" value="30"></div>
+    <button class="btn p" type="submit">Add</button></form>
+  <p class="note mt-2">Medical records often have to be kept for years: check your local rules before removing mail from every folder.</p>
+</div>
+<div class="card mt-3"><h3>Legal hold</h3>
+  <p class="small">For an investigation or a court case: the mail of these mailboxes (or whole domains) is not removed by retention, the mailbox cannot be deleted, and the files of a mailbox deleted earlier are kept. People can still delete their own messages; to keep every copy, use the archive.</p>
+  <div class="tablewrap"><table class="t"><thead><tr><th>Mailbox or domain</th><th>Reason</th><th>Since</th><th></th></tr></thead><tbody>
+  <?php foreach ($lholds as $x): ?><tr><td><b><?= h($x['target']) ?></b></td><td class="small"><?= h($x['reason']) ?></td><td class="small"><?= h(date('d M Y', (int)$x['created'])) ?> · <?= h($x['created_by']) ?></td>
+    <td class="actions-cell"><form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="hold-del"><input type="hidden" name="target" value="<?= h($x['target']) ?>"><button class="btn btn-xs btn-danger-ghost" type="submit" data-confirm="Remove the legal hold on <?= h($x['target']) ?>?">Remove</button></form></td></tr><?php endforeach; ?>
+  <?php if (!$lholds): ?><tr><td colspan="4" class="text-muted">No legal holds.</td></tr><?php endif; ?></tbody></table></div>
+  <form method="post" class="mt-2" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end"><?= csrf_field() ?><input type="hidden" name="action" value="hold-add">
+    <div class="field"><label for="lht">Mailbox or @domain</label><input id="lht" name="target" list="dlp-mb2" required><datalist id="dlp-mb2"><?php foreach ($mailboxes as $m): ?><option value="<?= h($m) ?>"><?php endforeach; ?></datalist></div>
+    <div class="field" style="flex:1;min-width:200px"><label for="lhr">Reason</label><input id="lhr" name="reason" maxlength="255" placeholder="case number, request from…"></div>
+    <button class="btn p" type="submit">Place hold</button></form>
+</div>
+<?php endif; ?>
 
 <?php elseif ($tab === 'attach'): $ATT_DEF = 'exe, scr, com, pif, bat, cmd, vbs, vbe, js, jse, wsf, wsh, hta, msi, msp, cpl, jar, ps1, lnk, iso, img, vhd, vhdx, reg, scf, chm, application, gadget, inf, msc'; ?>
 <form class="card mt-3" method="post"><?= csrf_field() ?><input type="hidden" name="action" value="attach">

@@ -35,6 +35,7 @@ LOGS = {   # key: (path, label, group)
     "import": ("/var/log/gencore-import.log", "Mailbox migrations", "Jobs"),
     "quota": ("/var/log/gencore-quota-notify.log", "Quota notices", "Jobs"),
     "update": ("/var/log/gencore-update.log", "Updates", "Jobs"),
+    "retention": ("/var/log/gencore-retention.log", "Retention", "Jobs"),
 }
 MAX_LINES = 2000
 SCAN = 32 * 1024 * 1024

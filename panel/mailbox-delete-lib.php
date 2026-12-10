@@ -18,6 +18,11 @@ function delete_mailbox_full(string $u): array {
     $st->execute([$u]);
     $mb = $st->fetch();
     if (!$mb) return ['ok' => false, 'message' => "$u not found"];
+    try {   // C-09 legal hold: the mailbox and its mail must be kept
+        $lh = ep_db()->prepare('SELECT reason FROM legal_holds WHERE target IN (?, ?) LIMIT 1');
+        $lh->execute([$u, '@' . strtolower((string)$mb['domain'])]);
+        if (($why = $lh->fetchColumn()) !== false) return ['ok' => false, 'message' => "$u is under legal hold" . ($why !== '' ? " ($why)" : '') . '. Remove the hold first (Data protection → Retention).'];
+    } catch (PDOException $e) {}
     $use = db()->prepare('SELECT bytes, messages FROM used_quota WHERE username = ?'); $use->execute([$u]);
     $use = $use->fetch() ?: ['bytes' => 0, 'messages' => 0];
 

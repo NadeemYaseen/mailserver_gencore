@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""gencore-retention: retention policies and legal hold (roadmap C-09).
+
+  gencore-retention run [--dry]       nightly: for each enabled policy, remove mail older than its days from its
+                                      folder(s) in its mailboxes, except mailboxes under legal hold
+  gencore-retention preview ID        how many messages policy ID would remove now: {"ok", "total", "mailboxes"}
+
+Policies: emailpanel.retention_policies (scope '*', '@domain' or an address; folder '*' or a folder name such as
+Trash, Junk, Sent; days). Holds: emailpanel.legal_holds (an address or '@domain'). "Older than" means saved in the
+mailbox before that day (doveadm's savedbefore), so imported old mail is not removed the night it arrives.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+from gencore_site import db_connect
+
+DOCKER = os.path.exists("/run/gencore-project") and os.path.getsize("/run/gencore-project") > 0
+FOLDER_RE = re.compile(r"^[^\x00-\x1f\"\\]{1,200}$")
+
+
+def out(obj, code=0):
+    print(json.dumps(obj))
+    sys.exit(code)
+
+
+def doveadm(*args):
+    cmd = ["doveadm", *args]
+    if DOCKER:
+        cmd = ["gencore-in", "dovecot", *cmd]
+    return subprocess.run(cmd, capture_output=True, timeout=1800)
+
+
+def held(cur):
+    cur.execute("SELECT LOWER(target) FROM legal_holds")
+    return {r[0] for r in cur.fetchall()}
+
+
+def mailboxes(cur, scope, holds):
+    if scope == "*":
+        cur.execute("SELECT LOWER(username), LOWER(domain) FROM vmail.mailbox WHERE active = 1 OR active = 0")
+    elif scope.startswith("@"):
+        cur.execute("SELECT LOWER(username), LOWER(domain) FROM vmail.mailbox WHERE domain = %s", (scope[1:],))
+    else:
+        cur.execute("SELECT LOWER(username), LOWER(domain) FROM vmail.mailbox WHERE username = %s", (scope,))
+    return [u for u, d in cur.fetchall() if u not in holds and "@" + d not in holds]
+
+
+def query(folder, days):
+    q = ["mailbox", folder] if folder != "*" else ["mailbox", "*"]
+    return q + ["savedbefore", "%dd" % days]
+
+
+def count(user, folder, days):
+    r = doveadm("search", "-u", user, *query(folder, days))
+    if r.returncode not in (0, 68):    # 68: no such mailbox
+        raise RuntimeError(r.stderr.decode(errors="replace").strip()[:300])
+    return len([x for x in r.stdout.decode(errors="replace").splitlines() if x.strip()])
+
+
+def policies(cur, pid=None):
+    cur.execute("SELECT id, LOWER(scope), folder, days FROM retention_policies WHERE enabled = 1" + (" AND id = %s" if pid else "")
+                + " ORDER BY id", (pid,) if pid else ())
+    return [p for p in cur.fetchall() if FOLDER_RE.match(p[2]) and int(p[3]) >= 1]
+
+
+def run(dry):
+    conn = db_connect("emailpanel", autocommit=True)
+    with conn.cursor() as cur:
+        holds = held(cur)
+        for pid, scope, folder, days in policies(cur):
+            removed = 0
+            for user in mailboxes(cur, scope, holds):
+                try:
+                    n = count(user, folder, days)
+                    if n and not dry:
+                        r = doveadm("expunge", "-u", user, *query(folder, days))
+                        if r.returncode not in (0, 68):
+                            raise RuntimeError(r.stderr.decode(errors="replace").strip()[:300])
+                    removed += n
+                except Exception as e:   # noqa: BLE001  (one mailbox must not stop the others)
+                    print("retention %d %s: %s" % (pid, user, e), file=sys.stderr)
+            if not dry:
+                cur.execute("UPDATE retention_policies SET last_run = %s, last_removed = %s WHERE id = %s", (int(time.time()), removed, pid))
+                if removed:
+                    cur.execute("INSERT INTO audit_log (admin, ip, page, action, target, details, result, message) "
+                                "VALUES ('system', '', 'cron', 'retention-run', %s, %s, 'ok', %s)",
+                                (scope[:255], json.dumps({"policy": pid, "folder": folder, "days": days, "removed": removed}),
+                                 "Retention removed %d message(s)" % removed))
+            print("retention %d (%s, %s, %d days): %s %d" % (pid, scope, folder, days, "would remove" if dry else "removed", removed))
+    return 0
+
+
+def preview(pid):
+    conn = db_connect("emailpanel", autocommit=True)
+    with conn.cursor() as cur:
+        ps = policies(cur, pid)
+        if not ps:
+            out({"ok": False, "error": "no such policy (or it is off)"})
+        _, scope, folder, days = ps[0]
+        users = mailboxes(cur, scope, held(cur))
+    total, per = 0, {}
+    for u in users[:2000]:
+        try:
+            n = count(u, folder, days)
+        except Exception as e:   # noqa: BLE001
+            out({"ok": False, "error": str(e)})
+        if n:
+            per[u] = n
+            total += n
+    out({"ok": True, "total": total, "mailboxes": dict(sorted(per.items(), key=lambda x: -x[1])[:20]), "checked": len(users)})
+
+
+if __name__ == "__main__":
+    a = sys.argv[1:]
+    if a and a[0] == "run" and a[1:] in ([], ["--dry"]):
+        sys.exit(run(a[1:] == ["--dry"]))
+    if len(a) == 2 and a[0] == "preview" and a[1].isdigit():
+        preview(int(a[1]))
+    print(__doc__, file=sys.stderr)
+    sys.exit(2)
