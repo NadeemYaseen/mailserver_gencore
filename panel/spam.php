@@ -55,6 +55,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             audit('spam-thresholds', $owner, [], 'ok', 'Spam thresholds back to inherited');
             flash('success', spam_owner_label($owner) . ' uses the inherited thresholds again.');
         }
+    } elseif ($act === 'bec' && $GA) {   // S-04
+        $f = fn($k, $d) => (string)max(0, min(30, round((float)str_replace(',', '.', (string)($_POST[$k] ?? $d)), 1)));
+        $vals = ['bec_on' => !empty($_POST['bec_on']) ? '1' : '0', 'bec_names_on' => !empty($_POST['bec_names_on']) ? '1' : '0',
+            'bec_lookalike' => $f('bec_lookalike', 6), 'bec_names' => $f('bec_names', 3)];
+        foreach ($vals as $k => $v) ep_setting_set($k, $v);
+        audit('spam-bec', SITE_HOST, $vals, 'ok', 'Impersonation checks saved');
+        flash('success', 'Saved. The mail server uses it within a minute.');
     }
     header('Location: spam.php'); exit;
 }
@@ -119,6 +126,22 @@ layout_start('Spam filter', 'spam', ['crumbs' => [['Mail flow', null]],
     <div class="actions"><button class="btn p" type="submit">Save</button></div>
   </form>
 </div>
+<?php if ($GA): ?>
+<form class="card mt-3" method="post"><?= csrf_field() ?><input type="hidden" name="action" value="bec">
+  <h3>Impersonation (fake invoices, fake bosses)</h3>
+  <p class="small">Fraudsters register names like <span class="mono"><?= h(preg_replace('/m/', 'rn', SITE_DOMAIN, 1)) ?></span> or put a colleague's name on a Gmail address, then ask for a payment or patient records. These checks add to the spam score of mail from outside; the default scores send it to Junk (look-alike domain) or make it more likely to go there (a colleague's name).</p>
+  <div class="grid g-2e">
+    <div><label class="small"><input type="checkbox" name="bec_on" value="1" <?= ep_setting('bec_on', '1') === '1' ? 'checked' : '' ?>> Look-alike domains</label>
+      <div class="note">One or two letters changed, look-alike letters (rn for m, 1 for l), or our name inside another domain.</div>
+      <div class="field mt-1" style="max-width:160px"><label for="bl">Score</label><input id="bl" name="bec_lookalike" type="number" step="0.5" min="0" max="30" value="<?= h(ep_setting('bec_lookalike', '6')) ?>"></div></div>
+    <div><label class="small"><input type="checkbox" name="bec_names_on" value="1" <?= ep_setting('bec_names_on', '1') === '1' ? 'checked' : '' ?>> Colleague's name on an outside address</label>
+      <div class="note">The sender's display name is the full name of one of our mailboxes, but the address is not ours.</div>
+      <div class="field mt-1" style="max-width:160px"><label for="bn">Score</label><input id="bn" name="bec_names" type="number" step="0.5" min="0" max="30" value="<?= h(ep_setting('bec_names', '3')) ?>"></div></div>
+  </div>
+  <?php if (!is_file('/etc/rspamd/lua.local.d/gencore_bec.lua') && (string)getenv('GENCORE_SERVICE') === ''): ?><div class="alert alert-warning small mt-2">Not switched on in this server's spam filter yet (Rspamd plugin gencore_bec). The settings are saved and used once it is.</div><?php endif; ?>
+  <div class="actions"><button class="btn p" type="submit">Save</button></div>
+</form>
+<?php endif; ?>
 <script>
 (function () {
   var s = document.querySelector('[data-show-scope]');

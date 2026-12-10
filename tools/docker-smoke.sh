@@ -365,6 +365,12 @@ grep -q 'GENCORE_ATTACH_BLOCK.*invoice.exe' <<<"$r" || fail "attachment policy m
 r=$(att_mail setup.exe exe | "${DC[@]}" exec -T rspamd rspamc --user "$USER1" --from "$USER1" --rcpt x@outside.example --ip 172.30.0.20)
 grep -q GENCORE_ATTACH <<<"$r" && fail "attachment policy checked outgoing mail by default"
 echo "attachments ok"
+# impersonation (S-04, on by default): a look-alike of our domain scores, our own domain does not
+lk=$(printf 'X%s' "${DOMAIN#?}")    # first letter changed
+for _ in $(seq 30); do r=$(printf 'From: <ap@%s>\r\nTo: %s\r\nSubject: invoice\r\nMessage-ID: <%s@x.test>\r\n\r\nplease pay\r\n' "$lk" "$USER2" "$RANDOM" \
+  | "${DC[@]}" exec -T rspamd rspamc --from "ap@$lk" --rcpt "$USER2" --ip 198.51.100.9); grep -q GENCORE_LOOKALIKE <<<"$r" && break; sleep 5; done
+grep -q GENCORE_LOOKALIKE <<<"$r" || fail "look-alike domain $lk not flagged: $(grep -E 'Action|GENCORE' <<<"$r")"
+echo "impersonation ok"
 # hold for approval (C-04): a matching message waits in Postfix's hold queue until it is approved or refused
 sql_q "INSERT INTO emailpanel.dlp_rules (name, mode, direction, scope, external_only, match_any, detectors, created) VALUES
   ('smoke hold', 'hold', 'out', '*', 1, 1, '[{\"t\":\"card\",\"n\":1}]', UNIX_TIMESTAMP())" >/dev/null

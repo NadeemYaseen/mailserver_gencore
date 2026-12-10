@@ -140,7 +140,7 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 | S-01 | Multi-worker webmail (shared session state, SSE fan-out) | Dev | L |
 | S-02 | Full-text search (Dovecot Flatcurve) | Dev | M |
 | S-03 | ~~Message trace view~~ ✅ panel `trace.php` (Mail Log → details → Full trace; global admins): sender, client, verdict, per-recipient results, DLP hold, and the raw Postfix/Dovecot/Rspamd log lines for the message's queue ids + Message-ID (`gencore-trace` via the controller; rotated and .gz logs, only files from the message's time on) | Dev | M |
-| S-04 | Lookalike-domain / BEC detection | Dev | M |
+| S-04 | ~~Lookalike-domain / BEC detection~~ ✅ Rspamd `gencore_bec.lua` on mail from outside: `GENCORE_LOOKALIKE` (one/two letters off, look-alike letters rn/m 1/l 0/o…, our name inside another domain or another ending; subdomains of ours excluded; default score 6 = Junk) and `GENCORE_IMPERSONATION` (display name = full name of one of our mailboxes on an outside address; default 3). Map from `gencore-ratelimit-sync`; panel → Spam filter → Impersonation. **Dev server:** plugin held | Dev | M |
 | S-05 | S/MIME + secure-message portal (DLP "require encryption") | Dev | XL |
 | S-06 | ~~Log viewers for every service~~ ✅ panel → Administration → **Logs** (`logs.php`, global admins): 21 logs in 5 groups (mail, web, security, jobs), newest 100–2000 lines, text filter over the newest 32 MB, errors/warnings coloured, audited; `gencore-logs` reads only its fixed list through the controller | Dev | M |
 | S-07 | i18n: English, Urdu, Arabic (RTL) | Dev | L |
