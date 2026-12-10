@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""gencore-dlp: the server side of data loss prevention (roadmap v0.4, C-01 .. C-05).
+
+  gencore-dlp run                          cron, every minute: incidents reported by the Rspamd plugin gencore_dlp
+                                           (Redis list gcdlp:new) -> emailpanel.dlp_incidents, rule hit counters,
+                                           an alert for blocked messages; incidents older than dlp_keep_days go
+  gencore-dlp test SENDER RCPT B64         scan a test message (base64) as if SENDER (signed in) sent it to RCPT;
+                                           prints the rules that matched and the verdict (panel "Test a message")
+"""
+import base64
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+from gencore_site import db_connect
+
+DOCKER = os.path.exists("/run/gencore-project") and os.path.getsize("/run/gencore-project") > 0
+ADDR_RE = re.compile(r"^[a-z0-9._%+=-]{1,64}@[a-z0-9.-]{1,253}$")
+
+
+def out(obj, code=0):
+    print(json.dumps(obj))
+    sys.exit(code)
+
+
+def redis(*args):
+    host = ["-h", os.environ["GENCORE_REDIS_HOST"]] if os.environ.get("GENCORE_REDIS_HOST") else []
+    r = subprocess.run(["redis-cli", "--no-auth-warning", "--raw", *host, *args], capture_output=True, timeout=60)
+    if r.returncode:
+        raise RuntimeError("redis-cli failed: " + r.stderr.decode(errors="replace").strip()[:200])
+    return r.stdout.decode(errors="replace")
+
+
+def run():
+    conn = db_connect("emailpanel", autocommit=True)
+    n = blocked = 0
+    with conn.cursor() as cur:
+        while n < 5000:
+            raw = redis("RPOP", "gcdlp:new").strip()
+            if not raw:
+                break
+            try:
+                i = json.loads(raw)
+            except ValueError:
+                continue
+            n += 1
+            matches = i.get("matches") or []
+            if isinstance(matches, dict):   # an empty Lua table arrives as {}
+                matches = []
+            cur.execute("INSERT INTO dlp_incidents (ts, rule_id, rule_name, mode, direction, sender, rcpts, subject, matches, uid, size) "
+                        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                        (int(i.get("ts") or time.time()), int(i.get("rule_id") or 0), str(i.get("rule_name") or "")[:120],
+                         str(i.get("mode") or "")[:16], str(i.get("dir") or "")[:8], str(i.get("sender") or "")[:255],
+                         str(i.get("rcpts") or "")[:4000], str(i.get("subject") or "")[:255], json.dumps(matches)[:4000],
+                         str(i.get("uid") or "")[:64], int(i.get("size") or 0)))
+            cur.execute("UPDATE dlp_rules SET hits = hits + 1, last_hit = %s WHERE id = %s", (int(time.time()), int(i.get("rule_id") or 0)))
+            if i.get("mode") == "block":
+                blocked += 1
+                cur.execute("INSERT INTO events (ts, kind, dedupe, severity, title, body) VALUES (%s, 'dlp', %s, 'medium', %s, %s)",
+                            (int(time.time()), ("dlp:%s:%s" % (i.get("rule_id"), i.get("sender")))[:190],
+                             "Message blocked by the policy \"%s\"" % str(i.get("rule_name") or "")[:100],
+                             "From %s to %s, subject \"%s\". Details: panel -> Data protection -> Incidents."
+                             % (i.get("sender"), str(i.get("rcpts"))[:300], str(i.get("subject"))[:120])))
+        cur.execute("SELECT v FROM settings WHERE k = 'dlp_keep_days'")
+        r = cur.fetchone()
+        keep = int(r[0]) if r and str(r[0]).isdigit() else 180
+        cur.execute("DELETE FROM dlp_incidents WHERE ts < %s", (int(time.time()) - keep * 86400,))
+    if n:
+        print("dlp: %d incident(s), %d blocked" % (n, blocked))
+    return 0
+
+
+def test(sender, rcpt, b64):
+    if not ADDR_RE.match(sender) or not ADDR_RE.match(rcpt):
+        out({"ok": False, "error": "sender and recipient must be email addresses"})
+    try:
+        body = base64.b64decode(b64, validate=True)
+    except ValueError:
+        out({"ok": False, "error": "the message is not base64"})
+    if not body.lstrip().lower().startswith((b"from:", b"to:", b"subject:", b"content-type:", b"mime-version:", b"message-id:", b"date:")):
+        body = ("From: %s\r\nTo: %s\r\nSubject: DLP test\r\n\r\n" % (sender, rcpt)).encode() + body
+    cmd = ["rspamc", "-j", "--user", sender, "--from", sender, "--rcpt", rcpt, "--ip", "127.0.0.1"]
+    full = ["gencore-in", "rspamd", *cmd] if DOCKER else cmd
+    r = subprocess.run(full, input=body, capture_output=True, timeout=60)
+    try:
+        res = json.loads(r.stdout.decode(errors="replace"))
+    except ValueError:
+        out({"ok": False, "error": (r.stderr or r.stdout).decode(errors="replace").strip()[:300] or "rspamc failed"})
+    syms = res.get("symbols") or {}
+    rules = []
+    for name in ("GENCORE_DLP_BLOCK", "GENCORE_DLP"):
+        if name in syms:
+            rules += syms[name].get("options") or []
+    out({"ok": True, "action": res.get("action"), "blocked": "GENCORE_DLP_BLOCK" in syms, "rules": rules,
+         "message": (res.get("messages") or {}).get("smtp_message", ""),
+         "active": DOCKER or os.path.exists("/etc/rspamd/lua.local.d/gencore_dlp.lua")})
+
+
+if __name__ == "__main__":
+    a = sys.argv[1:]
+    if a == ["run"]:
+        sys.exit(run())
+    if len(a) == 4 and a[0] == "test":
+        test(a[1].lower(), a[2].lower(), a[3])
+    print(__doc__, file=sys.stderr)
+    sys.exit(2)

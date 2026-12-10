@@ -67,7 +67,14 @@ local function spam_cb(task)
   end
   if not any then return end
   if junk >= reject then junk = reject - 0.1 end
-  task:set_settings({ actions = { ['add header'] = junk, reject = reject } })
+  -- Rspamd takes the action with the highest threshold the score reaches, so the other actions must stay below
+  -- these: otherwise a low reject score would turn spam into "greylist" (temporary delay) instead of a refusal.
+  local acts = { ['add header'] = junk, reject = reject }
+  for _, a in ipairs({ 'greylist', 'rewrite subject' }) do
+    local t = rspamd_config:get_metric_action(a)
+    if t and t >= junk then acts[a] = junk - 0.05 end
+  end
+  task:set_settings({ actions = acts })
   rspamd_logger.infox(task, '%s: thresholds junk %s, reject %s', N, junk, reject)
 end
 

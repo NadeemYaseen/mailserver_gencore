@@ -1,0 +1,2 @@
+# GenCore data protection (v0.4): incidents from the Rspamd plugin gencore_dlp -> panel
+* * * * * root /usr/local/sbin/gencore-dlp run >>/var/log/gencore-dlp.log 2>&1

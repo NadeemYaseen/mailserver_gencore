@@ -116,6 +116,7 @@ function layout_start(string $title, string $active_page = '', array $opt = []):
           <?= $nav('security', 'security-center.php', 'shield', 'Security Center') ?>
           <?= $nav('dmarc', 'dmarc.php', 'mail', 'DMARC reports') ?>
           <?= $nav('dkim', 'dkim.php', 'lock', 'DKIM keys') ?>
+          <?php if ($GA): ?><?= $nav('dlp', 'dlp.php', 'shield', 'Data protection') ?><?php endif; ?>
           <?= $nav('alerts', 'alerts.php', 'bell', 'Alerts', $hi ? (string)$hi : '', 'bg-red text-red-fg') ?>
           <?= $group('Administration') ?>
           <?= $nav('audit', 'audit.php', 'doc', 'Audit Log') ?>

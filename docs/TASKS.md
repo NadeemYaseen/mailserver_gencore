@@ -111,11 +111,11 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 ## v0.4: DLP & compliance (Jun–Jul 2027)
 | ID | Task | Who | Size |
 |---|---|---|---|
-| C-01 | Rspamd `gencore_dlp` plugin: detectors (card/Luhn, CNIC, IBAN, dictionaries, attachments, recipients) | Dev | XL |
-| C-02 | Rules GUI (editor, monitor mode), map sync via controller | Dev | L |
-| C-03 | "Test a message" sandbox with highlighted matches | Dev | M |
+| C-01 | ~~Rspamd `gencore_dlp` plugin: detectors (card/Luhn, CNIC, IBAN, dictionaries, attachments, recipients)~~ ✅ `config/rspamd/lua.local.d/gencore_dlp.lua` (prefilter): card (Luhn), CNIC, IBAN (mod-97), word lists, PCRE pattern, attachment endings; sent/arriving/both, scope */@domain/address, outside recipients only, any/all; monitor (GENCORE_DLP) or block (5.7.1 with the rule name); incidents with masked samples to Redis → `gencore-dlp run` (cron) → `emailpanel.dlp_incidents`, hit counters, alert on blocks. Map from `gencore-ratelimit-sync` (`gencore_dlp.map`, JSON per rule + local domains). Tested on a throwaway Rspamd (5 cases) and in CI. **Dev server:** plugin held with the other Rspamd changes | Dev | XL |
+| C-02 | ~~Rules GUI (editor, monitor mode), map sync via controller~~ ✅ panel → **Data protection** (`dlp.php`): rules list (hits, on/off, delete), editor, ready-made starters (cards, CNIC, patient words, spreadsheets) in monitor mode; audited | Dev | L |
+| C-03 | ~~"Test a message" sandbox with highlighted matches~~ ✅ verdict from Rspamd (`gencore-dlp test` via controller) + matches highlighted in the panel (same detectors in PHP) | Dev | M |
 | C-04 | Hold-for-approval queue + approver groups + audit | Dev | L |
-| C-05 | Incidents and reports | Dev | M |
+| C-05 | 🟡 Incidents list (filter by rule, reviewed/reopen, masked samples), 30-day CSV export (formula-safe), retention `dlp_keep_days` (180). Left: scheduled report email | Dev | M |
 | C-06 | Disclaimers per domain + external-sender banner | Dev | M |
 | C-07 | Attachment policy | Dev | M |
 | C-08 | Archive/journal store (hash chain), search, export | Dev | XL |

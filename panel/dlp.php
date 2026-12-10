@@ -1,0 +1,287 @@
+<?php
+// SPDX-License-Identifier: GPL-3.0-or-later
+/**
+ * Data protection (roadmap v0.4: C-01 detectors, C-02 rules GUI, C-03 test a message, C-05 incidents and reports).
+ * Rules live in emailpanel.dlp_rules; gencore-ratelimit-sync writes them for the Rspamd plugin gencore_dlp (within a
+ * minute); the plugin reports incidents (masked samples only) that gencore-dlp moves into emailpanel.dlp_incidents.
+ * Monitor first, then block: a rule in monitor mode only records what it would have stopped.
+ */
+require_once __DIR__ . '/layout.php';
+require_once __DIR__ . '/controller-lib.php';
+require_auth();
+require_global();
+
+const DLP_DETECTORS = [
+    'card' => ['Payment card numbers', 'Valid card numbers (checked with the Luhn sum), with or without spaces.'],
+    'cnic' => ['CNIC numbers', 'Pakistani identity card numbers written as 12345-1234567-1.'],
+    'iban' => ['Bank account numbers (IBAN)', 'Valid IBANs (checked with their check digits).'],
+    'words' => ['Words and phrases', 'Any of the listed words, whole words only, any capitals.'],
+    'regex' => ['Pattern', 'A regular expression (PCRE), for example MRN-[0-9]{6} for record numbers.'],
+    'ext' => ['Attachment types', 'Attachments with these file endings, for example xlsx, csv, zip.'],
+];
+const DLP_STARTERS = [
+    'cards' => ['Card numbers sent outside', 'monitor', [['t' => 'card', 'n' => 1]]],
+    'cnic' => ['CNIC numbers sent outside', 'monitor', [['t' => 'cnic', 'n' => 1]]],
+    'medical' => ['Patient information sent outside', 'monitor', [['t' => 'words', 'n' => 2, 'w' => ['diagnosis', 'patient', 'mrn', 'medical record', 'prescription', 'lab result', 'discharge summary', 'date of birth']]]],
+    'sheets' => ['Spreadsheets sent outside', 'monitor', [['t' => 'ext', 'x' => ['xlsx', 'xls', 'csv', 'ods']]]],
+];
+
+// ── the same detectors as the Rspamd plugin, for highlighting in "Test a message" ───────────────────────────────
+function dlp_luhn(string $d): bool { $s = 0; $alt = false; for ($i = strlen($d) - 1; $i >= 0; $i--) { $n = (int)$d[$i]; if ($alt) { $n *= 2; if ($n > 9) $n -= 9; } $s += $n; $alt = !$alt; } return $s % 10 === 0; }
+function dlp_iban_ok(string $s): bool {
+    if (strlen($s) < 15 || strlen($s) > 34) return false;
+    $r = substr($s, 4) . substr($s, 0, 4); $rem = 0;
+    foreach (str_split($r) as $c) { $v = ctype_digit($c) ? $c : (string)(ord($c) - 55); foreach (str_split($v) as $x) $rem = ($rem * 10 + (int)$x) % 97; }
+    return $rem === 1;
+}
+/** [[start, length, type], ...] for one detector */
+function dlp_spans(string $text, array $det): array {
+    $out = [];
+    switch ($det['t'] ?? '') {
+        case 'card':
+            preg_match_all('/(?<!\d)\d[\d \-]{11,30}\d(?!\d)/', $text, $m, PREG_OFFSET_CAPTURE);
+            foreach ($m[0] as [$s, $o]) { $d = preg_replace('/\D/', '', $s); if (strlen($d) >= 13 && strlen($d) <= 19 && dlp_luhn($d) && !preg_match('/^(\d)\1+$/', $d)) $out[] = [$o, strlen($s), 'card']; }
+            break;
+        case 'cnic':
+            preg_match_all('/(?<!\d)\d{5}-\d{7}-\d(?!\d)/', $text, $m, PREG_OFFSET_CAPTURE);
+            foreach ($m[0] as [$s, $o]) $out[] = [$o, strlen($s), 'cnic'];
+            break;
+        case 'iban':
+            preg_match_all('/(?<![A-Za-z0-9])[A-Za-z]{2}\d{2}[A-Za-z0-9 ]{11,40}/', $text, $m, PREG_OFFSET_CAPTURE);
+            foreach ($m[0] as [$s, $o]) { $t = rtrim($s); $c = strtoupper(str_replace(' ', '', $t)); if (dlp_iban_ok($c)) $out[] = [$o, strlen($t), 'iban']; }
+            break;
+        case 'words':
+            foreach ($det['w'] ?? [] as $w) { if ($w === '') continue;
+                preg_match_all('/(?<![\p{L}\p{N}])' . preg_quote($w, '/') . '(?![\p{L}\p{N}])/iu', $text, $m, PREG_OFFSET_CAPTURE);
+                foreach ($m[0] as [$s, $o]) $out[] = [$o, strlen($s), 'words']; }
+            break;
+        case 'regex':
+            $re = '~' . str_replace('~', '\~', (string)($det['re'] ?? '')) . '~i';
+            if (@preg_match_all($re, $text, $m, PREG_OFFSET_CAPTURE)) foreach ($m[0] as [$s, $o]) if ($s !== '') $out[] = [$o, strlen($s), 'regex'];
+            break;
+    }
+    return $out;
+}
+function dlp_highlight(string $text, array $spans): string {
+    usort($spans, fn($a, $b) => $a[0] <=> $b[0]);
+    $h = ''; $pos = 0;
+    foreach ($spans as [$o, $l, $t]) { if ($o < $pos) continue; $h .= h(substr($text, $pos, $o - $pos)) . '<mark title="' . h(DLP_DETECTORS[$t][0] ?? $t) . '">' . h(substr($text, $o, $l)) . '</mark>'; $pos = $o + $l; }
+    return $h . h(substr($text, $pos));
+}
+
+/** detectors from the editor form; throws on bad input */
+function dlp_form_detectors(array $p): array {
+    $dets = [];
+    foreach (['card', 'cnic', 'iban'] as $t) if (!empty($p["d_$t"])) $dets[] = ['t' => $t, 'n' => max(1, min(1000, (int)($p["n_$t"] ?? 1)))];
+    if (!empty($p['d_words'])) {
+        $w = array_values(array_unique(array_filter(array_map(fn($x) => mb_strtolower(trim($x)), preg_split('/[\r\n,]+/', (string)($p['words'] ?? ''))))));
+        if (!$w) throw new RuntimeException('List at least one word or phrase.');
+        $dets[] = ['t' => 'words', 'n' => max(1, min(1000, (int)($p['n_words'] ?? 1))), 'w' => array_slice($w, 0, 500)];
+    }
+    if (!empty($p['d_regex'])) {
+        $re = trim((string)($p['regex'] ?? ''));
+        if ($re === '' || strlen($re) > 500 || @preg_match('~' . str_replace('~', '\~', $re) . '~i', '') === false) throw new RuntimeException('The pattern is not a valid regular expression.');
+        $dets[] = ['t' => 'regex', 'n' => max(1, min(1000, (int)($p['n_regex'] ?? 1))), 're' => $re];
+    }
+    if (!empty($p['d_ext'])) {
+        $x = array_values(array_unique(array_filter(array_map(fn($v) => strtolower(ltrim(trim($v), '.')), explode(',', (string)($p['exts'] ?? ''))), fn($v) => preg_match('/^[a-z0-9]{1,10}$/', $v))));
+        if (!$x) throw new RuntimeException('List at least one file ending, for example xlsx.');
+        $dets[] = ['t' => 'ext', 'x' => $x];
+    }
+    if (!$dets) throw new RuntimeException('Choose at least one thing to look for.');
+    return $dets;
+}
+
+$tab = in_array($_GET['tab'] ?? '', ['rules', 'incidents', 'test'], true) ? $_GET['tab'] : 'rules';
+$test = null;
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    verify_csrf();
+    $act = (string)($_POST['action'] ?? '');
+    try {
+        if ($act === 'save') {
+            $id = (int)($_POST['id'] ?? 0);
+            $name = mb_substr(trim((string)($_POST['name'] ?? '')), 0, 120);
+            if ($name === '') throw new RuntimeException('Give the rule a name.');
+            $scope = strtolower(trim((string)($_POST['scope'] ?? '*'))) ?: '*';
+            if ($scope !== '*' && !preg_match('/^(@[a-z0-9.-]+|[a-z0-9._%+=-]+@[a-z0-9.-]+)$/', $scope)) throw new RuntimeException('"Applies to" must be *, @domain or one address.');
+            $row = [$name, !empty($_POST['enabled']) ? 1 : 0, ($_POST['mode'] ?? '') === 'block' ? 'block' : 'monitor',
+                in_array($_POST['direction'] ?? '', ['out', 'in', 'both'], true) ? $_POST['direction'] : 'out', $scope,
+                !empty($_POST['external_only']) ? 1 : 0, ($_POST['match'] ?? 'any') === 'all' ? 0 : 1, json_encode(dlp_form_detectors($_POST))];
+            if ($id) {
+                ep_db()->prepare('UPDATE dlp_rules SET name=?, enabled=?, mode=?, direction=?, scope=?, external_only=?, match_any=?, detectors=?, updated=UNIX_TIMESTAMP() WHERE id=?')->execute([...$row, $id]);
+            } else {
+                ep_db()->prepare('INSERT INTO dlp_rules (name, enabled, mode, direction, scope, external_only, match_any, detectors, created_by, created, updated) VALUES (?,?,?,?,?,?,?,?,?,UNIX_TIMESTAMP(),UNIX_TIMESTAMP())')->execute([...$row, current_user()]);
+                $id = (int)ep_db()->lastInsertId();
+            }
+            audit('dlp-rule-save', $name, ['id' => $id, 'mode' => $row[2], 'enabled' => $row[1], 'detectors' => json_decode($row[7], true)], 'ok', 'DLP rule saved');
+            flash('success', 'Saved. The mail server uses it within a minute.');
+        } elseif ($act === 'starter' && isset(DLP_STARTERS[$_POST['k'] ?? ''])) {
+            [$name, $mode, $dets] = DLP_STARTERS[$_POST['k']];
+            ep_db()->prepare("INSERT INTO dlp_rules (name, mode, direction, scope, external_only, match_any, detectors, created_by, created, updated) VALUES (?, ?, 'out', '*', 1, 1, ?, ?, UNIX_TIMESTAMP(), UNIX_TIMESTAMP())")->execute([$name, $mode, json_encode($dets), current_user()]);
+            audit('dlp-rule-save', $name, ['starter' => $_POST['k']], 'ok', 'DLP starter rule added');
+            flash('success', "Added \"$name\" in monitor mode: it records what it finds and stops nothing. Look at the incidents after a week, then decide.");
+        } elseif ($act === 'toggle' || $act === 'delete') {
+            $id = (int)($_POST['id'] ?? 0);
+            $n = (string)(ep_db()->query('SELECT name FROM dlp_rules WHERE id = ' . $id)->fetchColumn() ?: '');
+            if ($act === 'delete') ep_db()->prepare('DELETE FROM dlp_rules WHERE id = ?')->execute([$id]);
+            else ep_db()->prepare('UPDATE dlp_rules SET enabled = 1 - enabled, updated = UNIX_TIMESTAMP() WHERE id = ?')->execute([$id]);
+            audit('dlp-rule-' . $act, $n, ['id' => $id], 'ok', $act === 'delete' ? 'DLP rule deleted' : 'DLP rule switched on/off');
+        } elseif ($act === 'reviewed') {
+            ep_db()->prepare('UPDATE dlp_incidents SET reviewed = 1 - reviewed WHERE id = ?')->execute([(int)($_POST['id'] ?? 0)]);
+            header('Location: dlp.php?tab=incidents' . (isset($_POST['rule']) ? '&rule=' . (int)$_POST['rule'] : '')); exit;
+        } elseif ($act === 'keep') {
+            $d = max(7, min(3650, (int)($_POST['days'] ?? 180)));
+            ep_setting_set('dlp_keep_days', (string)$d);
+            audit('dlp-keep', SITE_HOST, ['days' => $d], 'ok', 'DLP incidents kept for ' . $d . ' days');
+            flash('success', 'Saved.');
+            header('Location: dlp.php?tab=incidents'); exit;
+        } elseif ($act === 'test') {
+            $tab = 'test';
+            $from = strtolower(trim((string)($_POST['from'] ?? ''))); $to = strtolower(trim((string)($_POST['to'] ?? '')));
+            $msg = str_replace("\r\n", "\n", (string)($_POST['msg'] ?? ''));
+            if (strlen($msg) > 60000) throw new RuntimeException('Keep the test message under 60 KB.');
+            $r = controller_json('dlp', ['test', $from, $to, base64_encode(str_replace("\n", "\r\n", $msg))]);
+            $spans = []; $why = [];
+            foreach (ep_db()->query('SELECT name, detectors FROM dlp_rules WHERE enabled = 1')->fetchAll() as $rule)
+                foreach (json_decode($rule['detectors'], true) ?: [] as $det) { $s = dlp_spans($msg, $det); if ($s) { $spans = array_merge($spans, $s); $why[$rule['name']][] = (DLP_DETECTORS[$det['t']][0] ?? $det['t']) . ' ×' . count($s); } }
+            $test = ['r' => $r, 'html' => dlp_highlight($msg, $spans), 'why' => $why, 'from' => $from, 'to' => $to, 'msg' => $msg];
+            audit('dlp-test', $from, ['to' => $to], 'ok', 'DLP test message scanned');
+        }
+    } catch (RuntimeException $e) {
+        flash('danger', $e->getMessage());
+        if ($act === 'test') $tab = 'test';
+    } catch (PDOException $e) {
+        flash('danger', 'The data protection tables are missing: run the database migrations (0011).');
+    }
+    if ($act !== 'test') { header('Location: dlp.php?tab=' . ($act === 'save' || $act === 'starter' || $act === 'toggle' || $act === 'delete' ? 'rules' : $tab)); exit; }
+}
+
+// CSV export of incidents (C-05 reports)
+if (($_GET['export'] ?? '') === 'csv') {
+    $since = time() - max(1, min(3650, (int)($_GET['days'] ?? 30))) * 86400;
+    $st = ep_db()->prepare('SELECT ts, rule_name, mode, direction, sender, rcpts, subject, matches, reviewed FROM dlp_incidents WHERE ts >= ? ORDER BY ts DESC');
+    $st->execute([$since]);
+    audit('dlp-export', SITE_HOST, ['days' => (int)($_GET['days'] ?? 30)], 'ok', 'DLP incidents exported');
+    header('Content-Type: text/csv; charset=utf-8');
+    header('Content-Disposition: attachment; filename="dlp-incidents-' . date('Y-m-d') . '.csv"');
+    $f = fopen('php://output', 'w');
+    fputcsv($f, ['time', 'rule', 'action', 'direction', 'sender', 'recipients', 'subject', 'found', 'reviewed']);
+    while ($r = $st->fetch()) {
+        $found = implode('; ', array_map(fn($m) => ($m['t'] ?? '') . ' x' . ($m['count'] ?? 0), json_decode($r['matches'], true) ?: []));
+        // a leading = + - @ would make a spreadsheet run it as a formula
+        $row = array_map(fn($v) => preg_match('/^[=+\-@]/', (string)$v) ? "'" . $v : $v, [date('Y-m-d H:i', (int)$r['ts']), $r['rule_name'], $r['mode'], $r['direction'], $r['sender'], $r['rcpts'], $r['subject'], $found, $r['reviewed'] ? 'yes' : 'no']);
+        fputcsv($f, $row);
+    }
+    exit;
+}
+
+try {
+    $rules = ep_db()->query('SELECT * FROM dlp_rules ORDER BY id')->fetchAll();
+    $stats = ep_db()->query('SELECT COUNT(*) n, SUM(mode = "block") b, SUM(reviewed = 0) open FROM dlp_incidents WHERE ts >= UNIX_TIMESTAMP() - 7 * 86400')->fetch();
+} catch (PDOException $e) { $rules = null; $stats = []; }
+$edit = null;
+if ($rules !== null && isset($_GET['edit'])) { foreach ($rules as $r) if ((int)$r['id'] === (int)$_GET['edit']) $edit = $r; if ($_GET['edit'] === 'new') $edit = ['id' => 0, 'name' => '', 'enabled' => 1, 'mode' => 'monitor', 'direction' => 'out', 'scope' => '*', 'external_only' => 1, 'match_any' => 1, 'detectors' => '[]']; }
+$mailboxes = db()->query('SELECT username FROM mailbox WHERE active = 1 ORDER BY username')->fetchAll(PDO::FETCH_COLUMN);
+
+layout_start('Data protection', 'dlp', ['crumbs' => [['Mail flow', null]],
+    'sub' => 'Find card numbers, ID numbers, patient data and other sensitive content in mail, and record or stop it.']);
+?>
+<?php if ($rules === null): ?><div class="alert alert-danger">The data protection tables are missing: run the database migrations (0011).</div><?php layout_end(); exit; endif; ?>
+<div class="g-kpi">
+  <div class="card kpi"><div class="l">Rules on</div><div class="v"><?= count(array_filter($rules, fn($r) => $r['enabled'])) ?></div><div class="s"><?= count(array_filter($rules, fn($r) => $r['enabled'] && $r['mode'] === 'block')) ?> blocking</div></div>
+  <div class="card kpi"><div class="l">Incidents, 7 days</div><div class="v"><?= (int)($stats['n'] ?? 0) ?></div><div class="s"><?= (int)($stats['b'] ?? 0) ?> blocked</div></div>
+  <div class="card kpi"><div class="l">Not reviewed</div><div class="v"><?= (int)($stats['open'] ?? 0) ?></div><div class="s">last 7 days</div></div>
+</div>
+<div class="tabs mt-3" role="tablist">
+  <?php foreach (['rules' => 'Rules', 'incidents' => 'Incidents', 'test' => 'Test a message'] as $k => $l): ?><a role="tab" class="tab<?= $tab === $k ? ' on' : '' ?>" href="dlp.php?tab=<?= $k ?>" <?= $tab === $k ? 'aria-selected="true"' : '' ?>><?= h($l) ?></a><?php endforeach; ?>
+</div>
+
+<?php if ($tab === 'rules'): ?>
+<?php if ($edit !== null): $dets = []; foreach (json_decode($edit['detectors'], true) ?: [] as $d) $dets[$d['t']] = $d; ?>
+<form class="card mt-3" method="post"><?= csrf_field() ?><input type="hidden" name="action" value="save"><input type="hidden" name="id" value="<?= (int)$edit['id'] ?>">
+  <h3><?= $edit['id'] ? 'Edit rule' : 'New rule' ?></h3>
+  <div class="grid g-2e">
+    <div class="field"><label for="rn">Name</label><input id="rn" name="name" required maxlength="120" value="<?= h($edit['name']) ?>" placeholder="Patient data sent outside"></div>
+    <div class="field"><label for="rm">When it matches</label><select id="rm" name="mode"><option value="monitor" <?= $edit['mode'] === 'monitor' ? 'selected' : '' ?>>Monitor: record it, deliver the message</option><option value="block" <?= $edit['mode'] === 'block' ? 'selected' : '' ?>>Block: refuse the message, the sender is told</option></select></div>
+  </div>
+  <div class="grid g-2e mt-2">
+    <div class="field"><label for="rd">Mail</label><select id="rd" name="direction"><?php foreach (['out' => 'Sent by our users', 'in' => 'Arriving from outside', 'both' => 'Both'] as $v => $l): ?><option value="<?= $v ?>" <?= $edit['direction'] === $v ? 'selected' : '' ?>><?= $l ?></option><?php endforeach; ?></select></div>
+    <div class="field"><label for="rs">Applies to</label><input id="rs" name="scope" value="<?= h($edit['scope']) ?>" placeholder="* for everyone, @domain or one address"><small class="note">The sender for sent mail, a recipient for arriving mail.</small></div>
+  </div>
+  <label class="small mt-2"><input type="checkbox" name="external_only" value="1" <?= $edit['external_only'] ? 'checked' : '' ?>> Only when a recipient is outside this server</label>
+  <label class="small"><input type="checkbox" name="enabled" value="1" <?= $edit['enabled'] ? 'checked' : '' ?>> Rule is on</label>
+  <h4 class="mt-3" style="font-size:14px">Look for <select name="match" style="width:auto;display:inline-block;padding:2px 6px;margin-left:6px"><option value="any" <?= $edit['match_any'] ? 'selected' : '' ?>>any of these</option><option value="all" <?= !$edit['match_any'] ? 'selected' : '' ?>>all of these</option></select></h4>
+  <?php foreach (DLP_DETECTORS as $t => [$l, $help]): $d = $dets[$t] ?? null; ?>
+  <div class="row" style="display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--tblr-border-color)">
+    <label style="min-width:230px"><input type="checkbox" name="d_<?= $t ?>" value="1" <?= $d ? 'checked' : '' ?>> <b><?= h($l) ?></b><div class="note"><?= h($help) ?></div></label>
+    <div style="flex:1;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <?php if ($t === 'words'): ?><textarea name="words" rows="2" placeholder="diagnosis, patient, medical record" style="flex:1;min-width:220px"><?= h(implode(', ', $d['w'] ?? [])) ?></textarea><?php endif; ?>
+      <?php if ($t === 'regex'): ?><input name="regex" class="mono" value="<?= h($d['re'] ?? '') ?>" placeholder="MRN-[0-9]{6}" style="flex:1;min-width:220px"><?php endif; ?>
+      <?php if ($t === 'ext'): ?><input name="exts" value="<?= h(implode(', ', $d['x'] ?? [])) ?>" placeholder="xlsx, csv" style="flex:1;min-width:220px"><?php endif; ?>
+      <?php if ($t !== 'ext'): ?><span class="small">at least <input name="n_<?= $t ?>" type="number" min="1" max="1000" value="<?= (int)($d['n'] ?? 1) ?>" style="width:70px;padding:2px 6px"> found</span><?php endif; ?>
+    </div></div>
+  <?php endforeach; ?>
+  <div class="actions"><button class="btn p" type="submit">Save</button><a class="btn" href="dlp.php">Cancel</a></div>
+</form>
+<?php else: ?>
+<div class="card mt-3"><h3>Rules<span class="grow"></span><a class="btn p btn-xs" href="dlp.php?edit=new">New rule</a></h3>
+  <?php if (!$rules): ?>
+  <p class="small">No rules yet. Start with one of these; they only record what they find (monitor mode) until you switch them to block.</p>
+  <div style="display:flex;gap:8px;flex-wrap:wrap"><?php foreach (DLP_STARTERS as $k => [$l]): ?><form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="starter"><input type="hidden" name="k" value="<?= h($k) ?>"><button class="btn btn-xs" type="submit">+ <?= h($l) ?></button></form><?php endforeach; ?></div>
+  <?php else: ?>
+  <div class="tablewrap"><table class="t"><thead><tr><th>Rule</th><th>Looks for</th><th>Action</th><th>Hits</th><th></th></tr></thead><tbody>
+  <?php foreach ($rules as $r): $ds = json_decode($r['detectors'], true) ?: []; ?>
+    <tr class="<?= $r['enabled'] ? '' : 'muted' ?>"><td><b><?= h($r['name']) ?></b><div class="note"><?= ['out' => 'sent mail', 'in' => 'arriving mail', 'both' => 'all mail'][$r['direction']] ?>, <?= $r['scope'] === '*' ? 'everyone' : h($r['scope']) ?><?= $r['external_only'] ? ', outside recipients' : '' ?></div></td>
+      <td class="small"><?= h(implode($r['match_any'] ? ' or ' : ' and ', array_map(fn($d) => (DLP_DETECTORS[$d['t']][0] ?? $d['t']) . (!empty($d['n']) && $d['n'] > 1 ? ' (' . $d['n'] . '+)' : ''), $ds))) ?></td>
+      <td><?= !$r['enabled'] ? pill('off', 'n') : ($r['mode'] === 'block' ? pill('block', 'b') : pill('monitor', 'i')) ?></td>
+      <td><?= (int)$r['hits'] ?><div class="note"><?= $r['last_hit'] ? h(ago2((int)$r['last_hit'])) : '' ?></div></td>
+      <td class="actions-cell"><a class="btn btn-xs btn-ghost" href="dlp.php?edit=<?= (int)$r['id'] ?>">Edit</a>
+        <form method="post" style="display:inline"><?= csrf_field() ?><input type="hidden" name="action" value="toggle"><input type="hidden" name="id" value="<?= (int)$r['id'] ?>"><button class="btn btn-xs btn-ghost" type="submit"><?= $r['enabled'] ? 'Turn off' : 'Turn on' ?></button></form>
+        <form method="post" style="display:inline"><?= csrf_field() ?><input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="<?= (int)$r['id'] ?>"><button class="btn btn-xs btn-danger-ghost" type="submit" data-confirm="Delete the rule &quot;<?= h($r['name']) ?>&quot;? Its incidents stay.">Delete</button></form></td></tr>
+  <?php endforeach; ?></tbody></table></div>
+  <details class="mt-2"><summary class="small">Add a ready-made rule</summary><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px"><?php foreach (DLP_STARTERS as $k => [$l]): ?><form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="starter"><input type="hidden" name="k" value="<?= h($k) ?>"><button class="btn btn-xs" type="submit">+ <?= h($l) ?></button></form><?php endforeach; ?></div></details>
+  <?php endif; ?></div>
+<?php endif; ?>
+
+<?php elseif ($tab === 'incidents'):
+    $rf = (int)($_GET['rule'] ?? 0);
+    $st = ep_db()->prepare('SELECT * FROM dlp_incidents' . ($rf ? ' WHERE rule_id = ?' : '') . ' ORDER BY id DESC LIMIT 300');
+    $st->execute($rf ? [$rf] : []);
+    $inc = $st->fetchAll(); ?>
+<div class="card mt-3"><h3>Incidents<span class="grow"></span>
+  <form method="get" style="display:inline-flex;gap:6px"><input type="hidden" name="tab" value="incidents"><select name="rule" onchange="this.form.submit()" aria-label="Rule"><option value="0">All rules</option><?php foreach ($rules as $r): ?><option value="<?= (int)$r['id'] ?>" <?= $rf === (int)$r['id'] ? 'selected' : '' ?>><?= h($r['name']) ?></option><?php endforeach; ?></select></form>
+  <a class="btn btn-xs" href="dlp.php?export=csv&amp;days=30">Export 30 days (CSV)</a></h3>
+  <p class="note">Found values are stored masked (only their last characters), never in full.</p>
+  <div class="tablewrap"><table class="t"><thead><tr><th>When</th><th>Rule</th><th>From → to</th><th>Found</th><th></th></tr></thead><tbody>
+  <?php foreach ($inc as $i): $ms = json_decode($i['matches'], true) ?: []; ?>
+    <tr class="<?= $i['reviewed'] ? 'muted' : '' ?>"><td class="small"><?= h(date('d M H:i', (int)$i['ts'])) ?></td>
+      <td><?= h($i['rule_name']) ?><div><?= $i['mode'] === 'block' ? pill('blocked', 'b') : pill('recorded', 'i') ?></div></td>
+      <td class="small"><?= h($i['sender']) ?> → <?= h(mb_strimwidth($i['rcpts'], 0, 80, '…')) ?><div class="note"><?= h($i['subject']) ?></div></td>
+      <td class="small"><?php foreach ($ms as $m): ?><div><b><?= h(DLP_DETECTORS[$m['t'] ?? '']['0'] ?? ($m['t'] ?? '')) ?></b> ×<?= (int)($m['count'] ?? 0) ?> <span class="mono note"><?= h(implode(', ', (array)($m['sample'] ?? []))) ?></span></div><?php endforeach; ?></td>
+      <td class="actions-cell"><form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="reviewed"><input type="hidden" name="id" value="<?= (int)$i['id'] ?>"><?php if ($rf): ?><input type="hidden" name="rule" value="<?= $rf ?>"><?php endif; ?><button class="btn btn-xs btn-ghost" type="submit"><?= $i['reviewed'] ? 'Reopen' : 'Reviewed' ?></button></form></td></tr>
+  <?php endforeach; ?>
+  <?php if (!$inc): ?><tr><td colspan="5" class="text-muted">Nothing found yet.</td></tr><?php endif; ?></tbody></table></div>
+  <form method="post" class="mt-2 small"><?= csrf_field() ?><input type="hidden" name="action" value="keep">Keep incidents for <input name="days" type="number" min="7" max="3650" value="<?= (int)ep_setting('dlp_keep_days', '180') ?>" style="width:80px;padding:2px 6px"> days <button class="btn btn-xs" type="submit">Save</button></form>
+</div>
+
+<?php else: ?>
+<form class="card mt-3" method="post"><?= csrf_field() ?><input type="hidden" name="action" value="test">
+  <h3>Test a message</h3>
+  <p class="small">Paste text as if someone here sent it. The mail server checks it against the rules that are on (nothing is sent), and what the rules look for is highlighted.</p>
+  <div class="grid g-2e"><div class="field"><label for="tf">From (a mailbox here)</label><input id="tf" name="from" list="dlp-mb" required value="<?= h($test['from'] ?? (current_user())) ?>"><datalist id="dlp-mb"><?php foreach ($mailboxes as $m): ?><option value="<?= h($m) ?>"><?php endforeach; ?></datalist></div>
+    <div class="field"><label for="tt">To</label><input id="tt" name="to" required value="<?= h($test['to'] ?? 'someone@example.com') ?>"></div></div>
+  <div class="field mt-2"><label for="tm">Message</label><textarea id="tm" name="msg" rows="8" required><?= h($test['msg'] ?? "Hello,\n\nthe patient's diagnosis is attached. MRN-123456, CNIC 35202-1234567-1.\nCard: 4111 1111 1111 1111") ?></textarea></div>
+  <div class="actions"><button class="btn p" type="submit">Check</button></div>
+</form>
+<?php if ($test): $r = $test['r']; ?>
+<div class="card mt-3"><h3>Result<span class="grow"></span><?= empty($r['ok']) ? pill('not checked', 'w') : (empty($r['active']) ? pill('filter not on', 'w') : (!empty($r['blocked']) ? pill('would be blocked', 'b') : (!empty($r['rules']) ? pill('would be recorded', 'i') : pill('no rule matches', 'ok')))) ?></h3>
+  <?php if (empty($r['ok'])): ?><div class="alert alert-warning small">The mail server could not check it: <?= h((string)($r['error'] ?? 'unknown error')) ?></div>
+  <?php elseif (empty($r['active'])): ?><div class="alert alert-warning small">Data protection is not switched on in this server's spam filter yet (Rspamd plugin gencore_dlp). The highlights below show what the rules would find.</div>
+  <?php else: ?><p class="small">Rules that matched: <b><?= h(implode(', ', $r['rules']) ?: 'none') ?></b><?= !empty($r['message']) ? ' · the sender would see: <span class="mono">' . h($r['message']) . '</span>' : '' ?></p><?php endif; ?>
+  <?php if ($test['why']): ?><ul class="small"><?php foreach ($test['why'] as $rn => $w): ?><li><b><?= h($rn) ?></b>: <?= h(implode(', ', $w)) ?></li><?php endforeach; ?></ul><?php endif; ?>
+  <pre class="dlp-text" style="white-space:pre-wrap;font-size:13px;padding:12px;border:1px solid var(--tblr-border-color);border-radius:8px"><?= $test['html'] ?></pre>
+</div>
+<?php endif; ?>
+<?php endif; ?>
+<?php layout_end(); ?>

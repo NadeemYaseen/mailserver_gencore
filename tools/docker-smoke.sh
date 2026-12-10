@@ -295,6 +295,24 @@ curl -sk --resolve "mta-sts.$DOMAIN:443:127.0.0.1" "https://mta-sts.$DOMAIN/.wel
 [ "$("${DC[@]}" exec -T postfix postconf -h smtp_tls_security_level | tr -d '\r')" = dane ] || fail "postfix outbound TLS is not DANE"
 "${DC[@]}" exec -T postfix grep -q trust-ad /etc/resolv.conf || fail "postfix resolv.conf lacks trust-ad"
 echo "dns ok"
+# data protection (v0.4): a monitor rule records a card number sent outside, a block rule refuses patient data
+sql_q "INSERT INTO emailpanel.dlp_rules (name, mode, direction, scope, external_only, match_any, detectors, created) VALUES
+  ('smoke cards', 'monitor', 'out', '*', 1, 1, '[{\"t\":\"card\",\"n\":1}]', UNIX_TIMESTAMP()),
+  ('smoke patients', 'block', 'out', '*', 1, 0, '[{\"t\":\"words\",\"n\":1,\"w\":[\"diagnosis\"]},{\"t\":\"cnic\",\"n\":1}]', UNIX_TIMESTAMP())" >/dev/null
+sync_maps
+dscan() { printf 'From: %s\r\nTo: x@outside.test\r\nSubject: dlp\r\n\r\n%s\r\n' "$USER1" "$1" \
+  | "${DC[@]}" exec -T rspamd rspamc --user "$USER1" --from "$USER1" --rcpt x@outside.test --ip 172.30.0.1; }
+for _ in $(seq 30); do r=$(dscan "card 4111 1111 1111 1111"); grep -q GENCORE_DLP <<<"$r" && break; sleep 5; done
+grep -q "GENCORE_DLP .*smoke cards" <<<"$r" || fail "DLP monitor rule did not match: $(grep -E 'Action|GENCORE' <<<"$r")"
+r=$(dscan "Diagnosis: flu. CNIC 35202-1234567-1")
+grep -q 'Action: reject' <<<"$r" && grep -q GENCORE_DLP_BLOCK <<<"$r" || fail "DLP block rule did not refuse: $(grep -E 'Action|GENCORE' <<<"$r")"
+r=$(dscan "nothing to see here"); grep -q GENCORE_DLP <<<"$r" && fail "DLP matched a clean message"
+"${DC[@]}" exec -T controller bash -c 'export GENCORE_DB_HOST=mariadb GENCORE_DB_USER=gencore_maint GENCORE_DB_PASSWORD=$DB_PASS_MAINT GENCORE_REDIS_HOST=redis; gencore-dlp run' || fail "gencore-dlp run"
+[ "$(sql_q "SELECT COUNT(*) FROM emailpanel.dlp_incidents WHERE rule_name LIKE 'smoke%'")" -ge 2 ] || fail "DLP incidents not collected"
+sql_q "SELECT matches FROM emailpanel.dlp_incidents" | grep -q "4111 1111" && fail "DLP stored a card number unmasked"
+ctl dlp test "$USER1" x@outside.test "$(printf 'card 4111 1111 1111 1111' | base64 -w0)" | grep -q 'smoke cards' || fail "DLP test a message: $(ctl dlp test "$USER1" x@outside.test "$(printf 'card 4111111111111111' | base64 -w0)")"
+sql_q "DELETE FROM emailpanel.dlp_rules" >/dev/null; sync_maps
+echo "dlp ok"
 # mailbox import (M-09): copy USER1's mail over IMAP into USER2 through the panel's job table and the controller
 sql_q "INSERT INTO emailpanel.import_jobs (mailbox, src_host, src_port, src_tls, src_verify, src_user, auth, secret, folders, error, created)
   VALUES ('$USER2', '$HOST', 993, 'imaps', 0, '$USER1', 'password', '$PASS', '', '', UNIX_TIMESTAMP())" >/dev/null
