@@ -81,4 +81,7 @@ def db_connect(database, user=None, password=None, **kw):
                                password=password if user else os.environ.get("GENCORE_DB_PASSWORD", ""), **kw)
     if user:
         return pymysql.connect(host="127.0.0.1", port=3306, user=user, password=password or "", database=database, **kw)
+    if not os.path.exists("/run/mysqld/mysqld.sock") and os.path.exists("/root/.my.cnf"):
+        # Docker controller: helpers run with a clean environment; root's client file names the database server
+        return pymysql.connect(read_default_file="/root/.my.cnf", database=database, **kw)
     return pymysql.connect(unix_socket="/run/mysqld/mysqld.sock", user="root", database=database, **kw)
