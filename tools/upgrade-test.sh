@@ -49,11 +49,12 @@ check_data() {   # $1 = when
   [ "$(code -u "$USER1:$PASS" -X PROPFIND -H 'Depth: 0' "https://$HOST/dav/$USER1/")" = 207 ] || fail "$1: CalDAV for $USER1"
   [ "$(code -X POST -H 'X-ZM: 1' -H 'Content-Type: application/json' -d "{\"email\":\"$USER1\",\"password\":\"$PASS\",\"remember\":false}" "https://$HOST/app/api/login")" = 200 ] \
     || fail "$1: webmail sign-in"
-  [ "$(code "https://$HOST/admin/login.php")" = 200 ] || fail "$1: admin panel"
+  [ "$(code -L "https://$HOST/admin/")" = 200 ] || fail "$1: admin panel"     # sign-in page or the setup wizard
 }
 
 echo "== 1. install $FROM"
 git -C "$ROOT" worktree add --detach "$OLD" "$FROM" >/dev/null
+[ -f "$OLD/docker/compose.yml" ] || { echo "$FROM has no Docker install (before v0.2): it moves to Docker by backup and restore, see docs/INSTALL.md" >&2; exit 3; }
 cd "$OLD/docker"
 ../gencore install --yes --hostname "$HOST" --domain "$DOMAIN" || fail "install of $FROM"
 wait_healthy

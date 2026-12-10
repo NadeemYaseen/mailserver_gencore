@@ -38,7 +38,9 @@ jobs:
           if [ -n "${ONLY:-}" ]; then list="$ONLY"
           else
             # tags older than this commit only (a tag push tests from the previous releases)
-            list=$(git tag -l 'v*' --sort=-v:refname --merged HEAD | grep -vx "$(git describe --tags --exact-match 2>/dev/null || echo none)" | head -2 || true)
+            # releases with a Docker install (v0.2 on); older ones move to Docker by backup and restore
+            list=$(git tag -l 'v*' --sort=-v:refname --merged HEAD | grep -vx "$(git describe --tags --exact-match 2>/dev/null || echo none)" \
+              | while read -r t; do git cat-file -e "$t:docker/compose.yml" 2>/dev/null && echo "$t"; done | head -2 || true)
             list=$(printf '%s\n%s\n' "$list" "$BASELINE" | sed '/^$/d')
           fi
           echo "from=$(printf '%s\n' "$list" | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
