@@ -230,7 +230,7 @@ echo "$q" | grep '"ok":true' >/dev/null || fail "controller queue call: $q"
 "${DC[@]}" exec -T controller grep -q "postfix/smtpd" /var/log/mail.log || fail "mail.log on the shared volume"
 "${DC[@]}" exec -T controller grep -q "imap-login" /var/log/dovecot/imap.log || fail "dovecot imap.log on the shared volume"
 "${DC[@]}" exec -T controller bash -c 'export GENCORE_DB_HOST=mariadb GENCORE_DB_USER=gencore_maint GENCORE_DB_PASSWORD=$DB_PASS_MAINT; email-panel-indexer && email-panel-alerts' || fail "indexer/alerts run"
-"${DC[@]}" exec -T rspamd grep -q '@\.' /etc/rspamd/local.d/gencore_limits.map || fail "rate-limit map not written"
+"${DC[@]}" exec -T rspamd grep -q '@\.' /var/lib/gencore/maps/gencore_limits.map || fail "rate-limit map not written"
 "${DC[@]}" exec -T controller systemctl is-active postfix dovecot nginx mariadb >/dev/null || fail "service states"
 # allow & block lists (M-02): panel table -> sync -> map -> Rspamd plugin gencore_lists
 sql_q "INSERT INTO emailpanel.sender_lists (owner, kind, pattern) VALUES ('@.', 'block', 'evil@spam.test'), ('$USER1', 'allow', '@friend.test')" >/dev/null
@@ -253,6 +253,8 @@ grep -E 'Score: .* / 42' >/dev/null <<<"$r" || fail "per-mailbox spam threshold 
 r=$(scan friend@friend.test "$USER1"); grep -E 'Score: .* / 42' >/dev/null <<<"$r" && fail "bob's threshold applied to alice"
 sql_q "DELETE FROM emailpanel.spam_settings" >/dev/null; sync_maps
 ctl spam stat | grep '"ok": *true' >/dev/null || fail "spam stat: $(ctl spam stat)"
+"${DC[@]}" exec -T controller rclone version >/dev/null || fail "rclone missing in the controller (off-site backups)"
+ctl backup offsite-set none | grep '"ok": *true' >/dev/null || fail "backup offsite-set none: $(ctl backup offsite-set none)"
 # quarantine (M-01): a message refused for its score is kept; panel preview; the user's release request delivers it
 sql_q "INSERT INTO emailpanel.spam_settings (owner, junk_score, reject_score) VALUES ('$USER2', 0.2, 0.5)" >/dev/null
 sync_maps

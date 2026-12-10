@@ -13,6 +13,12 @@
 #   gencore-backup start create|verify|restore [NAME] [PASSPHRASE]   run in the background (panel)
 #   gencore-backup job                       state of the background job as JSON
 #   gencore-backup restore NAME [PASSFILE]   Docker only: replace all data and databases with the backup
+#   gencore-backup offsite-set none|sftp HOST PORT USER PASSWORD PATH|s3 ENDPOINT REGION BUCKET/PATH KEY SECRET
+#   gencore-backup offsite-test              can the off-site destination be reached (JSON)
+#   gencore-backup offsite-push [NAME]       copy an archive (default: the newest) off-site, keep backup_keep there
+#   gencore-backup offsite-start             offsite-push in the background (panel)
+# Off-site copies (D-08) use rclone; the destination's password/keys live only in $DIR/.offsite.rclone.conf (root,
+# 0600). The archives are encrypted already, so the destination never sees mail in the clear.
 #
 # Two modes. Docker (inside the controller container, GENCORE_PROJECT set): the data volumes are mounted at
 # /vol/<name>, databases are reached as root through /root/.my.cnf. Server (a bare-metal GenCore host, as root):
@@ -106,6 +112,65 @@ cmd_create() {
   printf '{"ok": true, "file": %s, "size": %d}\n' "$(jstr "$name")" "$(stat -c %s "$DIR/$name")"
 }
 
+# ── off-site copies (rclone: SFTP or any S3-compatible storage) ──────────────────────────────────────────────
+OFFSITE_CONF=$DIR/.offsite.rclone.conf
+rc() { rclone --config "$OFFSITE_CONF" --contimeout 15s --timeout 5m --retries 2 "$@"; }
+rcq() { rclone --config "$OFFSITE_CONF" --contimeout 10s --timeout 30s --retries 1 --low-level-retries 1 "$@"; }   # quick test (panel)
+offsite_path() { echo "gcoff:$(setting backup_offsite_path)"; }
+
+cmd_offsite_set() {
+  local type=${1:-none}
+  command -v rclone >/dev/null || die "rclone is not installed"
+  case "$type" in
+    none) rm -f "$OFFSITE_CONF"; setting_set backup_offsite_type none; echo '{"ok": true}'; return;;
+    sftp) [ $# -eq 6 ] || die "sftp needs HOST PORT USER PASSWORD PATH"
+          [[ "$3" =~ ^[0-9]{1,5}$ ]] || die "port must be a number"
+          rm -f "$OFFSITE_CONF"
+          rc config create gcoff sftp host "$2" port "$3" user "$4" pass "$5" --obscure --non-interactive >/dev/null 2>&1
+          setting_set backup_offsite_path "$6";;
+    s3)   [ $# -eq 6 ] || die "s3 needs ENDPOINT REGION BUCKET/PATH KEY SECRET"
+          rm -f "$OFFSITE_CONF"
+          rc config create gcoff s3 provider Other endpoint "$2" region "${3:-auto}" access_key_id "$5" secret_access_key "$6" \
+             --non-interactive >/dev/null 2>&1
+          setting_set backup_offsite_path "$4";;
+    *) die "type must be none, sftp or s3";;
+  esac
+  chmod 0600 "$OFFSITE_CONF"
+  setting_set backup_offsite_type "$type"
+  cmd_offsite_test
+}
+
+cmd_offsite_test() {
+  [ -s "$OFFSITE_CONF" ] || die "no off-site destination set"
+  local out
+  if out=$(rcq mkdir "$(offsite_path)" 2>&1 && rcq lsf --max-depth 1 "$(offsite_path)" 2>&1 >/dev/null); then
+    echo '{"ok": true}'
+  else
+    printf '{"ok": false, "error": %s}\n' "$(jstr "$(tail -3 <<<"$out")")"; return 1
+  fi
+}
+
+cmd_offsite_push() {
+  [ -s "$OFFSITE_CONF" ] || die "no off-site destination set"
+  local name=${1:-} f keep out n=0
+  # shellcheck disable=SC2012
+  [ -n "$name" ] || name=$(ls -1t "$DIR"/gencore-backup-*.tar.zst.gpg 2>/dev/null | head -1 | xargs -r basename)
+  [ -n "$name" ] || die "no archive to copy"
+  valid_name "$name"; f=$(path_of "$name")
+  keep=$(setting backup_keep); keep=${keep:-7}
+  if out=$(rc copyto "$f" "$(offsite_path)/$name" 2>&1); then
+    rc lsf --files-only "$(offsite_path)" 2>/dev/null | grep -E '^gencore-backup-.*\.tar\.zst\.gpg$' | sort -r | while read -r old; do
+      n=$((n + 1)); [ $n -le "$keep" ] || rc deletefile "$(offsite_path)/$old" || true
+    done
+    setting_set backup_offsite_last "{\"ok\": true, \"ts\": $(date +%s), \"file\": $(jstr "$name")}"
+    printf '{"ok": true, "file": %s}\n' "$(jstr "$name")"
+  else
+    setting_set backup_offsite_last "{\"ok\": false, \"ts\": $(date +%s), \"error\": $(jstr "$(tail -3 <<<"$out")")}"
+    event high "Off-site backup copy failed on $(hostname_)" "$(tail -3 <<<"$out")"
+    printf '{"ok": false, "error": %s}\n' "$(jstr "$(tail -3 <<<"$out")")"; return 1
+  fi
+}
+
 # ── list / verify / delete / prune ─────────────────────────────────────────────────────────────────────────────
 cmd_list() {
   python3 - "$DIR" "$INCOMING" <<'EOF'
@@ -183,6 +248,7 @@ cmd_scheduled() {
   local out
   if out=$("$0" create 2>&1) && out=$(tail -1 <<<"$out") && [[ "$out" == '{"ok": true'* ]]; then
     cmd_prune "$keep" >/dev/null
+    if [ -s "$OFFSITE_CONF" ]; then cmd_offsite_push >/dev/null || echo "off-site copy failed" >&2; fi
     setting_set backup_last "{\"ok\": true, \"ts\": $(date +%s), \"result\": $out}"
     echo "scheduled backup done: $out"
   else
@@ -303,5 +369,9 @@ case "$cmd" in
   start) cmd_start "$@";;
   job) cmd_job;;
   restore) cmd_restore "$@";;
+  offsite-set) cmd_offsite_set "$@";;
+  offsite-test) cmd_offsite_test;;
+  offsite-push) cmd_offsite_push "$@";;
+  offsite-start) ("$0" offsite-push </dev/null >/dev/null 2>&1 &); echo '{"ok": true, "started": true}';;
   *) sed -n '3,20p' "$0" >&2; exit 2;;
 esac

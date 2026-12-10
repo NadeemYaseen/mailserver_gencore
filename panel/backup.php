@@ -46,6 +46,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $r = controller_json('backup', ['delete', $n]);
         audit('backup-delete', $n, '', !empty($r['ok']) ? 'ok' : 'failed', 'Backup deleted');
         flash(!empty($r['ok']) ? 'success' : 'danger', !empty($r['ok']) ? 'Backup deleted.' : 'Could not delete: ' . ($r['error'] ?? 'unknown error'));
+    } elseif ($act === 'offsite') {   // D-08: off-site copies with rclone; credentials only in a root-only file
+        $t = (string)($_POST['otype'] ?? 'none');
+        $f = fn($k) => trim((string)($_POST[$k] ?? ''));
+        $args = match ($t) {
+            'sftp' => ['offsite-set', 'sftp', $f('host'), $f('port') ?: '22', $f('user'), (string)($_POST['pass'] ?? ''), $f('path') ?: 'gencore-backups'],
+            's3' => ['offsite-set', 's3', $f('endpoint'), $f('region'), $f('bucket'), $f('key'), (string)($_POST['secret'] ?? '')],
+            default => ['offsite-set', 'none'],
+        };
+        $r = controller_json('backup', $args);
+        audit('backup-offsite', SITE_HOST, ['type' => $t, 'host' => $f('host') ?: $f('endpoint')], !empty($r['ok']) ? 'ok' : 'failed', 'Off-site destination: ' . $t);
+        flash(!empty($r['ok']) ? 'success' : 'danger', $t === 'none' ? 'Off-site copies are off.' : (!empty($r['ok']) ? 'Destination saved and reachable. Every nightly backup is copied there.' : 'Saved, but the destination did not answer: ' . ($r['error'] ?? 'unknown error')));
+    } elseif ($act === 'offsite-now') {
+        $r = controller_json('backup', ['offsite-start']);
+        audit('backup-offsite-push', SITE_HOST, '', !empty($r['ok']) ? 'ok' : 'failed', 'Off-site copy started');
+        flash(!empty($r['ok']) ? 'success' : 'danger', !empty($r['ok']) ? 'Copying the newest backup off-site. The result shows on this page.' : 'Could not start: ' . ($r['error'] ?? ''));
     } elseif ($act === 'schedule') {
         $auto = !empty($_POST['auto']) ? '1' : '0';
         $hour = max(0, min(23, (int)($_POST['hour'] ?? 3)));
@@ -63,6 +78,8 @@ $last = json_decode(ep_setting('backup_last'), true) ?: null;
 $auto = ep_setting('backup_auto', '1') === '1';
 $hour = (int)ep_setting('backup_hour', '3');
 $keep = (int)ep_setting('backup_keep', '7');
+$otype = ep_setting('backup_offsite_type', 'none'); $opath = ep_setting('backup_offsite_path', '');
+$olast = json_decode(ep_setting('backup_offsite_last'), true) ?: null;
 $total = array_sum(array_column($archives, 'size'));
 $newest = $archives[0]['mtime'] ?? 0;
 $docker = getenv('GENCORE_SERVICE') !== false && getenv('GENCORE_SERVICE') !== '';
@@ -114,6 +131,31 @@ layout_start('Backups', 'backup', ['crumbs' => [['Administration', null]],
       <small class="note">Server time (<?= h(date_default_timezone_get()) ?>). Older backups are deleted after each new one. A failed backup raises a high alert.</small>
       <div class="actions"><button class="btn p" type="submit">Save</button></div>
     </form>
+    <form class="card" method="post"><?= csrf_field() ?><input type="hidden" name="action" value="offsite">
+      <h3>Off-site copy<span class="grow"></span><?= $otype !== 'none' ? pill(strtoupper($otype), 'ok') : pill('off', 'w') ?></h3>
+      <p class="small">A copy of every nightly backup on another machine or cloud storage, so a lost server does not lose the mail too. The files are encrypted before they leave.</p>
+      <?php if ($olast): ?><p class="note">Last copy: <?= !empty($olast['ok']) ? h($olast['file'] ?? '') . ', ' . h(ago2((int)$olast['ts'])) : '<b>failed</b> ' . h(ago2((int)$olast['ts'])) . ': ' . h($olast['error'] ?? '') ?></p><?php endif; ?>
+      <div class="field"><label for="ot">Where</label><select id="ot" name="otype" data-show-scope>
+        <option value="none" <?= $otype === 'none' ? 'selected' : '' ?>>Nowhere (only on this server)</option>
+        <option value="sftp" <?= $otype === 'sftp' ? 'selected' : '' ?>>SFTP server (a NAS, another Linux box)</option>
+        <option value="s3" <?= $otype === 's3' ? 'selected' : '' ?>>S3-compatible storage (AWS, Backblaze B2, Wasabi, MinIO…)</option></select></div>
+      <div data-scope="sftp" hidden><div class="grid g-2e mt-2"><div class="field"><label for="oh">Host</label><input id="oh" name="host" placeholder="nas.example.com"></div><div class="field"><label for="op">Port</label><input id="op" name="port" inputmode="numeric" placeholder="22"></div></div>
+        <div class="grid g-2e mt-2"><div class="field"><label for="ou">User</label><input id="ou" name="user" autocomplete="off"></div><div class="field"><label for="ow">Password</label><input id="ow" name="pass" type="password" autocomplete="new-password"></div></div>
+        <div class="field mt-2"><label for="oa">Folder</label><input id="oa" name="path" placeholder="gencore-backups" value="<?= $otype === 'sftp' ? h($opath) : '' ?>"></div></div>
+      <div data-scope="s3" hidden><div class="grid g-2e mt-2"><div class="field"><label for="oe">Endpoint</label><input id="oe" name="endpoint" placeholder="s3.eu-central-003.backblazeb2.com"></div><div class="field"><label for="or">Region</label><input id="or" name="region" placeholder="auto"></div></div>
+        <div class="field mt-2"><label for="ob">Bucket and folder</label><input id="ob" name="bucket" placeholder="my-bucket/gencore" value="<?= $otype === 's3' ? h($opath) : '' ?>"></div>
+        <div class="grid g-2e mt-2"><div class="field"><label for="ok">Access key</label><input id="ok" name="key" autocomplete="off"></div><div class="field"><label for="os">Secret key</label><input id="os" name="secret" type="password" autocomplete="new-password"></div></div></div>
+      <small class="note">Keeps the same number of backups there as here. Saved credentials are not shown again; enter them again to change them.</small>
+      <div class="actions"><button class="btn p" type="submit">Save and test</button>
+        <?php if ($otype !== 'none'): ?><button class="btn" type="submit" name="action" value="offsite-now" formnovalidate>Copy the newest now</button><?php endif; ?></div>
+    </form>
+    <script>
+    (function () {
+      var s = document.querySelector('[data-show-scope]');
+      function upd() { document.querySelectorAll('[data-scope]').forEach(function (e) { e.hidden = e.dataset.scope !== s.value; }); }
+      s.addEventListener('change', upd); upd();
+    })();
+    </script>
     <div class="card"><h3>Passphrase</h3>
       <p class="small">Every backup is encrypted (AES-256) with this server's passphrase<?= $docker ? ', in <span class="mono">docker/backup.passphrase</span>' : '' ?>. <b>Keep a copy somewhere else</b>, for example in a password manager: without it no backup can be opened, not even by us.</p></div>
     <div class="card"><h3>Restoring</h3>
