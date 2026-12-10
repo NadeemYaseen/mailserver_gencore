@@ -81,6 +81,12 @@ services:
     volumes: [rspamd:/var/lib/rspamd, maps:/var/lib/gencore/maps]
     depends_on: { init: { condition: service_completed_successfully }, redis: { condition: service_healthy } }
 
+  olefy:                                     # Office macro scanning (M-12); OLEFY=no in .env turns it off in Rspamd
+    <<: *common
+    build: { <<: *build, target: olefy }
+    image: ${GENCORE_IMAGE_PREFIX:-gencore}/olefy:${GENCORE_VERSION:-dev}
+    environment: { GENCORE_SERVICE: olefy }
+
   clamd:
     <<: *common
     image: clamav/clamav-debian:1.4

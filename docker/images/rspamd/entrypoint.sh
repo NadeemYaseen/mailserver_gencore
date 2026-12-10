@@ -23,6 +23,11 @@ if [ "${CLAMAV:-no}" = yes ]; then
 else
   rm -f /etc/rspamd/local.d/antivirus.conf    # virus scanning off (small servers): enable with CLAMAV=yes
 fi
+if [ "${OLEFY:-yes}" = no ]; then   # Office macro scanning (M-12)
+  rm -f /etc/rspamd/local.d/external_services.conf /etc/rspamd/local.d/external_services_group.conf
+else
+  sed -i 's#servers = "127.0.0.1:10055"#servers = "olefy:10055"#' /etc/rspamd/local.d/external_services.conf
+fi
 # limits map: written by the cron container through the shared volume; an empty map means defaults only
 install -d /var/lib/gencore/maps
 for m in gencore_limits gencore_lists gencore_spam; do   # sending limits; allow/block lists (M-02); spam thresholds (M-03)

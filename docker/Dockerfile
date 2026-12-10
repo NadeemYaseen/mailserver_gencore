@@ -43,6 +43,19 @@ COPY docker/images/dovecot/entrypoint.sh /entrypoint.sh
 EXPOSE 110 143 993 995 4190
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s CMD doveadm service status imap-login >/dev/null 2>&1 || exit 1
 
+# ── olefy: Office macro scanning for Rspamd (M-12) ────────────────────────────────────────────────────────────
+FROM base AS olefy
+ARG OLETOOLS_VERSION=0.60.2
+RUN apt-get update && apt-get install -y --no-install-recommends python3-venv \
+    && python3 -m venv /opt/oletools && /opt/oletools/bin/pip install --no-cache-dir "oletools==${OLETOOLS_VERSION}" \
+    && apt-get purge -y --auto-remove python3-venv && rm -rf /var/lib/apt/lists/* \
+    && useradd -r -M -d /nonexistent -s /usr/sbin/nologin olefy
+COPY docker/olefy/gencore-olefy.py /usr/local/bin/gencore-olefy
+ENV OLEFY_OLEVBA=/opt/oletools/bin/olevba
+USER olefy
+EXPOSE 10055
+ENTRYPOINT ["/usr/bin/tini", "--", "python3", "/usr/local/bin/gencore-olefy"]
+
 # ── rspamd ─────────────────────────────────────────────────────────────────────────────────────────────────────
 FROM base AS rspamd
 RUN apt-get update && apt-get install -y --no-install-recommends rspamd && rm -rf /var/lib/apt/lists/*

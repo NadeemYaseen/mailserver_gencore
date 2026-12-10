@@ -242,6 +242,24 @@ scan() { printf 'From: %s\r\nTo: %s\r\nSubject: list test\r\nMessage-ID: <%s@tes
 for _ in $(seq 30); do r=$(scan evil@spam.test "$USER2"); grep GENCORE_BLOCKLIST >/dev/null <<<"$r" && break; sleep 5; done
 grep 'Action: reject' >/dev/null <<<"$r" && grep GENCORE_BLOCKLIST >/dev/null <<<"$r" || fail "block list not applied: $(grep -E 'Action|GENCORE' <<<"$r"); rspamd: $("${DC[@]}" logs rspamd 2>&1 | grep -i 'gencore_lists\|rereading' | tail -5)"
 r=$(scan friend@friend.test "$USER1"); grep GENCORE_ALLOWLIST >/dev/null <<<"$r" || fail "allow list not applied: $r"
+# Office macro scanning (M-12): olefy answers, an auto-running macro that starts a shell scores OLETOOLS
+python3 - <<'EOF2' | "${DC[@]}" exec -T rspamd python3 -c 'import socket,sys; d=sys.stdin.buffer.read(); s=socket.create_connection(("olefy",10055),timeout=30); s.sendall(b"OLEFY/1.0\nMethod: oletools\nRspamd-ID: smoke\n\n"+d); s.shutdown(socket.SHUT_WR); r=b"".join(iter(lambda: s.recv(8192), b"")); print(r.decode()); sys.exit(0 if r.endswith(b"\t\n\n\t") and b"AutoExec" in r else 1)' || fail "olefy did not report the auto-run macro"
+import sys
+sys.stdout.write("Attribute VB_Name = \"Module1\"\nSub AutoOpen()\n  Dim x\n  x = Shell(\"cmd.exe /c powershell -enc AAAA\", vbHide)\nEnd Sub\n")
+EOF2
+ole_mail() { python3 - "$1" "$2" <<'EOF2'
+import sys
+from email.message import EmailMessage
+m = EmailMessage(); m["From"], m["To"], m["Subject"] = sys.argv[1], sys.argv[2], "invoice"
+m.set_content("see attached")
+vba = b"Attribute VB_Name = \"Module1\"\nSub AutoOpen()\n  Dim x\n  x = Shell(\"cmd.exe /c powershell -enc AAAA\", vbHide)\nEnd Sub\n"
+m.add_attachment(vba, maintype="application", subtype="msword", filename="invoice.doc")
+sys.stdout.write(m.as_string())
+EOF2
+}
+r=$(ole_mail bad@macro.test "$USER2" | "${DC[@]}" exec -T rspamd rspamc --from bad@macro.test --rcpt "$USER2" --ip 198.51.100.9 --helo mx.example.net)
+grep -q "OLETOOLS" <<<"$r" || fail "macro mail not flagged: $(grep -E 'Action|OLETOOLS' <<<"$r"); rspamd: $("${DC[@]}" logs rspamd 2>&1 | grep -i oletools | tail -5)"
+echo "olefy ok"
 r=$(scan friend@friend.test "$USER2"); grep 'GENCORE_' >/dev/null <<<"$r" && fail "alice's allow list applied to bob: $r"
 sync_maps; [ "$(sql_q "SELECT hits FROM emailpanel.sender_lists WHERE pattern = 'evil@spam.test'")" -ge 1 ] || fail "list hits not counted"
 sql_q "DELETE FROM emailpanel.sender_lists" >/dev/null
