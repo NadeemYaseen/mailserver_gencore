@@ -105,6 +105,26 @@ else:
     sys.exit("mail not delivered within 120 s")
 EOF
 [ $? -eq 0 ] || fail "mail path"
+# send as a group address (M-07): allowed member may use it as sender, others are refused by Postfix
+sql_q "INSERT IGNORE INTO vmail.alias (address, name, domain, active) VALUES ('info@$DOMAIN', 'Info', '$DOMAIN', 1);
+  INSERT IGNORE INTO vmail.send_as (address, member) VALUES ('info@$DOMAIN', '$USER1')" >/dev/null
+python3 - "$USER1" "$USER2" "$PASS" "info@$DOMAIN" <<'EOF2' || fail "send-as a group address"
+import smtplib, ssl, sys
+u1, u2, pw, al = sys.argv[1:]
+ctx = ssl.create_default_context(); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
+def send(user):
+    with smtplib.SMTP("127.0.0.1", 587, timeout=30) as s:
+        s.starttls(context=ctx); s.login(user, pw)
+        s.sendmail(al, [u2], "From: %s\r\nTo: %s\r\nSubject: send-as\r\n\r\nhello\r\n" % (al, u2))
+send(u1)
+try:
+    send(u2); sys.exit("an unauthorised mailbox could send as the group address")
+except smtplib.SMTPRecipientsRefused:
+    pass
+except smtplib.SMTPSenderRefused:
+    pass
+EOF2
+echo "send-as ok"
 
 # spam learning (M-13): COPY into Junk -> learned as spam, out of Junk -> ham (imapsieve -> gencore-learn -> Rspamd)
 learned() { "${DC[@]}" exec -T rspamd rspamc stat | sed -n "s/.*BAYES_$1 .*learned: \([0-9]*\);.*/\1/p"; }

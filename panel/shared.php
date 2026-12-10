@@ -40,6 +40,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         sm_back($address);
     }
+    // M-07: send as an alias / group address (not a mailbox); Postfix sender_login_maps + the webmail's From list
+    if ($act === 'sendas_add') {
+        $al = strtolower(trim((string)($_POST['alias'] ?? '')));
+        $adom = substr((string)strrchr($al, '@'), 1);
+        $ours = $adom !== '' && (get_domain($adom) || db()->query('SELECT 1 FROM alias_domain WHERE alias_domain = ' . db()->quote($adom))->fetchColumn());
+        if (!filter_var($al, FILTER_VALIDATE_EMAIL) || !$ours) flash('danger', "'{$al}' is not an address of a domain on this server.");
+        elseif (sm_active_mailbox($al)) flash('danger', "{$al} is a mailbox: share it above (with \"can send\") instead.");
+        elseif (!sm_active_mailbox($member)) flash('danger', "'{$member}' is not an active mailbox.");
+        else {
+            try {
+                db()->prepare('INSERT IGNORE INTO send_as (address, member, created_by) VALUES (?, ?, ?)')->execute([$al, $member, current_user()]);
+                audit('send-as-add', $al, ['member' => $member], 'ok', "$member may send as $al");
+                flash('success', "{$member} can now send as {$al} (choose it as From in GenCore Mail or the mail app).");
+            } catch (PDOException $e) { flash('danger', 'The send-as table is missing: run the database migrations.'); }
+        }
+        sm_back();
+    }
+    if ($act === 'sendas_del') {
+        $al = strtolower(trim((string)($_POST['alias'] ?? '')));
+        db()->prepare('DELETE FROM send_as WHERE address = ? AND member = ?')->execute([$al, $member]);
+        audit('send-as-del', $al, ['member' => $member], 'ok', "$member may no longer send as $al");
+        flash('success', "{$member} can no longer send as {$al}.");
+        sm_back();
+    }
     if ($act === 'set_send') {
         db()->prepare("UPDATE zcom_shared_access SET can_send = ? WHERE mailbox = ? AND member = ?")->execute([$send, $address, $member]);
         flash('success', $send ? "{$member} may now send as {$address}." : "{$member} can no longer send as {$address} (still sees it).");
@@ -69,6 +93,9 @@ $rows = db()->query("SELECT a.mailbox, a.member, a.can_send, a.modified, m.name 
 $shared = [];
 foreach ($rows as $r) { $shared[$r['mailbox']]['name'] = $r['mailbox_name']; $shared[$r['mailbox']]['members'][] = $r; }
 $sel = strtolower(trim($_GET['address'] ?? ''));
+try { $sendas = db()->query('SELECT s.address, s.member, s.created_by, a.name FROM send_as s LEFT JOIN alias a ON a.address = s.address ORDER BY s.address, s.member')->fetchAll(); }
+catch (PDOException $e) { $sendas = null; }
+$aliases = db()->query('SELECT address FROM alias WHERE active = 1 ORDER BY address')->fetchAll(PDO::FETCH_COLUMN);
 
 layout_start('Shared mailboxes', 'shared');
 ?>
@@ -167,5 +194,21 @@ layout_start('Shared mailboxes', 'shared');
       </tbody>
     </table>
   </div>
+  <?php if ($sendas !== null): ?>
+  <div class="card mt-3"><h3>Send as a group address</h3>
+    <p class="note">For addresses that are not mailboxes (aliases such as info@ or sales@ that forward to people): who may send with that address as From.</p>
+    <table class="table"><thead><tr><th>Address</th><th>May send</th><th></th></tr></thead><tbody>
+    <?php foreach ($sendas as $x): ?><tr><td><strong><?= h($x['address']) ?></strong><div class="text-muted"><?= h($x['name'] ?? '') ?></div></td><td><?= h($x['member']) ?></td>
+      <td class="actions-cell"><form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="sendas_del"><input type="hidden" name="alias" value="<?= h($x['address']) ?>"><input type="hidden" name="member" value="<?= h($x['member']) ?>">
+        <button class="btn btn-xs btn-danger-ghost" type="submit">Remove</button></form></td></tr><?php endforeach; ?>
+    <?php if (!$sendas): ?><tr><td colspan="3" class="text-muted">Nobody sends as a group address yet.</td></tr><?php endif; ?>
+    </tbody></table>
+    <form method="post" class="toolbar mt-2" style="gap:6px;flex-wrap:wrap"><?= csrf_field() ?><input type="hidden" name="action" value="sendas_add">
+      <input name="alias" list="aliases" required placeholder="info@<?= h(SITE_DOMAIN) ?>" aria-label="Group address" style="min-width:220px">
+      <datalist id="aliases"><?php foreach ($aliases as $a): ?><option value="<?= h($a) ?>"><?php endforeach; ?></datalist>
+      <input name="member" list="mailboxes" required placeholder="person@<?= h(SITE_DOMAIN) ?>" aria-label="Mailbox that may send" style="min-width:220px">
+      <button class="btn btn-primary" type="submit">Allow</button></form>
+  </div>
+  <?php endif; ?>
 <?php endif;
 layout_end();

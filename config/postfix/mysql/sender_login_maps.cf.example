@@ -2,4 +2,4 @@ hosts       = __DB_HOST__
 user        = vmail
 password    = __DB_PASS_VMAIL__
 dbname      = vmail
-query = SELECT mailbox.username FROM mailbox,domain WHERE mailbox.username='%s' AND mailbox.domain='%d' AND mailbox.domain=domain.domain AND mailbox.enablesmtp=1 AND mailbox.active=1 AND domain.backupmx=0 AND domain.active=1 UNION SELECT zcom_shared_access.member FROM zcom_shared_access JOIN mailbox ON mailbox.username=zcom_shared_access.member AND mailbox.active=1 WHERE zcom_shared_access.mailbox='%s' AND zcom_shared_access.can_send=1
+query = SELECT mailbox.username FROM mailbox,domain WHERE mailbox.username='%s' AND mailbox.domain='%d' AND mailbox.domain=domain.domain AND mailbox.enablesmtp=1 AND mailbox.active=1 AND domain.backupmx=0 AND domain.active=1 UNION SELECT zcom_shared_access.member FROM zcom_shared_access JOIN mailbox ON mailbox.username=zcom_shared_access.member AND mailbox.active=1 WHERE zcom_shared_access.mailbox='%s' AND zcom_shared_access.can_send=1 UNION SELECT send_as.member FROM send_as JOIN mailbox ON mailbox.username=send_as.member AND mailbox.active=1 WHERE send_as.address='%s'

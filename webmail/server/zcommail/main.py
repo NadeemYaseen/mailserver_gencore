@@ -101,6 +101,11 @@ def send_as_list(s):
                     " WHERE a.can_send=1 AND a.member IN (%s) ORDER BY a.mailbox" % ",".join(["%s"] * len(s.accounts)), tuple(s.accounts))
     except Exception:  # noqa: BLE001  (sharing not set up: no send-as)
         return []
+    try:   # alias / group addresses (M-07)
+        rows = list(rows) + list(db.q("SELECT s.address AS mailbox, s.member, a.name FROM vmail.send_as s LEFT JOIN vmail.alias a ON a.address=s.address"
+                                      " WHERE s.member IN (%s) ORDER BY s.address" % ",".join(["%s"] * len(s.accounts)), tuple(s.accounts)))
+    except Exception:  # noqa: BLE001  (migration 0007 not applied)
+        pass
     out, seen = [], set()
     for r in rows:
         if r["mailbox"] not in seen and r["mailbox"] not in s.accounts:
@@ -112,7 +117,14 @@ def send_as_list(s):
 def check_send_as(acct, send_as):
     """403 unless acct was granted send-as for this shared mailbox."""
     if not db.one("SELECT 1 AS ok FROM vmail.zcom_shared_access WHERE mailbox=%s AND member=%s AND can_send=1", (send_as, acct)):
-        raise HTTPException(403, "You are not allowed to send as %s" % send_as)
+        try:
+            alias = db.one("SELECT 1 AS ok FROM vmail.send_as WHERE address=%s AND member=%s", (send_as, acct))
+        except Exception:  # noqa: BLE001
+            alias = None
+        if not alias:
+            raise HTTPException(403, "You are not allowed to send as %s" % send_as)
+        r = db.one("SELECT name FROM vmail.alias WHERE address=%s", (send_as,))
+        return (r or {}).get("name") or ""
     r = db.one("SELECT name FROM vmail.mailbox WHERE username=%s", (send_as,))
     return (r or {}).get("name") or ""
 
