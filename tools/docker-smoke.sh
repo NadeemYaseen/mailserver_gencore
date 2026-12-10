@@ -274,6 +274,18 @@ ctl spam stat | grep '"ok": *true' >/dev/null || fail "spam stat: $(ctl spam sta
 "${DC[@]}" exec -T controller rclone version >/dev/null || fail "rclone missing in the controller (off-site backups)"
 "${DC[@]}" exec -T controller gencore-watchdog run || fail "watchdog: a probe failed on a healthy stack"
 ctl watchdog status | grep -q '"imap": *{"ok": *true' || fail "watchdog status: $(ctl watchdog status)"
+# notices (M-14): a mailbox over 90% gets the quota notice in its inbox; branding overrides /brand
+sql_q "UPDATE vmail.mailbox SET quota = 1 WHERE username = '$USER2';
+  REPLACE INTO vmail.used_quota (username, bytes, messages) VALUES ('$USER2', 1000000, 1);
+  REPLACE INTO emailpanel.branding (k, v) VALUES ('app_name', 'Smoke Mail'), ('color', '#7a1fa2')" >/dev/null
+"${DC[@]}" exec -T controller bash -c 'export GENCORE_DB_HOST=mariadb GENCORE_DB_USER=gencore_maint GENCORE_DB_PASSWORD=$DB_PASS_MAINT; gencore-quota-notify run' || fail "quota notify run"
+"${DC[@]}" exec -T dovecot doveadm search -u "$USER2" mailbox INBOX subject "full" | grep -q . || fail "quota notice not delivered"
+"${DC[@]}" exec -T dovecot doveadm fetch -u "$USER2" hdr.from mailbox INBOX subject "full" | grep -q "Smoke Mail" || fail "quota notice not sent with the brand name"
+[ "$(sql_q "SELECT level FROM emailpanel.quota_notice WHERE username = '$USER2'")" = 95 ] || fail "quota notice level not recorded"
+sleep 31   # /brand caches for 30 s
+curl -sk --resolve "$HOST:443:127.0.0.1" "https://$HOST/app/api/brand" | grep -q '"color": *"#7a1fa2"' || fail "branding not in /brand: $(curl -sk --resolve "$HOST:443:127.0.0.1" "https://$HOST/app/api/brand")"
+sql_q "UPDATE vmail.mailbox SET quota = 0 WHERE username = '$USER2'; DELETE FROM emailpanel.branding" >/dev/null
+echo "notices ok"
 ctl backup offsite-set none | grep '"ok": *true' >/dev/null || fail "backup offsite-set none: $(ctl backup offsite-set none)"
 # quarantine (M-01): a message refused for its score is kept; panel preview; the user's release request delivers it
 sql_q "INSERT INTO emailpanel.spam_settings (owner, junk_score, reject_score) VALUES ('$USER2', 0.2, 0.5)" >/dev/null

@@ -35,7 +35,7 @@ export function SignIn({ brand, onSignedIn }: { brand: Brand | null; onSignedIn:
       <main class="signin-card">
         <form class="signin-form" onSubmit={submit}>
           <div class="signin-head">
-            <img src={import.meta.env.BASE_URL + 'logo.svg'} alt="" width={48} height={48} />
+            <img src={brand?.logo || import.meta.env.BASE_URL + 'logo.svg'} alt="" width={48} height={48} style={{ objectFit: 'contain' }} />
             <div>
               <h1>{app}</h1>
               <p class="muted">Sign in with your work email</p>

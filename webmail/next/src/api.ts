@@ -7,7 +7,7 @@ export interface Addr { name: string; email: string }
 export interface Account { email: string; name: string }
 export interface SendAs { email: string; name: string; via: string }
 export interface Me { version: string; primary: string; accounts: Account[]; sendAs: SendAs[]; settings: Settings }
-export interface Brand { app: string; org: string; support: string; domains: string[] }
+export interface Brand { app: string; org: string; support: string; domains: string[]; logo?: string; color?: string }
 
 export type Settings = Record<string, any>;
 

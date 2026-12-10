@@ -109,6 +109,7 @@ layout_start('Allow & block lists', 'senderlists', ['crumbs' => [['Mail flow', n
       <div class="list small">
         <div class="row"><span class="sev b"></span><div><b>Block:</b> the message is refused while it arrives, the sender gets a bounce. If only some recipients block the sender, it goes to Junk.</div></div>
         <div class="row"><span class="sev ok"></span><div><b>Allow:</b> never marked as spam. Address and domain entries only count when the sender is genuine (SPF and DMARC pass); IP entries always. Viruses are still refused.</div></div>
+        <div class="row"><span class="sev i"></span><div><b>Forwarding hosts:</b> if another server forwards mail to you (an old provider, a scanner, a web form relay), allow its IP address for the whole server so its forwarded spam is not held against it.</div></div>
         <div class="row"><span class="sev n"></span><div>A mailbox's own list wins over its domain's, and the domain's over the whole server's.</div></div>
       </div></div>
   </div>

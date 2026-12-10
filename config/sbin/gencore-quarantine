@@ -133,10 +133,7 @@ def cleanup(cur, path):
 def digest():
     """One short note per recipient listing what was held since the last digest, delivered with doveadm save (it
     cannot itself be filtered or held). Off with the setting quarantine_digest = 0."""
-    import email.message
-    import email.utils
-    import tempfile
-    from gencore_site import SITE
+    from gencore_notice import send as notice_send
     conn = db()
     with conn.cursor() as cur:
         cur.execute("SELECT k, v FROM settings WHERE k IN ('quarantine_digest', 'quarantine_digest_last', 'quarantine_days')")
@@ -150,29 +147,16 @@ def digest():
         by = {}
         for rcpt, sender, subject, ts in cur.fetchall():
             by.setdefault(rcpt, []).append((sender, subject, ts))
-        host = SITE["HOSTNAME"]
         days = st.get("quarantine_days") or "14"
         for rcpt, items in by.items():
             lines = ["%s  %s\n      %s" % (time.strftime("%d %b %H:%M", time.localtime(ts)), sender or "(unknown sender)",
                                           (subject or "(no subject)")[:120]) for sender, subject, ts in items[:50]]
-            m = email.message.EmailMessage()
-            m["From"] = "GenCore Mail <postmaster@%s>" % SITE["PRIMARY_DOMAIN"]
-            m["To"] = rcpt
-            m["Subject"] = "%d message%s held as spam" % (len(items), "" if len(items) == 1 else "s")
-            m["Date"] = email.utils.formatdate(localtime=True)
-            m["Message-ID"] = email.utils.make_msgid(domain=host)
-            m["Auto-Submitted"] = "auto-generated"
-            m.set_content("The mail server refused these messages as spam and kept a copy for %s days:\n\n%s\n%s\n"
-                          "If one of them is mail you expected, open GenCore Mail (https://%s/app-next/), then Settings > "
-                          "Quarantine, and choose Deliver to inbox. Otherwise there is nothing to do: they are removed "
-                          "automatically.\n" % (days, "\n".join(lines), "\n(and %d more)\n" % (len(items) - 50) if len(items) > 50 else "", host))
-            with tempfile.NamedTemporaryFile(suffix=".eml") as f:
-                f.write(m.as_bytes())
-                f.flush()
-                try:
-                    deliver(f.name, rcpt)
-                except RuntimeError as e:
-                    print("quarantine digest for %s: %s" % (rcpt, e), file=sys.stderr)
+            if len(items) > 50:
+                lines.append("(and %d more)" % (len(items) - 50))
+            try:
+                notice_send(cur, rcpt, "quarantine", count=len(items), days=days, list="\n".join(lines))
+            except RuntimeError as e:
+                print("quarantine digest for %s: %s" % (rcpt, e), file=sys.stderr)
         cur.execute("REPLACE INTO settings (k, v) VALUES ('quarantine_digest_last', %s)", (str(now),))
     if by:
         print("quarantine: digest sent to %d mailbox(es)" % len(by))

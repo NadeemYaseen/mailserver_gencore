@@ -10,7 +10,7 @@ ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8 PYTHONDONTWRITEBYTECODE=1
 RUN apt-get update && apt-get install -y --no-install-recommends python3 ca-certificates openssl tini \
     && rm -rf /var/lib/apt/lists/*
 COPY config/sbin/gencore-render /usr/local/sbin/gencore-render
-COPY config/python/gencore_site.py config/python/epgeo.py /usr/lib/python3/dist-packages/
+COPY config/python/gencore_site.py config/python/epgeo.py config/python/gencore_notice.py /usr/lib/python3/dist-packages/
 COPY config /usr/share/gencore/config
 COPY docker/defaults.env /usr/share/gencore/docker-defaults.env
 COPY VERSION /usr/share/gencore/VERSION

@@ -1,0 +1,2 @@
+# GenCore quota notices (M-14): tell users when their mailbox fills up
+*/15 * * * * root /usr/local/sbin/gencore-quota-notify run >>/var/log/gencore-quota-notify.log 2>&1

@@ -285,10 +285,29 @@ def app_password_delete(pid: int, request: Request, sa=Depends(account)):
     return {"ok": True}
 
 
+_brand_cache = {"ts": 0.0, "v": None}
+
+
 @app.get(API + "/brand")
 def brand():
-    # public: the sign-in page needs the name before anyone signs in
-    return config.BRAND
+    # public: the sign-in page needs the name before anyone signs in. config.ini [brand] gives the defaults; the
+    # panel's Branding page (emailpanel.branding, M-14) overrides them. Cached for 30 s.
+    if _brand_cache["v"] is not None and time.time() - _brand_cache["ts"] < 30:
+        return _brand_cache["v"]
+    out = dict(config.BRAND)
+    try:
+        rows = {r["k"]: r["v"] for r in db.q("SELECT k, v FROM emailpanel.branding WHERE k IN ('app_name', 'org_name', 'support_email', 'logo', 'color')")}
+    except Exception:  # noqa: BLE001  (migration 0008 not applied, or no grant)
+        rows = {}
+    for k, key in (("app_name", "app"), ("org_name", "org"), ("support_email", "support")):
+        if (rows.get(k) or "").strip():
+            out[key] = rows[k].strip()
+    if (rows.get("logo") or "").startswith("data:image/"):
+        out["logo"] = rows["logo"]
+    if re.fullmatch(r"#[0-9a-fA-F]{6}", rows.get("color") or ""):
+        out["color"] = rows["color"]
+    _brand_cache.update(ts=time.time(), v=out)
+    return out
 
 
 @app.post(API + "/login")

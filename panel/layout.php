@@ -128,6 +128,7 @@ function layout_start(string $title, string $active_page = '', array $opt = []):
           <?= $nav('domainadmin', 'domain-admin.php', 'cog', 'Domain settings') ?>
           <?php if (is_super_admin()): ?><?= $nav('admins', 'admins.php', 'lock', 'Panel admins') ?>
           <?= $nav('backup', 'backup.php', 'archive', 'Backups') ?>
+          <?= $nav('branding', 'branding.php', 'mail', 'Branding & notices') ?>
           <?= $nav('setup', 'setup.php?s=dns', 'check', 'Setup checklist') ?><?php endif; ?>
           <?php endif; ?>
         </ul>

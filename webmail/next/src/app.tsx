@@ -38,7 +38,11 @@ export function App() {
     load();
   }, [load]);
 
-  useEffect(() => { document.title = brand?.app || 'GenCore Mail'; }, [brand]);
+  useEffect(() => {
+    document.title = brand?.app || 'GenCore Mail';
+    // the admin's brand colour (panel -> Branding): buttons and links; dark mode keeps its lighter text colour
+    if (brand?.color) document.documentElement.style.setProperty('--accent', brand.color);
+  }, [brand]);
 
   // toasts
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -186,7 +190,7 @@ function TopBar({ brand, onMenu }: { brand: Brand | null; onMenu: () => void }) 
     <header class="topbar">
       <button class="icon-btn" onClick={onMenu} aria-label="Main menu" title="Main menu"><Icon name="menu" /></button>
       <a class="brand" href="#/mail">
-        <img src={import.meta.env.BASE_URL + 'logo.svg'} alt="" width={30} height={30} />
+        <img src={brand?.logo || import.meta.env.BASE_URL + 'logo.svg'} alt="" width={30} height={30} style={{ objectFit: 'contain' }} />
         <span>{brand?.app || 'GenCore Mail'}</span>
       </a>
       <form class="search" role="search" onSubmit={(e) => { e.preventDefault(); location.hash = href({ view: 'mail', acct: route.acct || me.primary, folder: route.folder, q: q.trim() || undefined }); }}>

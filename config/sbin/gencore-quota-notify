@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""gencore-quota-notify: tell users when their mailbox fills up (roadmap M-14). Cron, every 15 minutes.
+
+Usage comes from vmail.used_quota (Dovecot quota_clone), limits from vmail.mailbox.quota (MB, 0 = unlimited).
+Crossing a level (setting quota_levels, default "80,90,95") puts a notice in the user's inbox (template "quota",
+panel -> Branding & notices); each level is told once and re-armed when usage drops 5 points below it. The highest
+level also raises an alert for the admins. Off with the setting quota_notify = 0.
+
+  gencore-quota-notify run         one round
+  gencore-quota-notify run --dry   show what would be sent
+"""
+import sys
+import time
+
+from gencore_notice import send, settings
+from gencore_site import db_connect
+
+
+def human(n):
+    for unit in ("bytes", "KB", "MB", "GB", "TB"):
+        if n < 1024 or unit == "TB":
+            return ("%d %s" % (n, unit)) if unit == "bytes" else ("%.1f %s" % (n, unit))
+        n /= 1024.0
+
+
+def run(dry=False):
+    conn = db_connect("emailpanel", autocommit=True)
+    with conn.cursor() as cur:
+        st = settings(cur, "quota_notify", "quota_levels")
+        if str(st.get("quota_notify", "1")) == "0":
+            return 0
+        try:
+            levels = sorted({int(x) for x in str(st.get("quota_levels") or "80,90,95").split(",") if 1 <= int(x) <= 100})
+        except ValueError:
+            levels = [80, 90, 95]
+        levels = levels or [80, 90, 95]
+        cur.execute("SELECT m.username, m.name, m.quota, COALESCE(u.bytes, 0) FROM vmail.mailbox m "
+                    "LEFT JOIN vmail.used_quota u ON u.username = m.username WHERE m.active = 1 AND m.quota > 0")
+        boxes = cur.fetchall()
+        cur.execute("SELECT username, level FROM quota_notice")
+        told = dict(cur.fetchall())
+        sent = 0
+        for user, name, quota_mb, used in boxes:
+            limit = int(quota_mb) * 1048576
+            pct = used * 100.0 / limit
+            reached = max([lv for lv in levels if pct >= lv], default=0)
+            before = int(told.get(user, 0))
+            if reached > before:
+                if dry:
+                    print("would tell %s: %d%% (level %d)" % (user, pct, reached))
+                    continue
+                try:
+                    send(cur, user, "quota", name=(name or user.split("@")[0]), email=user, percent=int(pct),
+                         used=human(used), quota=human(limit))
+                except RuntimeError as e:
+                    print("quota notice for %s: %s" % (user, e), file=sys.stderr)
+                    continue
+                cur.execute("REPLACE INTO quota_notice (username, level, ts) VALUES (%s, %s, %s)", (user, reached, int(time.time())))
+                sent += 1
+                if reached == levels[-1]:
+                    cur.execute("INSERT INTO events (ts, kind, dedupe, severity, title, body) VALUES (%s, 'health', %s, 'medium', %s, %s)",
+                                (int(time.time()), ("quota:%s:%d:%s" % (user, reached, time.strftime("%F")))[:190],
+                                 "Mailbox %s is %d%% full" % (user, pct),
+                                 "%s uses %s of %s. When it is full, new mail for it is refused. Raise the quota in the "
+                                 "panel (Mailboxes) or ask the user to clean up." % (user, human(used), human(limit))))
+            elif before and pct < before - 5:
+                rearm = max([lv for lv in levels if pct >= lv], default=0)
+                if not dry:
+                    if rearm:
+                        cur.execute("UPDATE quota_notice SET level = %s WHERE username = %s", (rearm, user))
+                    else:
+                        cur.execute("DELETE FROM quota_notice WHERE username = %s", (user,))
+        if sent:
+            print("quota: %d notice(s) sent" % sent)
+    return 0
+
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2 or sys.argv[1] != "run":
+        print(__doc__, file=sys.stderr)
+        sys.exit(2)
+    sys.exit(run(dry="--dry" in sys.argv))
