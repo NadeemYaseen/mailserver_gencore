@@ -228,34 +228,6 @@ grep -F "<LoginName>$USER1</LoginName>" >/dev/null <<<"$r" || fail "autodiscover
 r=$(wcurl "$W/app/api/mobileconfig?email=$USER1"); grep -F 'com.apple.mail.managed' >/dev/null <<<"$r" || fail "apple profile"
 echo "web ok"
 
-echo "== webmail workers and live updates (S-01)"
-nw=$("${DC[@]}" exec -T webmail sh -c 'for p in /proc/[0-9]*; do tr "\0" " " < $p/cmdline 2>/dev/null; echo; done' | grep -c 'spawn_main' || true)
-[ "$nw" -ge 2 ] || fail "webmail runs $nw worker process(es), expected WEBMAIL_WORKERS=2"
-# sign in inside the webmail container: by now this address has used up nginx's 10 sign-ins a minute
-LJ=$(mktemp)
-CK=$("${DC[@]}" exec -T -e U="$USER2" -e P="$PASS" webmail python3 -c '
-import http.client, json, os
-c = http.client.HTTPConnection("127.0.0.1", 8095, timeout=30)
-c.request("POST", "/app/api/login", body=json.dumps({"email": os.environ["U"], "password": os.environ["P"], "remember": False}),
-          headers={"Content-Type": "application/json", "X-ZM": "1"})
-r = c.getresponse(); r.read()
-print("; ".join(v.split(";", 1)[0] for k, v in r.getheaders() if k.lower() == "set-cookie"))')
-[ -n "$CK" ] || fail "webmail sign-in for the live-update test"
-evpids=()
-for i in 1 2 3 4; do wcurl -N -H "Cookie: $CK" --max-time 60 "$W/app/api/events" >"$LJ.ev$i" 2>/dev/null & evpids+=($!); done
-sleep 8
-subj="live update $(date +%s)"
-printf 'From: %s\r\nTo: %s\r\nSubject: %s\r\n\r\nhello\r\n' "$USER1" "$USER2" "$subj" | "${DC[@]}" exec -T dovecot doveadm save -u "$USER2"
-for _ in $(seq 40); do
-  n=0; for i in 1 2 3 4; do grep -qF "$subj" "$LJ.ev$i" && n=$((n + 1)); done
-  [ "$n" = 4 ] && break; sleep 1
-done
-kill "${evpids[@]}" 2>/dev/null || true; wait "${evpids[@]}" 2>/dev/null || true
-[ "$n" = 4 ] || fail "live update reached $n of 4 open windows: $(head -c 300 "$LJ.ev1")"
-leases=$("${DC[@]}" exec -T redis redis-cli --scan --pattern "gencore:webmail:lead:$USER2" | wc -l)
-[ "$leases" = 1 ] || fail "expected one worker watching $USER2, found $leases leases"
-rm -f "$LJ" "$LJ".ev*
-echo "live updates ok ($nw workers, one IMAP watcher for 4 windows)"
 echo "== controller, scheduled jobs, logs"
 # panel -> controller (HMAC socket) -> postqueue in the postfix container
 q=$("${DC[@]}" exec -T panel php -r 'require "/opt/www/email-admin/controller-lib.php"; echo json_encode(controller_json("tool", ["queue"]));')
@@ -447,7 +419,7 @@ ctl import start | grep -q '"ok":true' || fail "import start: $(ctl import start
 for _ in $(seq 60); do st=$(sql_q "SELECT state FROM emailpanel.import_jobs ORDER BY id DESC LIMIT 1"); [ "$st" = done ] || [ "$st" = failed ] && break; sleep 2; done
 [ "$st" = done ] || fail "import job: $st $(sql_q "SELECT error FROM emailpanel.import_jobs ORDER BY id DESC LIMIT 1")"
 [ -z "$(sql_q "SELECT secret FROM emailpanel.import_jobs ORDER BY id DESC LIMIT 1")" ] || fail "import password not wiped"
-[ "$(sql_q "SELECT copied > 0 FROM emailpanel.import_jobs ORDER BY id DESC LIMIT 1")" = 1 ] || fail "import copied nothing: $(sql_q "SELECT total, copied, folders, error FROM emailpanel.import_jobs ORDER BY id DESC LIMIT 1")"
+[ "$(sql_q "SELECT copied > 0 FROM emailpanel.import_jobs ORDER BY id DESC LIMIT 1")" = 1 ] || fail "import copied nothing: $(sql_q "SELECT total, copied, folders, error FROM emailpanel.import_jobs ORDER BY id DESC LIMIT 1") / $USER2 INBOX: $("${DC[@]}" exec -T dovecot doveadm -f flow fetch -u "$USER2" 'uid hdr.subject' mailbox INBOX | tr '\n' ' ' | head -c 600)"
 echo "import ok"
 # retention (C-09): a policy previews through the controller; the nightly job runs (dry) and skips legal holds
 sql_q "INSERT INTO emailpanel.retention_policies (id, scope, folder, days, created) VALUES (900, '*', 'Junk', 30, UNIX_TIMESTAMP());
@@ -595,6 +567,36 @@ for _ in $(seq 30); do r=$(signed); grep 's=gctest' >/dev/null <<<"$r" && break;
 grep 's=gctest' >/dev/null <<<"$r" || fail "not signed with the new DKIM selector: $(grep -i dkim <<<"$r" | head -3)"
 ctl dkim activate "$DOMAIN" dkim >/dev/null; ctl dkim delete "$DOMAIN" gctest | grep '"ok":true' >/dev/null || fail "dkim delete"
 echo "controller ok"
+
+# after the import test: it adds a message to $USER2's Inbox, which the import test does not expect
+echo "== webmail workers and live updates (S-01)"
+nw=$("${DC[@]}" exec -T webmail sh -c 'for p in /proc/[0-9]*; do tr "\0" " " < $p/cmdline 2>/dev/null; echo; done' | grep -c 'spawn_main' || true)
+[ "$nw" -ge 2 ] || fail "webmail runs $nw worker process(es), expected WEBMAIL_WORKERS=2"
+# sign in inside the webmail container: by now this address has used up nginx's 10 sign-ins a minute
+LJ=$(mktemp)
+CK=$("${DC[@]}" exec -T -e U="$USER2" -e P="$PASS" webmail python3 -c '
+import http.client, json, os
+c = http.client.HTTPConnection("127.0.0.1", 8095, timeout=30)
+c.request("POST", "/app/api/login", body=json.dumps({"email": os.environ["U"], "password": os.environ["P"], "remember": False}),
+          headers={"Content-Type": "application/json", "X-ZM": "1"})
+r = c.getresponse(); r.read()
+print("; ".join(v.split(";", 1)[0] for k, v in r.getheaders() if k.lower() == "set-cookie"))')
+[ -n "$CK" ] || fail "webmail sign-in for the live-update test"
+evpids=()
+for i in 1 2 3 4; do wcurl -N -H "Cookie: $CK" --max-time 60 "https://$HOST/app/api/events" >"$LJ.ev$i" 2>/dev/null & evpids+=($!); done
+sleep 8
+subj="live update $(date +%s)"
+printf 'From: %s\r\nTo: %s\r\nSubject: %s\r\n\r\nhello\r\n' "$USER1" "$USER2" "$subj" | "${DC[@]}" exec -T dovecot doveadm save -u "$USER2"
+for _ in $(seq 40); do
+  n=0; for i in 1 2 3 4; do grep -qF "$subj" "$LJ.ev$i" && n=$((n + 1)); done
+  [ "$n" = 4 ] && break; sleep 1
+done
+kill "${evpids[@]}" 2>/dev/null || true; wait "${evpids[@]}" 2>/dev/null || true
+[ "$n" = 4 ] || fail "live update reached $n of 4 open windows: $(head -c 300 "$LJ.ev1")"
+leases=$("${DC[@]}" exec -T redis redis-cli --scan --pattern "gencore:webmail:lead:$USER2" | wc -l)
+[ "$leases" = 1 ] || fail "expected one worker watching $USER2, found $leases leases"
+rm -f "$LJ" "$LJ".ev*
+echo "live updates ok ($nw workers, one IMAP watcher for 4 windows)"
 
 echo "== guard"
 "${DC[@]}" exec -T guard fail2ban-client status | grep 'postfix, dovecot' >/dev/null || "${DC[@]}" exec -T guard fail2ban-client status | grep 'dovecot' >/dev/null || fail "fail2ban jails"
