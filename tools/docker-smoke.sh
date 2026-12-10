@@ -317,7 +317,9 @@ echo "dlp ok"
 sql_q "INSERT INTO emailpanel.settings (k, v) VALUES ('disclaimer_on','1'), ('disclaimer_text','Smoke disclaimer line'), ('external_tag_on','1'), ('external_tag','[EXT]')
   ON DUPLICATE KEY UPDATE v = VALUES(v)" >/dev/null
 sync_maps
-for _ in $(seq 30); do r=$(signed); grep -q 'Smoke disclaimer line' <<<"$r" && break; sleep 5; done
+outside_mail() { printf 'From: %s\r\nTo: bob@example.net\r\nSubject: disclaimer\r\nMessage-ID: <%s@test>\r\nDate: %s\r\n\r\nhello\r\n' "$USER1" "$RANDOM" "$(date -R)" \
+  | "${DC[@]}" exec -T rspamd rspamc --mime --user "$USER1" --from "$USER1" --rcpt bob@example.net --ip 172.30.0.20; }
+for _ in $(seq 30); do r=$(outside_mail); grep -q 'Smoke disclaimer line' <<<"$r" && break; sleep 5; done
 grep -q 'Smoke disclaimer line' <<<"$r" || fail "no disclaimer on mail sent outside: $(tail -5 <<<"$r")"
 r=$(printf 'From: %s\r\nTo: %s\r\nSubject: inside\r\n\r\nhello\r\n' "$USER1" "$USER2" | "${DC[@]}" exec -T rspamd rspamc --mime --user "$USER1" --from "$USER1" --rcpt "$USER2" --ip 172.30.0.20)
 grep -q 'Smoke disclaimer line' <<<"$r" && fail "disclaimer added to internal mail"
