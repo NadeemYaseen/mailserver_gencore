@@ -35,6 +35,7 @@ GENCORE_PROJECT=$GENCORE_PROJECT
 1-59/2 * * * * root email-panel-indexer >>/proc/1/fd/1 2>&1
 * * * * * root gencore-ratelimit-sync >>/proc/1/fd/1 2>&1
 * * * * * root gencore-quarantine run >>/proc/1/fd/1 2>&1
+* * * * * root gencore-watchdog run >>/proc/1/fd/1 2>&1
 0 7 * * * root gencore-quarantine digest >>/proc/1/fd/1 2>&1
 0 9 * * 1 root gencore-in -u www-data panel php /opt/www/email-admin/report-cli.php >>/proc/1/fd/1 2>&1
 7 * * * * root gencore-in -u www-data panel php /opt/www/email-admin/usage-cli.php >/dev/null 2>&1

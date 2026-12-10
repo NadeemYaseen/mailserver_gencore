@@ -1,0 +1,126 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# gencore-watchdog: GenCore's watchdog (roadmap M-15). Cron, every minute.
+#  1. Probes what users see: SMTP (25 and 587), IMAP (143), HTTPS (443). A probe that fails twice in a row raises a
+#     high alert (panel -> Alerts); recovery raises an info alert.
+#  2. Server mode: a core service that has stopped is restarted (setting watchdog_restart, default on), at most 3 times
+#     an hour per service; then it is left alone and alerted. In Docker, compose's restart policy does this.
+#  3. Heartbeat: if the setting watchdog_ping_url is set (for example a healthchecks.io or Uptime Kuma push URL), it is
+#     fetched when everything is fine and URL/fail when not, so an outside service notices a dead or silent server.
+#
+#   gencore-watchdog run      one round (cron)
+#   gencore-watchdog status   last round as JSON (panel)
+set -euo pipefail
+umask 077
+
+STATE=/var/lib/gencore/watchdog.json
+if [ -n "${GENCORE_PROJECT:-}" ] || [ -s /run/gencore-project ]; then MODE=docker; else MODE=server; fi
+if [ "$MODE" = docker ]; then
+  PROBES=("smtp postfix 25" "submission postfix 587" "imap dovecot 143" "https web 443")
+else
+  PROBES=("smtp 127.0.0.1 25" "submission 127.0.0.1 587" "imap 127.0.0.1 143" "https 127.0.0.1 443")
+fi
+SERVICES=(postfix dovecot rspamd redis-server mariadb nginx php8.4-fpm clamav-daemon zcom-mail gencore-controller)
+
+setting() { mariadb -N -B emailpanel -e "SELECT v FROM settings WHERE k = '$1'" 2>/dev/null | head -1; }
+event() {   # SEVERITY DEDUPE TITLE BODY
+  local d=${2//\'/\\\'} t=${3//\'/\\\'} b=${4//\'/\\\'}
+  mariadb emailpanel -e "INSERT INTO events (ts, kind, dedupe, severity, title, body) VALUES (UNIX_TIMESTAMP(), 'health', '$d', '$1', '$t', '$b')" 2>/dev/null || true
+}
+host_() { sed -n 's/^HOSTNAME=//p' /etc/gencore/site.conf 2>/dev/null | tail -1 || true; }
+
+probe() {   # NAME HOST PORT -> 0 if the service answers like itself
+  local name=$1 h=$2 p=$3
+  case "$name" in
+    https) curl -ksS -o /dev/null -m 10 "https://$h:$p/" ;;
+    *) python3 - "$h" "$p" "$name" <<'PY'
+import socket, sys
+h, p, name = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+s = socket.create_connection((h, p), timeout=10); s.settimeout(10)
+b = s.recv(200).decode("latin-1")
+s.close()
+sys.exit(0 if b.startswith("220" if name in ("smtp", "submission") else "* OK") else 1)
+PY
+    ;;
+  esac
+}
+
+cmd_run() {
+  mkdir -p "$(dirname "$STATE")"
+  local prev; prev=$(cat "$STATE" 2>/dev/null || echo '{}')
+  local results=() bad=() n h p
+  for x in "${PROBES[@]}"; do
+    read -r n h p <<<"$x"
+    if probe "$n" "$h" "$p" >/dev/null 2>&1; then results+=("$n=ok"); else results+=("$n=fail"); bad+=("$n"); fi
+  done
+  local restarted=()
+  if [ "$MODE" = server ] && [ "$(setting watchdog_restart)" != 0 ]; then
+    for s in "${SERVICES[@]}"; do
+      systemctl list-unit-files "$s.service" >/dev/null 2>&1 || continue
+      systemctl cat "$s.service" >/dev/null 2>&1 || continue
+      [ "$(systemctl is-enabled "$s" 2>/dev/null)" = enabled ] || continue
+      local st; st=$(systemctl is-active "$s" 2>/dev/null || true)
+      case "$st" in active|activating|reloading) continue;; esac
+      restarted+=("$s")
+    done
+  fi
+  python3 - "$STATE" "$prev" "$MODE" "${#restarted[@]}" "${restarted[@]}" -- "${results[@]}" <<'PY' > "$STATE.tmp"
+import json, sys, time
+state_file, prev, mode, nr = sys.argv[1], json.loads(sys.argv[2] or "{}"), sys.argv[3], int(sys.argv[4])
+rest = sys.argv[5:5 + nr]; results = sys.argv[5 + nr + 1:]
+now = int(time.time())
+out = {"ts": now, "mode": mode, "probes": {}, "restarts": prev.get("restarts", {}), "restart_now": [], "gave_up": []}
+for r in results:
+    n, v = r.split("=")
+    fails = (prev.get("probes", {}).get(n, {}).get("fails", 0) + 1) if v == "fail" else 0
+    out["probes"][n] = {"ok": v == "ok", "fails": fails}
+for s in rest:
+    hist = [t for t in out["restarts"].get(s, []) if now - t < 3600]
+    if len(hist) < 3:
+        hist.append(now); out["restart_now"].append(s)
+    else:
+        out["gave_up"].append(s)
+    out["restarts"][s] = hist
+out["restarts"] = {k: [t for t in v if now - t < 3600] for k, v in out["restarts"].items() if any(now - t < 3600 for t in v)}
+print(json.dumps(out))
+PY
+  mv "$STATE.tmp" "$STATE"
+  local hostn; hostn=$(host_)
+  # restarts
+  for s in $(python3 -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1]))["restart_now"]))' "$STATE"); do
+    if systemctl restart "$s" 2>/dev/null; then
+      event medium "wd:restart:$s:$(date +%F-%H)" "Watchdog restarted $s" "$s had stopped on $hostn; the watchdog started it again. Check the log: journalctl -u $s"
+    else
+      event high "wd:restartfail:$s:$(date +%F-%H)" "Watchdog could not restart $s" "systemctl restart $s failed on $hostn."
+    fi
+  done
+  for s in $(python3 -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1]))["gave_up"]))' "$STATE"); do
+    event high "wd:gaveup:$s:$(date +%F-%H)" "$s keeps stopping" "$s stopped 3 times within an hour on $hostn. The watchdog no longer restarts it; please look at journalctl -u $s."
+  done
+  # probe alerts: on the second failure in a row, and on recovery
+  python3 - "$STATE" "$prev" <<'PY' | while IFS=$'\t' read -r sev key title body; do event "$sev" "$key" "$title" "$body"; done
+import json, sys
+cur = json.load(open(sys.argv[1])); prev = json.loads(sys.argv[2] or "{}").get("probes", {})
+for n, v in cur["probes"].items():
+    was = prev.get(n, {}).get("fails", 0)
+    if v["fails"] == 2:
+        print("high\twd:probe:%s:%d\t%s does not answer\tThe watchdog could not reach %s twice in a row. Mail may not be flowing." % (n, cur["ts"] // 600, n.upper(), n.upper()))
+    elif v["ok"] and was >= 2:
+        print("info\twd:up:%s:%d\t%s answers again\t%s is back after %d failed checks." % (n, cur["ts"] // 600, n.upper(), n.upper(), was))
+PY
+  # heartbeat
+  local url; url=$(setting watchdog_ping_url)
+  if [[ "$url" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~/%-]*)?$ ]]; then
+    local all_ok=1
+    python3 -c 'import json,sys; sys.exit(0 if all(v["fails"] < 2 for v in json.load(open(sys.argv[1]))["probes"].values()) else 1)' "$STATE" || all_ok=0
+    if [ $all_ok = 1 ]; then curl -fsS -m 10 --retry 2 -o /dev/null "$url" || true
+    else curl -fsS -m 10 --retry 2 -o /dev/null "${url%/}/fail" || true; fi
+  fi
+  [ ${#bad[@]} -eq 0 ] || echo "watchdog: not answering: ${bad[*]}"
+}
+
+case "${1:-}" in
+  run) cmd_run;;
+  status) if [ -s "$STATE" ]; then cat "$STATE"; else echo '{"ts": 0}'; fi;;
+  *) sed -n '3,14p' "$0" >&2; exit 2;;
+esac

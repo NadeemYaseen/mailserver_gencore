@@ -1,0 +1,2 @@
+# GenCore watchdog (M-15): probes SMTP/IMAP/HTTPS, restarts stopped core services, external heartbeat
+* * * * * root /usr/local/sbin/gencore-watchdog run >>/var/log/gencore-watchdog.log 2>&1

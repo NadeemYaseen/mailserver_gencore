@@ -7,6 +7,7 @@
 require_once __DIR__ . '/functions.php';
 require_once __DIR__ . '/layout.php';
 require_once __DIR__ . '/ext-lib.php';
+require_once __DIR__ . '/controller-lib.php';
 require_auth();
 
 const RULES = [
@@ -48,6 +49,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             flash('success', 'Alert settings saved.');
         }
+    } elseif ($act === 'watchdog') {   // M-15
+        $url = trim((string)($_POST['ping_url'] ?? ''));
+        if ($url !== '' && !preg_match('~^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._\~/%-]*)?$~', $url)) {
+            flash('danger', 'The heartbeat URL must be a plain https:// address (no query string).');
+        } else {
+            ep_setting_set('watchdog_ping_url', $url);
+            ep_setting_set('watchdog_restart', !empty($_POST['restart']) ? '1' : '0');
+            audit('watchdog', SITE_HOST, ['ping' => $url !== '', 'restart' => !empty($_POST['restart'])], 'ok', 'Watchdog settings saved');
+            flash('success', 'Watchdog settings saved.');
+        }
     } elseif ($act === 'test') {
         alert_event('test', 'info', 'Test alert from the GenCore Admin', 'If you can read this, alerts reach you. Sent by ' . current_user() . ' from ' . client_ip() . '.', 'test:' . time());
         $r = tool_exec(['alerts-run']);
@@ -60,6 +71,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $recent = ep_db()->query('SELECT ts, kind, severity, title, body, sent, sent_ts FROM events ORDER BY id DESC LIMIT 60')->fetchAll();
 $tok_set = ep_setting('tg_token') !== '';
 $last_run = (int)ep_setting('last_run', '0');
+$wd = controller_json('watchdog', ['status']);
 
 layout_start('Alerts', 'alerts');
 ext_styles();
@@ -92,6 +104,24 @@ $sev = ['high' => 'badge-off', 'medium' => 'badge-neutral', 'info' => 'badge-ok'
     <?php endforeach; ?>
     </div>
     <p class="x-hint">The same alert is not repeated within an hour. Checks run every 2 minutes.</p>
+    <div class="form-actions" style="margin-top:12px"><button class="btn btn-primary" type="submit">Save</button></div>
+</form>
+
+<form method="post" class="card">
+    <?= csrf_field() ?><input type="hidden" name="action" value="watchdog">
+    <h2 class="card-title">Watchdog</h2>
+    <p class="x-small">Every minute the server checks that it answers like a mail server should: sending (SMTP), apps (IMAP) and the web. Two failed checks in a row raise a high alert.</p>
+    <?php if (!empty($wd['ts'])): ?>
+    <p><?php foreach (($wd['probes'] ?? []) as $n => $p): ?><span class="badge <?= $p['ok'] ? 'badge-ok' : 'badge-off' ?>" style="margin-right:6px"><?= h(strtoupper($n)) ?> <?= $p['ok'] ? 'answers' : 'not answering' ?></span><?php endforeach; ?>
+      <span class="x-hint">checked <?= h(fmt_ago((int)$wd['ts'])) ?></span></p>
+    <?php if (!empty($wd['restarts'])): ?><p class="x-small">Restarted in the last hour: <?= h(implode(', ', array_map(fn($k, $v) => $k . ' (' . count($v) . '×)', array_keys($wd['restarts']), $wd['restarts']))) ?></p><?php endif; ?>
+    <?php else: ?><div class="alert alert-warning">The watchdog has not run yet (cron <span class="mono">gencore-watchdog</span>).</div><?php endif; ?>
+    <?php if (($wd['mode'] ?? 'server') === 'server'): ?>
+    <label class="x-small"><input type="checkbox" name="restart" value="1" <?= ep_setting('watchdog_restart', '1') !== '0' ? 'checked' : '' ?>> Restart a mail service that has stopped (at most 3 times an hour, each one alerted)</label>
+    <?php endif; ?>
+    <div class="field" style="margin-top:10px"><label for="wdp">Heartbeat URL (optional)</label>
+      <input id="wdp" type="url" name="ping_url" value="<?= h(ep_setting('watchdog_ping_url')) ?>" placeholder="https://hc-ping.com/your-check-id" style="width:100%">
+      <small class="x-hint">A dead server cannot send alerts. Give an outside service such as healthchecks.io or Uptime Kuma (push monitor) a check, and paste its URL here: the server calls it every minute while all is well and <span class="mono">URL/fail</span> when not, so you are told when the calls stop.</small></div>
     <div class="form-actions" style="margin-top:12px"><button class="btn btn-primary" type="submit">Save</button></div>
 </form>
 

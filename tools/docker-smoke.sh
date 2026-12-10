@@ -254,6 +254,8 @@ r=$(scan friend@friend.test "$USER1"); grep -E 'Score: .* / 42' >/dev/null <<<"$
 sql_q "DELETE FROM emailpanel.spam_settings" >/dev/null; sync_maps
 ctl spam stat | grep '"ok": *true' >/dev/null || fail "spam stat: $(ctl spam stat)"
 "${DC[@]}" exec -T controller rclone version >/dev/null || fail "rclone missing in the controller (off-site backups)"
+"${DC[@]}" exec -T controller gencore-watchdog run || fail "watchdog: a probe failed on a healthy stack"
+ctl watchdog status | grep -q '"imap": *{"ok": *true' || fail "watchdog status: $(ctl watchdog status)"
 ctl backup offsite-set none | grep '"ok": *true' >/dev/null || fail "backup offsite-set none: $(ctl backup offsite-set none)"
 # quarantine (M-01): a message refused for its score is kept; panel preview; the user's release request delivers it
 sql_q "INSERT INTO emailpanel.spam_settings (owner, junk_score, reject_score) VALUES ('$USER2', 0.2, 0.5)" >/dev/null

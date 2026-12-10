@@ -105,7 +105,7 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 | M-12 | Olefy macro scanning | Dev | S |
 | M-13 | ~~Spam learning from Junk / Not junk (imapsieve → rspamc)~~ ✅ Dovecot imapsieve: copy/move into Junk = spam, out of Junk (not to Trash) = ham → `gencore-learn` → Rspamd controller (Docker: trusts only the Dovecot address); works from every IMAP client. Panel → Spam filter shows learned counts. CI moves messages and checks the Bayes counters. **Dev server:** needs the Dovecot config block (reload, owner to approve) | Dev | S |
 | M-14 | Quota notifications, forwarding hosts, branding page, templates, system mail | Dev | L |
-| M-15 | Watchdog service + alerts; `/dav` public behind guard | Dev | M |
+| M-15 | ~~Watchdog service + alerts; `/dav` public behind guard~~ ✅ `gencore-watchdog` (cron, every minute): probes SMTP 25/587, IMAP, HTTPS (alert after 2 failures, recovery note); server mode restarts a stopped core service (max 3/h, then "keeps stopping" alert; Docker: compose restart policy); optional heartbeat URL (healthchecks.io / Uptime Kuma push, `/fail` on trouble). Panel → Alerts "Watchdog" card. `/dav`: public with fail2ban jail `gencore-dav` (live since 2026-12-09, Docker guard jail). **Dev server:** auto-restart off (`watchdog_restart=0`) until the owner agrees | Dev | M |
 | M-16 | ~~Wow: command palette (Ctrl+K), skeleton loaders~~ ✅ panel search = command palette (Ctrl+K / ⌘K or `/`): every sidebar page + quick actions, then mailboxes/domains/mail log; webmail skeleton loaders (lists, reader, folders, new settings sections) | Dev | M |
 
 ## v0.4: DLP & compliance (Jun–Jul 2027)

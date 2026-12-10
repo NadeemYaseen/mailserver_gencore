@@ -110,7 +110,7 @@ COPY docker/images/init/entrypoint.sh /entrypoint.sh
 FROM docker:27-cli AS docker-cli
 FROM base AS controller
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      python3-pymysql cron logrotate mariadb-client mariadb-client-compat whois dnsutils procps zstd gnupg redis-tools rclone \
+      python3-pymysql cron logrotate mariadb-client mariadb-client-compat whois dnsutils procps zstd gnupg redis-tools rclone curl \
     && rm -rf /var/lib/apt/lists/* && rm -f /etc/cron.d/* /etc/cron.daily/*
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
 COPY config/sbin/ /usr/local/sbin/
