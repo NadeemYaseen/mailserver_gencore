@@ -26,8 +26,8 @@ fi
 # limits map: written by the cron container through the shared volume; an empty map means defaults only
 install -d /var/lib/gencore/maps
 for m in gencore_limits gencore_lists gencore_spam; do   # sending limits; allow/block lists (M-02); spam thresholds (M-03)
-  touch "/var/lib/gencore/maps/$m.map"
-  ln -sfn "/var/lib/gencore/maps/$m.map" "/etc/rspamd/local.d/$m.map"
+  touch "/var/lib/gencore/maps/$m.map"      # the plugins read them here (see their MAP)
+  rm -f "/etc/rspamd/local.d/$m.map"        # old symlinks: not re-read after the file is replaced
 done
 install -d -o _rspamd -g _rspamd /var/lib/rspamd /var/lib/rspamd/dkim
 [ -f /var/lib/rspamd/dkim/selectors.map ] || echo '# domain selector (gencore-dkim)' > /var/lib/rspamd/dkim/selectors.map

@@ -13,7 +13,10 @@
 
 local rspamd_logger = require "rspamd_logger"
 local N = 'gencore_spam'
-local MAP = '/etc/rspamd/local.d/gencore_spam.map'
+-- Docker: the controller writes the map into the shared folder /var/lib/gencore/maps; read it there directly (a
+-- symlink in local.d is not re-read after the file is replaced). Single server: next to the Rspamd config.
+local MAP = require('rspamd_util').file_exists('/var/lib/gencore/maps') and '/var/lib/gencore/maps/gencore_spam.map'
+  or '/etc/rspamd/local.d/gencore_spam.map'
 
 local by_owner = {}   -- owner -> { junk = n|nil, reject = n|nil }
 

@@ -13,7 +13,10 @@ local rspamd_logger = require "rspamd_logger"
 local lua_redis = require "lua_redis"
 local rspamd_util = require "rspamd_util"
 local N = 'gencore_limits'
-local MAP = '/etc/rspamd/local.d/gencore_limits.map'
+-- Docker: the controller writes the map into the shared folder /var/lib/gencore/maps; read it there directly (a
+-- symlink in local.d is not re-read after the file is replaced). Single server: next to the Rspamd config.
+local MAP = require('rspamd_util').file_exists('/var/lib/gencore/maps') and '/var/lib/gencore/maps/gencore_limits.map'
+  or '/etc/rspamd/local.d/gencore_limits.map'
 
 local rules = {}
 local redis_params = lua_redis.parse_redis_server(N) or lua_redis.parse_redis_server('ratelimit')
