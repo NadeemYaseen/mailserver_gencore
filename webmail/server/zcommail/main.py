@@ -1007,11 +1007,18 @@ async def live(request: Request, s=Depends(session)):
     subs = [events.subscribe(s, a, push) for a in s.accounts]
 
     async def gen():
+        checked = time.time()
         try:
             yield "retry: 5000\n\n"
             while True:
                 if await request.is_disconnected():
                     break
+                # sign-out, a password change or a removed account may have been handled by another worker
+                if time.time() - checked >= 60:
+                    checked = time.time()
+                    now = await asyncio.to_thread(auth.accounts_now, s.id)
+                    if now is None or now != set(s.accounts):
+                        break            # the app reconnects (retry) with the current sign-in, or not at all
                 try:
                     ev = await asyncio.wait_for(q.get(), 20)
                     yield "data: %s\n\n" % json.dumps(ev)

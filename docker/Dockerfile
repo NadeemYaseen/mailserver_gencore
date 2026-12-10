@@ -80,7 +80,7 @@ FROM base AS webmail
 RUN apt-get update && apt-get install -y --no-install-recommends \
       python3-fastapi python3-uvicorn python3-pymysql python3-cryptography python3-http-ece python3-py-vapid \
       python3-imapclient python3-icalendar python3-recurring-ical-events python3-vobject python3-nh3 python3-argon2 \
-      python3-pydantic python3-starlette python3-multipart qrencode \
+      python3-pydantic python3-starlette python3-multipart python3-redis qrencode \
     && rm -rf /var/lib/apt/lists/*
 COPY webmail/server/zcommail /opt/gencore/webmail/zcommail
 COPY docker/images/webmail/entrypoint.sh /entrypoint.sh

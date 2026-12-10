@@ -120,7 +120,7 @@ services:
     environment: { GENCORE_SERVICE: webmail, GENCORE_VAPID_DIR: /var/lib/gencore/vapid }
     volumes: [webmail-data:/var/lib/zcom-mail, vapid:/var/lib/gencore/vapid:ro, certs:/etc/gencore/tls:ro, logs:/var/log]
     networks: { gencore: { ipv4_address: 172.30.0.20 } }
-    depends_on: { init: { condition: service_completed_successfully }, dovecot: { condition: service_started } }
+    depends_on: { init: { condition: service_completed_successfully }, dovecot: { condition: service_started }, redis: { condition: service_healthy } }
 
   panel:
     <<: *common

@@ -125,12 +125,18 @@ def _deliver(r):
     return refused
 
 
+STUCK = 600   # a send claimed this long ago without an outcome was cut off by a restart: try it again
+
+
 def _worker():
     while True:
         try:
             now = int(time.time())
+            db.run("UPDATE scheduled SET status='pending', sent_at=NULL WHERE status='sending' AND (sent_at IS NULL OR sent_at < %s)",
+                   (now - STUCK,))
             for r in db.q("SELECT * FROM scheduled WHERE status='pending' AND send_at<=%s ORDER BY send_at LIMIT 20", (now,)):
-                if not db.run("UPDATE scheduled SET status='sending' WHERE id=%s AND status='pending'", (r["id"],)):
+                # the claim is atomic, so with several webmail workers each message is sent once; sent_at = claimed at
+                if not db.run("UPDATE scheduled SET status='sending', sent_at=%s WHERE id=%s AND status='pending'", (now, r["id"])):
                     continue
                 try:
                     refused = _deliver(r)
@@ -145,5 +151,4 @@ def _worker():
 
 def start():
     os.makedirs(DIR, mode=0o700, exist_ok=True)
-    db.run("UPDATE scheduled SET status='pending' WHERE status='sending'")   # interrupted by a restart
     threading.Thread(target=_worker, daemon=True, name="send-later").start()

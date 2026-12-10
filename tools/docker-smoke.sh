@@ -227,6 +227,27 @@ r=$(wcurl -X POST --data "<Autodiscover><Request><EMailAddress>$USER1</EMailAddr
 grep -F "<LoginName>$USER1</LoginName>" >/dev/null <<<"$r" || fail "autodiscover: $r"
 r=$(wcurl "$W/app/api/mobileconfig?email=$USER1"); grep -F 'com.apple.mail.managed' >/dev/null <<<"$r" || fail "apple profile"
 echo "web ok"
+
+echo "== webmail workers and live updates (S-01)"
+nw=$("${DC[@]}" exec -T webmail sh -c 'for p in /proc/[0-9]*; do tr "\0" " " < $p/cmdline 2>/dev/null; echo; done' | grep -c 'spawn_main' || true)
+[ "$nw" -ge 2 ] || fail "webmail runs $nw worker process(es), expected WEBMAIL_WORKERS=2"
+LJ=$(mktemp); wcurl -c "$LJ" -o /dev/null -X POST -H 'X-ZM: 1' -H 'Content-Type: application/json' \
+  -d "{\"email\":\"$USER2\",\"password\":\"$PASS\",\"remember\":false}" "$W/app/api/login"
+evpids=()
+for i in 1 2 3 4; do wcurl -N -b "$LJ" --max-time 60 "$W/app/api/events" >"$LJ.ev$i" 2>/dev/null & evpids+=($!); done
+sleep 8
+subj="live update $(date +%s)"
+printf 'From: %s\r\nTo: %s\r\nSubject: %s\r\n\r\nhello\r\n' "$USER1" "$USER2" "$subj" | "${DC[@]}" exec -T dovecot doveadm save -u "$USER2"
+for _ in $(seq 40); do
+  n=0; for i in 1 2 3 4; do grep -qF "$subj" "$LJ.ev$i" && n=$((n + 1)); done
+  [ "$n" = 4 ] && break; sleep 1
+done
+kill "${evpids[@]}" 2>/dev/null || true; wait "${evpids[@]}" 2>/dev/null || true
+[ "$n" = 4 ] || fail "live update reached $n of 4 open windows: $(head -c 300 "$LJ.ev1")"
+leases=$("${DC[@]}" exec -T redis redis-cli --scan --pattern "gencore:webmail:lead:$USER2" | wc -l)
+[ "$leases" = 1 ] || fail "expected one worker watching $USER2, found $leases leases"
+rm -f "$LJ" "$LJ".ev*
+echo "live updates ok ($nw workers, one IMAP watcher for 4 windows)"
 echo "== controller, scheduled jobs, logs"
 # panel -> controller (HMAC socket) -> postqueue in the postfix container
 q=$("${DC[@]}" exec -T panel php -r 'require "/opt/www/email-admin/controller-lib.php"; echo json_encode(controller_json("tool", ["queue"]));')

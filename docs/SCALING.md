@@ -24,6 +24,7 @@ and the full-text index (Flatcurve) adds about 10 % on top of the mail.
 | `POSTFIX_PROCESS_LIMIT` | 150 | 250 | 400 | SMTP processes per service (incoming, outgoing, cleanup) |
 | `DB_BUFFER_POOL` | 512M | 4G | 8G | MariaDB cache: about a quarter of the RAM |
 | `DB_MAX_CONNECTIONS` | 400 | 600 | 1000 | MariaDB connections (Postfix goes through `proxymap`, so few) |
+| `WEBMAIL_WORKERS` | 2 | 4 | 8 | Webmail API processes; about one per two vCPU. Live updates are shared through Redis (`GENCORE_REDIS`) |
 
 Fixed settings that already help at this size:
 
@@ -32,8 +33,11 @@ Fixed settings that already help at this size:
   run in high-performance mode (`restart_request_count = unlimited`).
 - **Postfix:** every SQL map is read through `proxymap` (one shared connection pool).
 - **Rspamd:** Bayes, rate limits and the allow/block lists live in Redis; maps are files reloaded every 30 s.
-- **Webmail:** one worker process. It holds IMAP connections per signed-in user; above about 500 concurrent webmail
-  users, multi-worker mode (roadmap S-01) is needed.
+- **Webmail:** several worker processes (`WEBMAIL_WORKERS`). Sign-ins, lockouts and scheduled mail are in the
+  database, so any worker serves any request. Live updates: one worker per mailbox holds the IMAP IDLE connection (a
+  lease in Redis) and publishes new-mail events; every worker passes them to its own open windows, so a person with
+  five tabs still costs one IDLE connection. Streams re-check the sign-in every minute, so a sign-out or password
+  change on one worker closes the others' streams too.
 
 ## Operating system (the Docker host)
 

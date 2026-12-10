@@ -31,3 +31,8 @@ full_guide = no
 [dav]
 host = __DAV_HOST__
 port = 5232
+
+[live]
+# Redis for live updates shared by several webmail workers (S-01); empty = each worker on its own.
+# Docker sets GENCORE_REDIS instead.
+redis =

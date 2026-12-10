@@ -28,6 +28,8 @@ SMTP_PORT = int(get("mail", "smtp_port", "587"))
 # scheduled mail is handed to Postfix unauthenticated from a trusted network (mynetworks)
 RELAY_HOST = get("mail", "relay_host", "127.0.0.1")
 RELAY_PORT = int(get("mail", "relay_port", "25"))
+# Redis for live updates across several webmail workers (S-01); empty = each worker on its own
+REDIS_URL = os.environ.get("GENCORE_REDIS") or get("live", "redis", "")
 SIEVE_HOST = get("mail", "sieve_host", "127.0.0.1")
 SIEVE_PORT = int(get("mail", "sieve_port", "4190"))
 DAV_HOST = get("dav", "host", "127.0.0.1")

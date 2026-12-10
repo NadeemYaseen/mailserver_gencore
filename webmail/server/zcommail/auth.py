@@ -145,6 +145,13 @@ def destroy(s):
     db.run("DELETE FROM sessions WHERE id=%s", (s.id,))
 
 
+def accounts_now(session_id):
+    """The sign-in's mailboxes as stored now, or None when it has ended (signed out, expired, revoked)."""
+    if not db.one("SELECT 1 AS ok FROM sessions WHERE id=%s AND expires>%s", (session_id, int(time.time()))):
+        return None
+    return {r["email"] for r in db.q("SELECT email FROM session_accounts WHERE session_id=%s", (session_id,))}
+
+
 def purge_expired():
     now = int(time.time())
     db.run("DELETE sa FROM session_accounts sa JOIN sessions s ON s.id=sa.session_id WHERE s.expires<=%s", (now,))
