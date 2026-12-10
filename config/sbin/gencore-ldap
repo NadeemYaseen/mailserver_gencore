@@ -266,8 +266,20 @@ def render(s):
     return head + "\n".join(lines) + "\n"
 
 
+def included_now():
+    """Does Dovecot read gencore.d/? Recorded for the panel, which cannot read dovecot.conf (it holds a password)."""
+    try:
+        inc = DOCKER or "gencore.d/" in open(MAIN_CONF).read()
+    except OSError:
+        inc = False
+    if get_raw("ldap_included") != ("1" if inc else "0"):
+        set_setting("ldap_included", "1" if inc else "0")
+    return inc
+
+
 def apply(s, if_changed=False):
     text = render(s)
+    included = included_now()
     d = os.path.dirname(INCLUDE)
     old = None
     if os.path.exists(INCLUDE):
@@ -281,7 +293,6 @@ def apply(s, if_changed=False):
     with os.fdopen(fd, "w") as f:
         f.write(text)
     os.replace(tmp, INCLUDE)
-    included = DOCKER or "gencore.d/" in open(MAIN_CONF).read()
     if not included:
         return {"ok": True, "on": s["ldap_on"] == "1", "included": False}
     r = dovecot(["doveconf", "-n"])

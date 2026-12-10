@@ -80,7 +80,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     header('Location: directory.php#result'); exit;
 }
 
-$included = getenv('GENCORE_SERVICE') || str_contains((string)@file_get_contents('/etc/dovecot/dovecot.conf'), 'gencore.d/');
+// dovecot.conf is not readable here (it holds a password): gencore-ldap records it (cron, every 5 minutes)
+$included = getenv('GENCORE_SERVICE') || ep_setting('ldap_included', '0') === '1';
 $last = json_decode(ep_setting('ldap_last_sync', '{}'), true) ?: [];
 try { $ndir = (int)db()->query("SELECT COUNT(*) FROM mailbox WHERE auth_source = 'ldap'")->fetchColumn(); }
 catch (PDOException $e) { $ndir = null; }
