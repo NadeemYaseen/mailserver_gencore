@@ -79,6 +79,10 @@ function rpt_data(int $from, int $to): array {
     $d['rep'] = rep_refusals($from, $to);
     $d['rep_prev'] = rep_refusals($from - ($to - $from), $from, 1)['n'];
     $d['dmarc'] = dmarc_summary($from, $to);
+    // data protection (v0.4 C-05): incidents per rule this period
+    try {
+        $d['dlp'] = $q('SELECT rule_name, COUNT(*) n, SUM(mode = "block") b, SUM(mode = "junk") j, SUM(reviewed = 0) open FROM dlp_incidents WHERE ts >= ? AND ts < ? GROUP BY rule_name ORDER BY n DESC LIMIT 10', [$from, $to])->fetchAll();
+    } catch (PDOException $e) { $d['dlp'] = []; }
     $d['dmarc_prev'] = dmarc_summary($from - ($to - $from), $from);
     $d['changes'] = $q("SELECT admin, COUNT(*) n FROM audit_log WHERE ts >= FROM_UNIXTIME(?) AND ts < FROM_UNIXTIME(?) AND admin NOT IN ('', 'render-test')
         AND action NOT IN ('login', 'logout', 'login-failed', 'export-csv') GROUP BY admin ORDER BY n DESC", [$from, $to])->fetchAll(PDO::FETCH_KEY_PAIR);
@@ -208,6 +212,10 @@ function rpt_build(string $mode = 'week'): array {
     } else {
         $dmarccard = '<div style="font-size:13px;color:#667382">No DMARC reports arrived for this week.</div>';
     }
+    $dlpcard = $d['dlp']
+        ? $tbl(['Rule', 'Found', 'Stopped', 'Not reviewed'], array_map(fn($r) => [$e($r['rule_name']), $n($r['n']), $n((int)$r['b'] + (int)$r['j']), $n($r['open'])], $d['dlp']), [1 => 'right', 2 => 'right', 3 => 'right'])
+          . '<div style="font-size:12px;color:#667382;margin-top:8px">Details and a CSV export: Mail flow › Data protection › Incidents.</div>'
+        : '<div style="font-size:13px;color:#667382">No data protection rule or attachment policy matched this week.</div>';
     $doms = $tbl(['Domain', 'Active', 'Disabled', 'Storage'], array_map(fn($x) => [$e($x['domain']), $n($x['active_n']), $n((int)$x['total'] - (int)$x['active_n']), $e(fmt_size((int)$x['bytes']))], $d['domains']), [1 => 'right', 2 => 'right', 3 => 'right']);
     $big = $tbl(['Largest mailboxes', 'Storage'], array_map(fn($x) => [$e($x['username']) . ((int)$x['active'] ? '' : ' <span style="color:#d63939">(disabled)</span>'), $e(fmt_size((int)$x['bytes']))], $d['largest']), [1 => 'right']);
     $hs = $d['house'];
@@ -237,6 +245,7 @@ function rpt_build(string $mode = 'week'): array {
           . $card('Who sent and received the most', $bursts . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td width="50%" valign="top" style="padding-right:8px">' . $senders . '</td><td width="50%" valign="top" style="padding-left:8px">' . $rcpts . '</td></tr></table>')
           . $card('Sender reputation', $repcard)
           . $card('DMARC: mail sent in your name', $dmarccard)
+          . $card('Data protection', $dlpcard)
           . $card('Password attacks', '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td valign="top" style="padding:0 0 12px">' . $targets . '</td></tr><tr><td valign="top">' . $attack . '</td></tr></table>')
           . $card('Alerts this week', $evs)
           . $card('Mailboxes and storage', $doms . '<div style="height:10px"></div>' . $big)
@@ -259,6 +268,7 @@ function rpt_build(string $mode = 'week'): array {
     $text = "Weekly mail report - $label\n\n" . $status[2] . "\n\n"
           . "Received {$n($c['in'])} | Sent out {$n($c['out'])} | Refused {$n($c['rej'])} | Bounced {$n($c['bnc'])}\n"
           . "Sign-ins {$n($c['ok'])} ({$n($c['users'])} people) | Failed {$n($c['bad'])} from {$n($c['ips'])} IPs | Alerts " . array_sum($d['events']) . " ($hi high)\n\n"
+          . ($d['dlp'] ? 'Data protection: ' . implode(', ', array_map(fn($r) => $r['rule_name'] . ' ' . (int)$r['n'], $d['dlp'])) . "\n\n" : '')
           . "Open the HTML version or https://" . SITE_HOST . "/admin for details.\n";
     return [$subject, $html, $text, $d];
 }
