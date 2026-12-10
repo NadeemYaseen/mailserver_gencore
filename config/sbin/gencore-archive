@@ -1,0 +1,347 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""gencore-archive: the mail archive (journal) with a hash chain (roadmap C-08).
+
+  gencore-archive status                JSON: on, journal address, counts, store size, last ingest
+  gencore-archive enable ADDRESS        Postfix always_bcc = ADDRESS (the journal mailbox the panel created) + reload
+  gencore-archive disable               remove always_bcc + reload (the archive itself is kept)
+  gencore-archive ingest                cron, every minute: journal mailbox -> store + index; envelope recipients
+                                        from the mail log index; retention (archive_keep_days, never under legal hold)
+  gencore-archive verify [--quick]      recompute the hash chain (and every stored file's SHA-256 unless --quick)
+  gencore-archive show ID               JSON: headers, text, attachment names of one archived message
+  gencore-archive export REQ            write the zip for emailpanel.archive_exports row REQ
+
+How it works: Postfix always_bcc sends one extra copy of every message that passes through the server (in, out and
+internal) to the journal mailbox. Each copy is moved from that mailbox's Maildir into STORE/YYYY/MM/DD/<sha256>.eml.gz
+(root only, read-only files) and indexed in emailpanel.archive. Every row carries chain = SHA-256(previous chain +
+sha256 + ts), so a changed, removed or reordered entry is found by `verify`. A BCC copy does not say who the hidden
+recipients were, so the envelope recipients are taken from the mail log index (filled a few minutes later).
+"""
+import email
+import email.header
+import email.policy
+import email.utils
+import gzip
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import zipfile
+
+from gencore_site import db_connect
+
+DOCKER = os.path.exists("/run/gencore-project") and os.path.getsize("/run/gencore-project") > 0
+STORE = os.environ.get("GENCORE_ARCHIVE_DIR", "/var/vmail/archive")
+EXPORTS = os.environ.get("GENCORE_EXPORT_DIR", "/var/lib/gencore/exports")
+FLAG = "/var/lib/gencore/settings/archive-journal"      # Docker: the postfix container applies it at start
+GENESIS = "0" * 64
+ADDR = re.compile(r"^[a-z0-9._%+=-]+@[a-z0-9.-]+\.[a-z]{2,}$")
+
+
+def out(obj, code=0):
+    print(json.dumps(obj))
+    sys.exit(code)
+
+
+def postfix_sh(script):
+    cmd = ["gencore-in", "postfix", "sh", "-c", script] if DOCKER else ["sh", "-c", script]
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+    return r.returncode, (r.stdout + r.stderr).strip()
+
+
+def reload_cmd():
+    return "postfix reload" if DOCKER else "systemctl reload postfix"
+
+
+def setting(cur, k, default=""):
+    cur.execute("SELECT v FROM settings WHERE k = %s", (k,))
+    r = cur.fetchone()
+    return r[0] if r and r[0] is not None else default
+
+
+def maildir_of(cur, user):
+    cur.execute("SELECT storagebasedirectory, storagenode, maildir, mailboxfolder FROM vmail.mailbox WHERE username = %s", (user,))
+    r = cur.fetchone()
+    return os.path.join(r[0], r[1], r[2], r[3] or "Maildir") if r else None
+
+
+# ── on / off ────────────────────────────────────────────────────────────────────────────────────────────────────
+def enable(addr):
+    if not ADDR.match(addr):
+        out({"ok": False, "error": "bad address"})
+    code, msg = postfix_sh("postconf -e always_bcc=%s && %s" % (addr, reload_cmd()))
+    if code:
+        out({"ok": False, "error": msg[-300:]})
+    if DOCKER:
+        os.makedirs(os.path.dirname(FLAG), exist_ok=True)
+        with open(FLAG, "w") as f:
+            f.write(addr + "\n")
+    out({"ok": True})
+
+
+def disable():
+    code, msg = postfix_sh("postconf -X always_bcc && %s" % reload_cmd())
+    if DOCKER and os.path.exists(FLAG):
+        os.unlink(FLAG)
+    out({"ok": code == 0, "error": msg[-300:] if code else ""})
+
+
+def status():
+    _, cur_bcc = postfix_sh("postconf -h always_bcc")
+    conn = db_connect("emailpanel")
+    with conn.cursor() as cur:
+        cur.execute("SELECT COUNT(*), COALESCE(SUM(size), 0), MIN(ts), MAX(ts), SUM(path = '') FROM archive")
+        n, size, first, last, purged = cur.fetchone()
+        journal = setting(cur, "archive_journal")
+    out({"ok": True, "on": bool(journal) and cur_bcc.strip() == journal, "postfix_bcc": cur_bcc.strip(), "journal": journal,
+         "count": int(n or 0), "bytes": int(size or 0), "first": int(first or 0), "last": int(last or 0), "purged": int(purged or 0)})
+
+
+# ── ingest ──────────────────────────────────────────────────────────────────────────────────────────────────────
+def _hdr(msg, k):
+    try:
+        return str(msg.get(k) or "")
+    except Exception:  # noqa: BLE001  (a broken header must not stop the archive)
+        return ""
+
+
+def _addrs(msg, *keys):
+    vals = []
+    for k in keys:
+        for v in msg.get_all(k) or []:
+            vals.append(str(v))
+    return sorted({a.lower() for _, a in email.utils.getaddresses(vals) if "@" in a})
+
+
+def _envelope(cur, msgid, journal):
+    if not msgid:
+        return None
+    cur.execute("SELECT DISTINCT r.rcpt FROM mx_q q JOIN mx_r r ON r.qid = q.qid WHERE q.msgid = %s AND r.rcpt <> %s", (msgid, journal))
+    rows = [r[0].lower() for r in cur.fetchall() if r[0]]
+    return sorted(set(rows)) if rows else None
+
+
+def ingest():
+    conn = db_connect("emailpanel", autocommit=False)
+    done = 0
+    with conn.cursor() as cur:
+        journal = setting(cur, "archive_journal")
+        if journal:
+            md = maildir_of(cur, journal)
+            files = []
+            if md:
+                for sub in ("new", "cur"):
+                    d = os.path.join(md, sub)
+                    if os.path.isdir(d):
+                        files += [os.path.join(d, f) for f in os.listdir(d)]
+            files.sort(key=lambda p: os.path.getmtime(p) if os.path.exists(p) else 0)
+            cur.execute("SELECT GET_LOCK('gencore_archive', 0)")
+            if cur.fetchone()[0] != 1:
+                return 0
+            for path in files[:2000]:
+                try:
+                    with open(path, "rb") as f:
+                        raw = f.read()
+                except FileNotFoundError:
+                    continue
+                sha = hashlib.sha256(raw).hexdigest()
+                ts = int(time.time())
+                day = time.strftime("%Y/%m/%d", time.gmtime(ts))
+                rel = "%s/%s.eml.gz" % (day, sha)
+                dst = os.path.join(STORE, rel)
+                os.makedirs(os.path.dirname(dst), mode=0o700, exist_ok=True)
+                if not os.path.exists(dst):
+                    tmp = dst + ".tmp"
+                    with gzip.open(tmp, "wb") as g:
+                        g.write(raw)
+                    os.chmod(tmp, 0o400)
+                    os.replace(tmp, dst)
+                msg = email.message_from_bytes(raw, policy=email.policy.compat32)
+                try:
+                    mdate = int(email.utils.parsedate_to_datetime(_hdr(msg, "Date")).timestamp())
+                except Exception:  # noqa: BLE001
+                    mdate = 0
+                msgid = _hdr(msg, "Message-ID").strip()[:255]
+                sender = (email.utils.parseaddr(_hdr(msg, "From"))[1] or "").lower()[:255]
+                subj = str(email.header.make_header(email.header.decode_header(_hdr(msg, "Subject"))))[:500] if _hdr(msg, "Subject") else ""
+                hdr_rcpts = ",".join(_addrs(msg, "To", "Cc"))
+                env = _envelope(cur, msgid, journal)
+                cur.execute("SELECT chain FROM archive ORDER BY id DESC LIMIT 1 FOR UPDATE")
+                r = cur.fetchone()
+                chain = hashlib.sha256(((r[0] if r else GENESIS) + sha + str(ts)).encode()).hexdigest()
+                cur.execute("INSERT INTO archive (ts, msg_date, msgid, sender, hdr_rcpts, env_rcpts, env_done, subject, size, sha256, chain, path) "
+                            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                            (ts, mdate, msgid, sender, hdr_rcpts, ",".join(env or []), 1 if env else 0, subj, len(raw), sha, chain, rel))
+                conn.commit()
+                os.unlink(path)       # only after the copy and its index row are safe
+                done += 1
+            # envelope recipients that were not in the mail log index yet (it runs every two minutes)
+            cur.execute("SELECT id, msgid FROM archive WHERE env_done = 0 AND msgid <> '' AND ts > %s LIMIT 500", (int(time.time()) - 86400,))
+            for aid, mid in cur.fetchall():
+                env = _envelope(cur, mid, journal)
+                if env:
+                    cur.execute("UPDATE archive SET env_rcpts = %s, env_done = 1 WHERE id = %s", (",".join(env), aid))
+            conn.commit()
+        retention(cur, conn)
+        cur.execute("SELECT id FROM archive_exports WHERE state = 'new' ORDER BY id LIMIT 3")
+        reqs = [r[0] for r in cur.fetchall()]
+        cur.execute("SELECT RELEASE_LOCK('gencore_archive')")
+    for req in reqs:
+        do_export(req)
+    clean_exports()
+    if done:
+        print("%s archived %d" % (time.strftime("%F %T"), done))
+    return 0
+
+
+def retention(cur, conn):
+    days = int(setting(cur, "archive_keep_days", "0") or 0)
+    if days <= 0:
+        return
+    cur.execute("SELECT target FROM legal_holds")
+    holds = [r[0].lower() for r in cur.fetchall()]
+    cur.execute("SELECT id, sender, hdr_rcpts, env_rcpts, path FROM archive WHERE path <> '' AND ts < %s LIMIT 5000", (int(time.time()) - days * 86400,))
+    gone = 0
+    for aid, sender, hr, er, path in cur.fetchall():
+        people = {sender} | set(filter(None, (hr + "," + er).split(",")))
+        if any(p == h or (h.startswith("@") and p.endswith(h)) for p in people for h in holds):
+            continue
+        try:
+            os.unlink(os.path.join(STORE, path))
+        except FileNotFoundError:
+            pass
+        cur.execute("UPDATE archive SET path = '' WHERE id = %s", (aid,))
+        gone += 1
+    if gone:
+        cur.execute("INSERT INTO audit_log (admin, ip, page, action, target, details, result, message) VALUES "
+                    "('system', '', 'cron', 'archive-retention', '', %s, 'ok', %s)", (json.dumps({"removed": gone}), "%d archived messages past %d days removed" % (gone, days)))
+    conn.commit()
+
+
+# ── verify, show, export ────────────────────────────────────────────────────────────────────────────────────────
+def verify(quick):
+    conn = db_connect("emailpanel")
+    prev, n, files, last = GENESIS, 0, 0, 0
+    with conn.cursor() as cur:
+        cur.execute("SELECT id, ts, sha256, chain, path FROM archive ORDER BY id")
+        for aid, ts, sha, chain, path in cur.fetchall():
+            want = hashlib.sha256((prev + sha + str(ts)).encode()).hexdigest()
+            if want != chain:
+                out({"ok": False, "checked": n, "bad_id": aid, "error": "the chain breaks at entry %d: it or an entry before it was changed or removed" % aid})
+            if path and not quick:
+                try:
+                    with gzip.open(os.path.join(STORE, path), "rb") as g:
+                        if hashlib.sha256(g.read()).hexdigest() != sha:
+                            out({"ok": False, "checked": n, "bad_id": aid, "error": "the stored file of entry %d was changed" % aid})
+                except FileNotFoundError:
+                    out({"ok": False, "checked": n, "bad_id": aid, "error": "the stored file of entry %d is missing" % aid})
+                files += 1
+            prev, n, last = chain, n + 1, aid
+    out({"ok": True, "checked": n, "files": files, "last_id": last, "head": prev})
+
+
+def _load(aid):
+    conn = db_connect("emailpanel")
+    with conn.cursor() as cur:
+        cur.execute("SELECT path, sha256 FROM archive WHERE id = %s", (aid,))
+        r = cur.fetchone()
+    if not r or not r[0]:
+        return None
+    with gzip.open(os.path.join(STORE, r[0]), "rb") as g:
+        return g.read()
+
+
+def show(aid):
+    raw = _load(aid)
+    if raw is None:
+        out({"ok": False, "error": "not in the store (removed by archive retention?)"})
+    msg = email.message_from_bytes(raw, policy=email.policy.default)
+    text, html, atts = None, None, []
+    for part in msg.walk():
+        if part.is_multipart():
+            continue
+        fn = part.get_filename()
+        ct = part.get_content_type()
+        if fn or part.get_content_disposition() == "attachment":
+            atts.append({"name": fn or "(no name)", "type": ct, "size": len(part.get_payload(decode=True) or b"")})
+        elif ct == "text/plain" and text is None:
+            text = part.get_content()
+        elif ct == "text/html" and html is None:
+            html = part.get_content()
+    if text is None and html is not None:
+        text = re.sub(r"\s+\n", "\n", re.sub(r"<[^>]+>", " ", re.sub(r"(?is)<(script|style).*?</\1>", "", html)))
+    headers = [[k, str(v)[:2000]] for k, v in msg.items()][:200]
+    out({"ok": True, "headers": headers, "text": (text or "")[:200000], "attachments": atts, "raw_size": len(raw)})
+
+
+def do_export(req):
+    conn = db_connect("emailpanel", autocommit=True)
+    with conn.cursor() as cur:
+        cur.execute("SELECT ids FROM archive_exports WHERE id = %s AND state = 'new'", (req,))
+        r = cur.fetchone()
+        if not r:
+            return
+        ids = [int(x) for x in r[0].split(",") if x.strip().isdigit()][:20000]
+        os.makedirs(EXPORTS, exist_ok=True)
+        name = "archive-export-%d-%s.zip" % (req, time.strftime("%Y%m%d-%H%M%S"))
+        dst = os.path.join(EXPORTS, name)
+        n = 0
+        try:
+            with zipfile.ZipFile(dst + ".tmp", "w", zipfile.ZIP_DEFLATED) as z:
+                manifest = ["id,ts,sha256,chain,sender,subject"]
+                for i in range(0, len(ids), 500):
+                    chunk = ids[i:i + 500]
+                    cur.execute("SELECT id, ts, sha256, chain, sender, subject, path FROM archive WHERE id IN (%s)" % ",".join(["%s"] * len(chunk)), chunk)
+                    for aid, ts, sha, chain, sender, subj, path in cur.fetchall():
+                        if not path:
+                            continue
+                        with gzip.open(os.path.join(STORE, path), "rb") as g:
+                            z.writestr("%08d-%s.eml" % (aid, sha[:12]), g.read())
+                        manifest.append('%d,%d,%s,%s,"%s","%s"' % (aid, ts, sha, chain, sender.replace('"', "'"), subj.replace('"', "'")))
+                        n += 1
+                z.writestr("MANIFEST.csv", "\n".join(manifest) + "\n")
+            os.replace(dst + ".tmp", dst)
+            if not DOCKER:
+                try:
+                    import grp
+                    os.chown(dst, 0, grp.getgrnam("www-data").gr_gid)
+                except (KeyError, PermissionError):
+                    pass
+            os.chmod(dst, 0o644 if DOCKER else 0o640)    # Docker: the panel container reads the exports volume as www-data
+            cur.execute("UPDATE archive_exports SET state = 'done', file = %s, count = %s WHERE id = %s", (name, n, req))
+        except Exception as e:  # noqa: BLE001
+            cur.execute("UPDATE archive_exports SET state = 'failed', file = %s WHERE id = %s", (str(e)[:255], req))
+
+
+def clean_exports():
+    if not os.path.isdir(EXPORTS):
+        return
+    for f in os.listdir(EXPORTS):
+        p = os.path.join(EXPORTS, f)
+        if f.startswith("archive-export-") and time.time() - os.path.getmtime(p) > 2 * 86400:
+            os.unlink(p)
+
+
+if __name__ == "__main__":
+    a = sys.argv[1:]
+    if a == ["status"]:
+        status()
+    elif len(a) == 2 and a[0] == "enable":
+        enable(a[1].lower())
+    elif a == ["disable"]:
+        disable()
+    elif a == ["ingest"]:
+        sys.exit(ingest())
+    elif a and a[0] == "verify" and a[1:] in ([], ["--quick"]):
+        verify(a[1:] == ["--quick"])
+    elif len(a) == 2 and a[0] == "show" and a[1].isdigit():
+        show(int(a[1]))
+    elif len(a) == 2 and a[0] == "export" and a[1].isdigit():
+        do_export(int(a[1]))
+        out({"ok": True})
+    else:
+        print(__doc__, file=sys.stderr)
+        sys.exit(2)

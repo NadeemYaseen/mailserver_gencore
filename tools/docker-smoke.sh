@@ -488,6 +488,37 @@ for _ in $(seq 20); do agent >/dev/null 2>&1; [ -n "$(booked 'smoke room B')" ] 
 for _ in $(seq 15); do "${DC[@]}" exec -T dovecot doveadm search -u "$USER1" mailbox INBOX subject "Accepted: smoke room A" | grep -q . && break; sleep 2; done
 "${DC[@]}" exec -T dovecot doveadm search -u "$USER1" mailbox INBOX subject "Accepted: smoke room A" | grep -q . || fail "rooms: the organiser got no answer"
 echo "rooms ok"
+# mail archive (C-08): switched on, a message is journaled into the store, found, read, exported; the chain verifies
+JR=gencore-journal@$DOMAIN
+sql "INSERT INTO mailbox (username, password, name, language, mailboxformat, mailboxfolder, storagebasedirectory, storagenode, maildir, quota, domain, transport, created, modified, active)
+     VALUES ('$JR', '$HASH', 'Journal', 'en_US', 'maildir', 'Maildir', '/var/vmail', 'vmail1', '$DOMAIN/g/e/n/gencore-journal/', 0, '$DOMAIN', 'lmtp:unix:private/dovecot-lmtp', NOW(), NOW(), 1);
+     INSERT INTO forwardings (address, forwarding, domain, dest_domain, is_forwarding, active) VALUES ('$JR', '$JR', '$DOMAIN', '$DOMAIN', 0, 1)"
+sql_q "REPLACE INTO emailpanel.settings (k, v) VALUES ('archive_journal', '$JR')" >/dev/null
+ctl archive enable "$JR" | grep -q '"ok":true' || fail "archive: enable: $(ctl archive enable "$JR")"
+AS="archive smoke $RANDOM"
+python3 - "$USER1" "$PASS" "$USER2" "$AS" <<'EOF2' || fail "archive: send"
+import smtplib, ssl, sys
+u, pw, to, subj = sys.argv[1:]
+ctx = ssl.create_default_context(); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
+with smtplib.SMTP("127.0.0.1", 587, timeout=30) as s:
+    s.starttls(context=ctx); s.login(u, pw)
+    s.sendmail(u, [to], ("From: %s\r\nTo: %s\r\nSubject: %s\r\n\r\nkeep this\r\n" % (u, to, subj)).encode())
+EOF2
+arun() { "${DC[@]}" exec -T controller bash -c 'export GENCORE_DB_HOST=mariadb GENCORE_DB_USER=gencore_maint GENCORE_DB_PASSWORD=$DB_PASS_MAINT; gencore-archive ingest'; }
+for _ in $(seq 30); do arun >/dev/null 2>&1; [ -n "$(sql_q "SELECT id FROM emailpanel.archive WHERE subject = '$AS'")" ] && break; sleep 2; done
+AID=$(sql_q "SELECT id FROM emailpanel.archive WHERE subject = '$AS'")
+[ -n "$AID" ] || fail "archive: the message was not archived ($(ctl archive status))"
+ctl archive show "$AID" | grep -q 'keep this' || fail "archive: show"
+ctl archive verify | grep -q '"ok":true' || fail "archive: chain: $(ctl archive verify)"
+sql_q "INSERT INTO emailpanel.archive_exports (ids, created) VALUES ('$AID', UNIX_TIMESTAMP())" >/dev/null
+arun >/dev/null 2>&1
+[ "$(sql_q "SELECT state FROM emailpanel.archive_exports ORDER BY id DESC LIMIT 1")" = done ] || fail "archive: export"
+"${DC[@]}" exec -T -u www-data panel sh -c 'ls /var/lib/gencore/exports/*.zip >/dev/null && test -r "$(ls /var/lib/gencore/exports/*.zip | head -1)"' || fail "archive: the panel cannot read the export"
+sql_q "UPDATE emailpanel.archive SET ts = ts + 1 WHERE id = $AID" >/dev/null
+ctl archive verify | grep -q '"ok":false' || fail "archive: a changed entry was not detected"
+sql_q "UPDATE emailpanel.archive SET ts = ts - 1 WHERE id = $AID" >/dev/null
+ctl archive disable | grep -q '"ok":true' || fail "archive: disable"
+echo "archive ok"
 # updates from the panel (D-08): status answers, a request is left for the host job
 ctl update status | grep -q '"current"' || fail "update status: $(ctl update status)"
 ctl update request smoke | grep -q '"ok":true' || fail "update request: $(ctl update request smoke)"

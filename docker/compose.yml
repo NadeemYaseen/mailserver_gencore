@@ -53,7 +53,7 @@ services:
     hostname: ${MAIL_HOSTNAME}
     environment: { GENCORE_SERVICE: postfix }
     ports: ["25:25", "465:465", "587:587"]
-    volumes: [postfix-spool:/var/spool/postfix, dovecot-sockets:/run/dovecot-sockets, certs:/etc/gencore/tls:ro, logs:/var/log]
+    volumes: [postfix-spool:/var/spool/postfix, dovecot-sockets:/run/dovecot-sockets, certs:/etc/gencore/tls:ro, logs:/var/log, settings:/var/lib/gencore/settings:ro]
     dns: [172.30.0.53]                       # outside names through our DNSSEC resolver (DANE); service names still work
     depends_on: { init: { condition: service_completed_successfully }, dovecot: { condition: service_started }, rspamd: { condition: service_started }, unbound: { condition: service_healthy } }
 
@@ -131,6 +131,7 @@ services:
       - controller-run:/run/gencore
       - controller-key:/etc/gencore/keys:ro
       - incoming:/var/lib/gencore/incoming                    # backups uploaded in the setup wizard
+      - exports:/var/lib/gencore/exports:ro                   # archive exports (C-08) for download
       - ${GENCORE_BACKUP_DIR:-../backups}:/var/backups/gencore:ro   # downloads from the Backup page
     depends_on: { init: { condition: service_completed_successfully }, controller: { condition: service_started } }
 
@@ -155,6 +156,7 @@ services:
       - controller-key:/etc/gencore/keys
       - logs:/var/log
       - maps:/var/lib/gencore/maps
+      - exports:/var/lib/gencore/exports                      # archive exports (C-08), written by gencore-archive
       - vmail:/var/vmail
       - guard-conf:/etc/fail2ban/jail.d
       - geo:/var/lib/email-panel/geo                           # DB-IP Lite city/ASN (email-panel-geoupdate, monthly)
@@ -194,6 +196,7 @@ networks:
 
 volumes:
   mysql: {}
+  exports: {}
   geo: {}
   redis: {}
   vmail: {}

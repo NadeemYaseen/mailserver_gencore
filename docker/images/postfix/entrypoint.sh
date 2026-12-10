@@ -9,6 +9,8 @@ chown root:postfix /etc/postfix/mysql/*.cf && chmod 0640 /etc/postfix/mysql/*.cf
 # logs: rsyslog writes /var/log/mail.log on the shared volume (same file and format as a single server) and stdout
 install -d /var/log /var/spool/rsyslog
 rsyslogd -n -iNONE -f /etc/rsyslog.conf &
+# mail archive (C-08): switched on in the panel; the controller leaves the journal address on the settings volume
+if [ -s /var/lib/gencore/settings/archive-journal ]; then postconf -e "always_bcc=$(head -1 /var/lib/gencore/settings/archive-journal)"; fi
 postconf -F '*/*/chroot = n'                 # the container is the isolation; a chroot would need copied files
 [ -f /etc/aliases ] || printf 'postmaster: root\nroot: %s\n' "$ADMIN_EMAIL" > /etc/aliases
 newaliases

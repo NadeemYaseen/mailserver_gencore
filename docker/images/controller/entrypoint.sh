@@ -41,6 +41,7 @@ GENCORE_PROJECT=$GENCORE_PROJECT
 * * * * * root gencore-dlp run >>/proc/1/fd/1 2>&1
 40 3 * * * root gencore-retention run >>/proc/1/fd/1 2>&1
 * * * * * root gencore-webhooks run >>/proc/1/fd/1 2>&1
+* * * * * root gencore-archive ingest >>/proc/1/fd/1 2>&1
 17 4 3 * * root [ "${GENCORE_GEO:-1}" = 0 ] || email-panel-geoupdate >>/proc/1/fd/1 2>&1
 0 7 * * * root gencore-quarantine digest >>/proc/1/fd/1 2>&1
 0 9 * * 1 root gencore-in -u www-data panel php /opt/www/email-admin/report-cli.php >>/proc/1/fd/1 2>&1

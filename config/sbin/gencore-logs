@@ -37,6 +37,7 @@ LOGS = {   # key: (path, label, group)
     "update": ("/var/log/gencore-update.log", "Updates", "Jobs"),
     "retention": ("/var/log/gencore-retention.log", "Retention", "Jobs"),
     "webhooks": ("/var/log/gencore-webhooks.log", "Webhooks", "Jobs"),
+    "archive": ("/var/log/gencore-archive.log", "Mail archive", "Jobs"),
 }
 MAX_LINES = 2000
 SCAN = 32 * 1024 * 1024

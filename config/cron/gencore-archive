@@ -1,0 +1,2 @@
+# GenCore mail archive (C-08): journal mailbox -> write-once store, envelope recipients, retention, exports
+* * * * * root /usr/local/sbin/gencore-archive ingest >>/var/log/gencore-archive.log 2>&1
