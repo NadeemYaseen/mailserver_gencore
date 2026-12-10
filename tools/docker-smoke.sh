@@ -313,6 +313,34 @@ sql_q "SELECT matches FROM emailpanel.dlp_incidents" | grep -q "4111 1111" && fa
 ctl dlp test "$USER1" x@outside.test "$(printf 'card 4111 1111 1111 1111' | base64 -w0)" | grep -q 'smoke cards' || fail "DLP test a message: $(ctl dlp test "$USER1" x@outside.test "$(printf 'card 4111111111111111' | base64 -w0)")"
 sql_q "DELETE FROM emailpanel.dlp_rules" >/dev/null; sync_maps
 echo "dlp ok"
+# disclaimer on mail sent outside, tag on mail from outside (C-06)
+sql_q "INSERT INTO emailpanel.settings (k, v) VALUES ('disclaimer_on','1'), ('disclaimer_text','Smoke disclaimer line'), ('external_tag_on','1'), ('external_tag','[EXT]')
+  ON DUPLICATE KEY UPDATE v = VALUES(v)" >/dev/null
+sync_maps
+for _ in $(seq 30); do r=$(signed); grep -q 'Smoke disclaimer line' <<<"$r" && break; sleep 5; done
+grep -q 'Smoke disclaimer line' <<<"$r" || fail "no disclaimer on mail sent outside: $(tail -5 <<<"$r")"
+r=$(printf 'From: %s\r\nTo: %s\r\nSubject: inside\r\n\r\nhello\r\n' "$USER1" "$USER2" | "${DC[@]}" exec -T rspamd rspamc --mime --user "$USER1" --from "$USER1" --rcpt "$USER2" --ip 172.30.0.20)
+grep -q 'Smoke disclaimer line' <<<"$r" && fail "disclaimer added to internal mail"
+python3 - "$USER2" "$PASS" <<'EOF2' || fail "external tag"
+import imaplib, smtplib, ssl, sys, time
+u2, pw = sys.argv[1:]
+ctx = ssl.create_default_context(); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
+subj = "tagtest %d" % time.time()
+with smtplib.SMTP("127.0.0.1", 25, timeout=30) as s:
+    s.sendmail("someone@outside.example", [u2], "From: someone@outside.example\r\nTo: %s\r\nSubject: %s\r\nMessage-ID: <%d@outside.example>\r\n\r\nhello\r\n" % (u2, subj, time.time()))
+for i in range(60):
+    with imaplib.IMAP4_SSL("127.0.0.1", 993, ssl_context=ctx) as im:
+        im.login(u2, pw); im.select("INBOX")
+        typ, ids = im.search(None, "SUBJECT", '"%s"' % subj)
+        if ids[0]:
+            h = im.fetch(ids[0].split()[-1], "(BODY.PEEK[HEADER.FIELDS (SUBJECT X-GENCORE-EXTERNAL)])")[1][0][1].decode()
+            assert "[EXT] " + subj in h and "X-GenCore-External: yes" in h, h
+            sys.exit(0)
+    time.sleep(2)
+sys.exit("tagged mail not delivered")
+EOF2
+sql_q "UPDATE emailpanel.settings SET v = '0' WHERE k IN ('disclaimer_on', 'external_tag_on')" >/dev/null; sync_maps
+echo "mailtext ok"
 # mailbox import (M-09): copy USER1's mail over IMAP into USER2 through the panel's job table and the controller
 sql_q "INSERT INTO emailpanel.import_jobs (mailbox, src_host, src_port, src_tls, src_verify, src_user, auth, secret, folders, error, created)
   VALUES ('$USER2', '$HOST', 993, 'imaps', 0, '$USER1', 'password', '$PASS', '', '', UNIX_TIMESTAMP())" >/dev/null

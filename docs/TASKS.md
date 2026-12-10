@@ -116,7 +116,7 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 | C-03 | ~~"Test a message" sandbox with highlighted matches~~ ✅ verdict from Rspamd (`gencore-dlp test` via controller) + matches highlighted in the panel (same detectors in PHP) | Dev | M |
 | C-04 | Hold-for-approval queue + approver groups + audit | Dev | L |
 | C-05 | 🟡 Incidents list (filter by rule, reviewed/reopen, masked samples), 30-day CSV export (formula-safe), retention `dlp_keep_days` (180). Left: scheduled report email | Dev | M |
-| C-06 | Disclaimers per domain + external-sender banner | Dev | M |
+| C-06 | ~~Disclaimers per domain + external-sender banner~~ ✅ Rspamd `gencore_mailtext.lua`: disclaimer (plain + HTML) on mail sent outside, added in a prefilter so DKIM covers it (verified R_DKIM_ALLOW; Content-Type changes sent through the milter reply); signed/encrypted mail untouched; subject tag + `X-GenCore-External` on mail from outside. Panel → Data protection → Disclaimer & tag. One disclaimer for all domains (per-domain later if asked). **Dev server:** plugin held | Dev | M |
 | C-07 | Attachment policy | Dev | M |
 | C-08 | Archive/journal store (hash chain), search, export | Dev | XL |
 | C-09 | Retention policies + legal hold | Dev | L |

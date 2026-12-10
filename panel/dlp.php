@@ -92,7 +92,7 @@ function dlp_form_detectors(array $p): array {
     return $dets;
 }
 
-$tab = in_array($_GET['tab'] ?? '', ['rules', 'incidents', 'test'], true) ? $_GET['tab'] : 'rules';
+$tab = in_array($_GET['tab'] ?? '', ['rules', 'incidents', 'test', 'text'], true) ? $_GET['tab'] : 'rules';
 $test = null;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -130,6 +130,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif ($act === 'reviewed') {
             ep_db()->prepare('UPDATE dlp_incidents SET reviewed = 1 - reviewed WHERE id = ?')->execute([(int)($_POST['id'] ?? 0)]);
             header('Location: dlp.php?tab=incidents' . (isset($_POST['rule']) ? '&rule=' . (int)$_POST['rule'] : '')); exit;
+        } elseif ($act === 'mailtext') {
+            $txt = trim(str_replace("\r\n", "\n", (string)($_POST['disclaimer_text'] ?? '')));
+            if (mb_strlen($txt) > 2000) throw new RuntimeException('Keep the disclaimer under 2000 characters.');
+            $tag = trim((string)($_POST['external_tag'] ?? '')) ?: '[EXTERNAL]';
+            if (mb_strlen($tag) > 40 || preg_match('/[\r\n]/', $tag)) throw new RuntimeException('Keep the tag short, on one line (up to 40 characters).');
+            if (!empty($_POST['disclaimer_on']) && $txt === '') throw new RuntimeException('Write the disclaimer text first.');
+            $vals = ['disclaimer_on' => !empty($_POST['disclaimer_on']) ? '1' : '0', 'disclaimer_text' => $txt,
+                'external_tag_on' => !empty($_POST['external_tag_on']) ? '1' : '0', 'external_tag' => $tag];
+            foreach ($vals as $k => $v) ep_setting_set($k, $v);
+            audit('dlp-mailtext', SITE_HOST, $vals, 'ok', 'Disclaimer and external tag saved');
+            flash('success', 'Saved. The mail server uses it within a minute.');
+            header('Location: dlp.php?tab=text'); exit;
         } elseif ($act === 'keep') {
             $d = max(7, min(3650, (int)($_POST['days'] ?? 180)));
             ep_setting_set('dlp_keep_days', (string)$d);
@@ -194,7 +206,7 @@ layout_start('Data protection', 'dlp', ['crumbs' => [['Mail flow', null]],
   <div class="card kpi"><div class="l">Not reviewed</div><div class="v"><?= (int)($stats['open'] ?? 0) ?></div><div class="s">last 7 days</div></div>
 </div>
 <div class="tabs mt-3" role="tablist">
-  <?php foreach (['rules' => 'Rules', 'incidents' => 'Incidents', 'test' => 'Test a message'] as $k => $l): ?><a role="tab" class="tab<?= $tab === $k ? ' on' : '' ?>" href="dlp.php?tab=<?= $k ?>" <?= $tab === $k ? 'aria-selected="true"' : '' ?>><?= h($l) ?></a><?php endforeach; ?>
+  <?php foreach (['rules' => 'Rules', 'incidents' => 'Incidents', 'test' => 'Test a message', 'text' => 'Disclaimer & tag'] as $k => $l): ?><a role="tab" class="tab<?= $tab === $k ? ' on' : '' ?>" href="dlp.php?tab=<?= $k ?>" <?= $tab === $k ? 'aria-selected="true"' : '' ?>><?= h($l) ?></a><?php endforeach; ?>
 </div>
 
 <?php if ($tab === 'rules'): ?>
@@ -264,6 +276,20 @@ layout_start('Data protection', 'dlp', ['crumbs' => [['Mail flow', null]],
   <?php if (!$inc): ?><tr><td colspan="5" class="text-muted">Nothing found yet.</td></tr><?php endif; ?></tbody></table></div>
   <form method="post" class="mt-2 small"><?= csrf_field() ?><input type="hidden" name="action" value="keep">Keep incidents for <input name="days" type="number" min="7" max="3650" value="<?= (int)ep_setting('dlp_keep_days', '180') ?>" style="width:80px;padding:2px 6px"> days <button class="btn btn-xs" type="submit">Save</button></form>
 </div>
+
+<?php elseif ($tab === 'text'): ?>
+<form class="card mt-3" method="post"><?= csrf_field() ?><input type="hidden" name="action" value="mailtext">
+  <h3>Disclaimer on mail sent outside</h3>
+  <p class="small">Added at the end of every message a mailbox here sends to someone outside this server (plain and HTML). Mail between your own mailboxes, and signed or encrypted mail, is left alone. The DKIM signature covers it.</p>
+  <label class="small"><input type="checkbox" name="disclaimer_on" value="1" <?= ep_setting('disclaimer_on', '0') === '1' ? 'checked' : '' ?>> Add the disclaimer</label>
+  <div class="field mt-2"><label for="dt">Text</label><textarea id="dt" name="disclaimer_text" rows="4" maxlength="2000" placeholder="This message may contain confidential patient information. If you received it by mistake, tell the sender and delete it."><?= h(ep_setting('disclaimer_text', '')) ?></textarea></div>
+  <h3 class="mt-3">Tag on mail from outside</h3>
+  <p class="small">Puts a tag in front of the subject of mail that comes from outside this server, so staff notice possible phishing. It also adds the header X-GenCore-External.</p>
+  <label class="small"><input type="checkbox" name="external_tag_on" value="1" <?= ep_setting('external_tag_on', '0') === '1' ? 'checked' : '' ?>> Tag mail from outside</label>
+  <div class="field mt-2" style="max-width:280px"><label for="et">Tag</label><input id="et" name="external_tag" maxlength="40" value="<?= h(ep_setting('external_tag', '[EXTERNAL]')) ?>"></div>
+  <?php if (!is_file('/etc/rspamd/lua.local.d/gencore_mailtext.lua') && (string)getenv('GENCORE_SERVICE') === ''): ?><div class="alert alert-warning small mt-2">Not switched on in this server's spam filter yet (Rspamd plugin gencore_mailtext). The settings are saved and used once it is.</div><?php endif; ?>
+  <div class="actions"><button class="btn p" type="submit">Save</button></div>
+</form>
 
 <?php else: ?>
 <form class="card mt-3" method="post"><?= csrf_field() ?><input type="hidden" name="action" value="test">

@@ -114,7 +114,8 @@ cmd_install() {
 
   start_stack
   wait_ready || { "${DC[@]}" ps; die "the stack did not start; see ./gencore logs"; }
-  cmd_enable_updates || say "warning: the panel's Update button needs ./gencore enable-updates (as root)"
+  if [ "$(id -u)" = 0 ] && [ -d /etc/cron.d ]; then cmd_enable_updates
+  else say "note: the panel's Update button needs ./gencore enable-updates (as root, with cron)"; fi
   say ""
   say "GenCore Mail is running. Finish the setup in your browser:"
   say ""
