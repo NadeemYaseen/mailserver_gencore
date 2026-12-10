@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Load test (roadmap G-02): a stack with 2,000 mailboxes and 500 webmail users reading, sending and holding the
+# live-update stream for five minutes (tools/load-test.sh). Weekly and on demand; results are kept as an artifact.
+name: Load
+on:
+  schedule:
+    - cron: '0 5 * * 2'
+  workflow_dispatch:
+    inputs:
+      mailboxes: { description: 'Mailboxes', default: '2000' }
+      users: { description: 'Concurrent webmail users', default: '500' }
+      seconds: { description: 'Seconds of load after a 60 s ramp', default: '300' }
+      workers: { description: 'WEBMAIL_WORKERS', default: '2' }
+permissions:
+  contents: read
+concurrency:
+  group: load
+  cancel-in-progress: false
+jobs:
+  load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - name: Runner
+        run: nproc; free -g; df -h / | tail -1
+      - name: Load test
+        env:
+          MAILBOXES: ${{ github.event.inputs.mailboxes || '2000' }}
+          USERS: ${{ github.event.inputs.users || '500' }}
+          SECONDS_: ${{ github.event.inputs.seconds || '300' }}
+          WEBMAIL_WORKERS: ${{ github.event.inputs.workers || '2' }}
+          LOAD_OUT: ${{ runner.temp }}/load
+        run: mkdir -p "$LOAD_OUT" && tools/load-test.sh "$MAILBOXES" "$USERS" "$SECONDS_"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: load-results
+          path: |
+            ${{ runner.temp }}/load/result.txt
+            ${{ runner.temp }}/load/samples.txt
+          if-no-files-found: ignore
