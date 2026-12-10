@@ -20,6 +20,8 @@ services:
     environment:
       MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?set DB_ROOT_PASSWORD in .env}
       MARIADB_AUTO_UPGRADE: "1"
+    # sizing (S-08, docs/SCALING.md): buffer pool about 1/4 of the RAM on a 2,000+ mailbox server
+    command: ["--innodb-buffer-pool-size=${DB_BUFFER_POOL:-512M}", "--max-connections=${DB_MAX_CONNECTIONS:-400}", "--table-open-cache=4000", "--innodb-log-file-size=256M"]
     volumes: [mysql:/var/lib/mysql]
     networks: { gencore: { ipv4_address: 172.30.0.5 } }   # fixed: the guard (host network) connects by address
     healthcheck:

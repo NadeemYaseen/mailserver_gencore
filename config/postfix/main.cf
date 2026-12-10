@@ -133,3 +133,6 @@ virtual_mailbox_maps = proxy:mysql:/etc/postfix/mysql/virtual_mailbox_maps.cf pr
 virtual_minimum_uid = 2000
 virtual_transport = __LMTP_TRANSPORT__
 virtual_uid_maps = static:2000
+
+# S-08 sizing: smtpd/cleanup/smtp processes per service (100 by default is fine up to about 1,000 mailboxes)
+default_process_limit = __POSTFIX_PROCESS_LIMIT__

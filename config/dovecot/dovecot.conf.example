@@ -3,6 +3,11 @@ dovecot_config_version = 2.4.0
 dovecot_storage_version = 2.4.0
 default_client_limit = 10240
 default_process_limit = 2000
+# S-08 sizing: cache sign-ins so phones that reconnect all day do not hit the database each time. Kept short:
+# a changed password or a switched-off mailbox still signs in for up to this long
+auth_cache_size = 10M
+auth_cache_ttl = 5 mins
+auth_cache_negative_ttl = 1 min
 default_vsz_limit = unlimited
 listen = * [::]
 protocols = pop3 imap sieve lmtp
@@ -315,6 +320,10 @@ service dict {
     }
 }
 service imap-login {
+    # high-performance login (S-08): a few long-lived processes each serve many TLS handshakes
+    restart_request_count = unlimited
+    process_min_avail = __LOGIN_PROCESSES__
+    vsz_limit = 1G
     inet_listener imap {
         name = imap
         port = 143
@@ -326,6 +335,8 @@ service imap-login {
     }
 }
 service imap {
+    # one process per IMAP connection: a mailbox with a phone and a desktop app uses 2-4 (S-08)
+    process_limit = __IMAP_PROCESS_LIMIT__
     unix_listener imap-master {
         user = vmail
         group = vmail
