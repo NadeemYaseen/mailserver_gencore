@@ -71,3 +71,9 @@ when you type an address, even if they are not in your contacts.
 If your IT team has switched it on, the GenCore Mail sign-in page shows a button such as **Sign in with Microsoft**.
 It uses your normal work account, including its two-step sign-in. Your mail apps (Outlook, phone mail) still use your
 mailbox password or an app password.
+
+## Sending securely
+
+For sensitive information to someone outside the organisation, switch on the **shield** in the compose toolbar
+("Send securely"). Colleagues get the message as usual; people outside get a link and open it with a one-time code
+sent to their address. They can reply from the same page, and the reply arrives in your Inbox.

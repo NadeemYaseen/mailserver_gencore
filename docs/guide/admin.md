@@ -126,6 +126,21 @@ its discovery document before anything is switched on.
 - Two-step sign-in: in GenCore Mail the provider's own two-step sign-in applies; the panel still asks for its
   authenticator code or passkey after the provider.
 
+### Secure messages
+
+**Security → Secure messages** is a portal for sensitive mail to people outside the organisation. When a message is
+sent securely (the shield button in GenCore Mail's compose, or a Data protection rule in mode **Send securely**):
+
+- recipients in your own domains get it as usual;
+- every outside recipient gets an email with a personal link and **no content, not even the subject**;
+- the link asks for a one-time code sent to that address, so a forwarded link is not enough; the recipient can then
+  read the message, download attachments and reply (the reply comes back to the sender);
+- each copy is stored encrypted with a key that exists only in that recipient's link, and deleted after the number
+  of days you set (30 by default).
+
+The page lists who opened what and lets you withdraw a message. GenCore Mail refuses to send a message marked
+"Send securely" in plain text when the portal is not switched on.
+
 ## Administration
 
 | Page | Use |

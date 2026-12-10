@@ -6,7 +6,7 @@ export const API = '/app/api';
 export interface Addr { name: string; email: string }
 export interface Account { email: string; name: string }
 export interface SendAs { email: string; name: string; via: string }
-export interface Me { version: string; primary: string; accounts: Account[]; sendAs: SendAs[]; settings: Settings }
+export interface Me { version: string; primary: string; accounts: Account[]; sendAs: SendAs[]; settings: Settings; secureSend?: boolean }
 export interface Brand { app: string; org: string; support: string; domains: string[]; logo?: string; color?: string }
 
 export type Settings = Record<string, any>;
@@ -44,7 +44,7 @@ export type ContactIn = Pick<Contact, 'name' | 'email' | 'company' | 'title' | '
 export interface AttRef { acct: string; folder: string; uid: number; part: number }
 export interface OutAttachment { upload?: string; ref?: AttRef; name: string; size: number; type?: string }
 export interface OutMail {
-  to: Addr[]; cc: Addr[]; bcc: Addr[]; subject: string; html: string; high?: boolean; attachments: OutAttachment[];
+  to: Addr[]; cc: Addr[]; bcc: Addr[]; subject: string; html: string; high?: boolean; secure?: boolean; attachments: OutAttachment[];
   inReplyTo?: string; references?: string; replyOf?: { folder: string; uid: number }; mode?: string; draftUid?: number | null; sendAs?: string;
 }
 export interface Quote { html: string; messageId: string; references: string; subject: string; date: string; from: Addr[]; to: Addr[]; cc: Addr[]; replyTo: Addr[]; attachments: OutAttachment[] }

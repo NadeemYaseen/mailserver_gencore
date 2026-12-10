@@ -10,6 +10,8 @@ GRANT SELECT ON `vmail`.* TO 'vmail'@'__DB_CLIENT_HOST__';
 -- I-04: the list engine (a Postfix pipe) keeps members, held posts and the archive
 GRANT SELECT, INSERT, UPDATE, DELETE ON `vmail`.`list_members` TO 'vmail'@'__DB_CLIENT_HOST__';
 GRANT SELECT, INSERT, UPDATE, DELETE ON `vmail`.`list_held` TO 'vmail'@'__DB_CLIENT_HOST__';
+GRANT SELECT, INSERT, DELETE ON `vmail`.`secure_messages` TO 'vmail'@'__DB_CLIENT_HOST__';   -- S-05a: gencore-secure
+GRANT SELECT ON `emailpanel`.`secure_settings` TO 'vmail'@'__DB_CLIENT_HOST__';
 GRANT SELECT, INSERT, UPDATE, DELETE ON `vmail`.`list_archive` TO 'vmail'@'__DB_CLIENT_HOST__';
 GRANT UPDATE (`secret`) ON `vmail`.`maillists` TO 'vmail'@'__DB_CLIENT_HOST__';   -- a list's link-signing key, made at first use
 
@@ -31,6 +33,8 @@ GRANT SELECT ON `emailpanel`.`branding` TO 'zcommail'@'__DB_CLIENT_HOST__';
 GRANT SELECT (`address`, `name`) ON `vmail`.`alias` TO 'zcommail'@'__DB_CLIENT_HOST__';
 GRANT SELECT, INSERT, DELETE ON `vmail`.`app_passwords` TO 'zcommail'@'__DB_CLIENT_HOST__';
 GRANT SELECT, INSERT, DELETE ON `vmail`.`webmail_tokens` TO 'zcommail'@'__DB_CLIENT_HOST__';   -- I-02: SSO sign-ins
+GRANT SELECT, UPDATE ON `vmail`.`secure_messages` TO 'zcommail'@'__DB_CLIENT_HOST__';   -- S-05a: the portal
+GRANT SELECT ON `emailpanel`.`secure_settings` TO 'zcommail'@'__DB_CLIENT_HOST__';
 GRANT SELECT ON `emailpanel`.`sso_settings` TO 'zcommail'@'__DB_CLIENT_HOST__';   -- M-04: users manage their app passwords in the webmail
 GRANT SELECT ON `emailpanel`.`password_policy` TO 'zcommail'@'__DB_CLIENT_HOST__';
 GRANT SELECT, UPDATE (`release_req`) ON `emailpanel`.`quarantine` TO 'zcommail'@'__DB_CLIENT_HOST__';   -- M-01: users see and release their own

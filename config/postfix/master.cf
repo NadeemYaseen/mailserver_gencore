@@ -168,3 +168,22 @@ smtps     inet  n       -       y       -       -       smtpd
 # mailing lists (I-04): a list's transport is gencore-list:<list address>; ${recipient} keeps a +command
 gencore-list unix  -       n       n       -       10      pipe
   flags=q user=gencore-list argv=/usr/local/sbin/gencore-list deliver ${nexthop} ${recipient} ${sender}
+# secure-message portal (S-05a): messages with X-GenCore-Secure (gencore_secure_checks) go here; outside recipients
+# get a link, our own recipients get the message back through 127.0.0.1:10027 (no filters, so it does not loop)
+gencore-secure unix  -       n       n       -       10      pipe
+  flags=q user=gencore-list argv=/usr/local/sbin/gencore-secure deliver ${sender} ${recipient}
+127.0.0.1:10027 inet n  -       n       -       -       smtpd
+  -o syslog_name=postfix/reinject
+  -o smtpd_milters=
+  -o receive_override_options=no_header_body_checks,no_milters,no_address_mappings,no_unknown_recipient_checks
+  -o content_filter=
+  -o mynetworks=127.0.0.0/8
+  -o smtpd_client_restrictions=
+  -o smtpd_helo_restrictions=
+  -o smtpd_sender_restrictions=
+  -o smtpd_relay_restrictions=permit_mynetworks,reject
+  -o smtpd_recipient_restrictions=permit_mynetworks,reject
+  -o smtpd_data_restrictions=
+  -o smtpd_end_of_data_restrictions=
+  -o smtpd_sasl_auth_enable=no
+  -o smtpd_tls_security_level=none

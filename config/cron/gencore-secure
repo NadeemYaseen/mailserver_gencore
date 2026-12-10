@@ -1,0 +1,2 @@
+# GenCore secure-message portal (S-05a): delete expired secure messages
+35 3 * * * root /usr/local/sbin/gencore-secure purge >>/var/log/gencore-secure.log 2>&1

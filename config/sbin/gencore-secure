@@ -1,0 +1,179 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""gencore-secure: the secure-message portal's mail side (roadmap S-05a).
+
+Postfix sends a message that carries the header X-GenCore-Secure (set by "Send securely" in GenCore Mail, or added by
+a data protection rule) here instead of delivering it (FILTER gencore-secure:, see config/postfix/gencore_secure_checks).
+  deliver SENDER RCPT...   recipients in our own domains get the message as usual (re-injected on 127.0.0.1:10027,
+                           which skips the filters, so it cannot come back here); every outside recipient gets a link
+                           to the portal instead. The message is stored encrypted with a key that only that link holds.
+  purge                    delete expired messages (cron, daily)
+Exit codes for Postfix: 75 = try again later.
+"""
+import base64
+import email.policy
+import email.utils
+import hashlib
+import os
+import re
+import secrets
+import smtplib
+import sys
+import time
+import zlib
+from email.message import EmailMessage
+from email.parser import BytesHeaderParser
+
+sys.path.insert(0, "/usr/lib/python3/dist-packages")
+from gencore_site import SITE, db_connect  # noqa: E402
+
+EX_TEMPFAIL = 75
+CNF = os.environ.get("GENCORE_LIST_CNF", "/etc/gencore/list.cnf")
+RELAY = (os.environ.get("GENCORE_SECURE_RELAY", "127.0.0.1"), int(os.environ.get("GENCORE_SECURE_RELAY_PORT", "25")))
+LOCAL = (os.environ.get("GENCORE_SECURE_LOCAL", "127.0.0.1"), int(os.environ.get("GENCORE_SECURE_LOCAL_PORT", "10027")))
+MAX_SIZE = 60 * 1024 * 1024
+HDR_RE = re.compile(rb"^X-GenCore-Secure:[^\r\n]*\r?\n(?:[ \t][^\r\n]*\r?\n)*", re.I | re.M)
+
+
+def log(msg):
+    print("gencore-secure: %s" % msg, file=sys.stderr)
+
+
+def db():
+    if os.path.exists(CNF):
+        import pymysql
+        return pymysql.connect(read_default_file=CNF, database="vmail", charset="utf8mb4", autocommit=True)
+    return db_connect("vmail", autocommit=True)
+
+
+def settings(conn):
+    s = {"secure_days": "30"}
+    try:
+        with conn.cursor() as c:
+            c.execute("SELECT k, v FROM emailpanel.secure_settings")
+            s.update({k: v or "" for k, v in c.fetchall()})
+    except Exception:  # noqa: BLE001 - defaults
+        pass
+    return s
+
+
+def local_domains(conn):
+    with conn.cursor() as c:
+        c.execute("SELECT domain FROM domain WHERE active = 1 UNION SELECT alias_domain FROM alias_domain WHERE active = 1")
+        return {r[0].lower() for r in c.fetchall()}
+
+
+def b64url(b):
+    return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+
+
+def seal(key, raw, rcpt):
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    nonce = os.urandom(12)
+    return nonce + AESGCM(key).encrypt(nonce, zlib.compress(raw, 6), ("gencore-secure:" + rcpt).encode())
+
+
+def notice(sender, sender_name, rcpt, link, days, domain):
+    who = sender_name or sender
+    m = EmailMessage(policy=email.policy.SMTP)
+    m["From"] = email.utils.formataddr((who, sender))
+    m["To"] = rcpt
+    m["Subject"] = "%s sent you a secure message" % who
+    m["Date"] = email.utils.formatdate(localtime=True)
+    m["Message-ID"] = email.utils.make_msgid(domain=domain)
+    m["Auto-Submitted"] = "auto-generated"
+    m["X-GenCore-Secure-Notice"] = "1"
+    text = ("%s sent you a secure message.\n\nOpen it here:\n%s\n\nYou will be asked for a one-time code, which we send to "
+            "this address. The message can be read for %d days.\n\nIf you did not expect this, you can ignore it.\n"
+            % (who, link, days))
+    m.set_content(text)
+    esc = lambda v: v.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")  # noqa: E731
+    m.add_alternative(
+        '<!doctype html><html><body style="font:15px/1.5 Segoe UI,Arial,sans-serif;color:#1d2433;background:#f4f6fa;padding:24px">'
+        '<div style="max-width:520px;margin:auto;background:#fff;border-radius:12px;padding:28px">'
+        '<p style="margin:0 0 6px;font-size:18px"><b>%s</b> sent you a secure message.</p>'
+        '<p style="margin:0 0 22px;color:#5b6370">You will be asked for a one-time code, which we send to this address.</p>'
+        '<p style="margin:0 0 22px"><a href="%s" style="background:#0054a6;color:#fff;text-decoration:none;padding:11px 20px;'
+        'border-radius:8px;display:inline-block">Read the message</a></p>'
+        '<p style="margin:0;color:#5b6370;font-size:13px">It can be read for %d days. If you did not expect it, ignore this email.</p>'
+        '</div></body></html>' % (esc(who), esc(link), days), subtype="html")
+    return m.as_bytes()
+
+
+def deliver(sender, rcpts):
+    raw = sys.stdin.buffer.read(MAX_SIZE + 1)
+    if len(raw) > MAX_SIZE:
+        log("message too large")
+        return 0
+    clean = HDR_RE.sub(b"", raw)
+    hdr = BytesHeaderParser(policy=email.policy.default).parsebytes(clean)
+    subject = str(hdr.get("Subject") or "")[:255]
+    msgid = str(hdr.get("Message-ID") or "")[:255]
+    via = "rule" if re.search(rb"^X-GenCore-Secure:\s*rule", raw, re.I | re.M) else "sender"
+    from_name, from_addr = email.utils.parseaddr(str(hdr.get("From") or ""))
+    try:
+        conn = db()
+        mine = local_domains(conn)
+        days = max(1, min(365, int(settings(conn).get("secure_days") or 30)))
+    except Exception as e:  # noqa: BLE001
+        log("database: %s" % e)
+        return EX_TEMPFAIL
+    rcpts = [r.lower() for r in rcpts if "@" in r]
+    local = [r for r in rcpts if r.rsplit("@", 1)[1] in mine]
+    outside = [r for r in rcpts if r not in local]
+    sdom = sender.rsplit("@", 1)[1].lower() if "@" in sender else SITE["PRIMARY_DOMAIN"]
+    shown = from_addr.lower() if from_addr and from_addr.rsplit("@", 1)[-1].lower() in mine else sender
+    try:
+        if local:
+            with smtplib.SMTP(*LOCAL, timeout=120) as s:
+                s.sendmail(sender, local, clean)
+        now = int(time.time())
+        notices = []
+        for r in outside:
+            key = secrets.token_bytes(32)
+            with conn.cursor() as c:
+                c.execute("INSERT INTO secure_messages (sender, recipient, subject, msgid, via, key_hash, `blob`, size, created, expires) "
+                          "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                          (shown, r, subject, msgid, via, hashlib.sha256(key).hexdigest(), seal(key, clean, r), len(clean), now,
+                           now + days * 86400))
+                mid = c.lastrowid
+            link = "https://%s/app/api/secure/v?i=%d&k=%s" % (SITE["HOSTNAME"], mid, b64url(key))
+            notices.append((r, notice(shown, from_name, r, link, days, sdom)))
+        if notices:
+            with smtplib.SMTP(*RELAY, timeout=120) as s:
+                for r, msg in notices:
+                    s.sendmail(sender or "", [r], msg)
+    except (OSError, smtplib.SMTPException) as e:
+        # Postfix retries the whole message: rows written so far would give an outside recipient two links; remove them
+        try:
+            with conn.cursor() as c:
+                c.execute("DELETE FROM secure_messages WHERE msgid = %s AND sender = %s AND created >= %s AND opened = 0",
+                          (msgid, shown, int(time.time()) - 600))
+        except Exception:  # noqa: BLE001
+            pass
+        log("could not pass the message on: %s" % e)
+        return EX_TEMPFAIL
+    log("from %s: %d inside, %d by secure link" % (shown, len(local), len(outside)))
+    return 0
+
+
+def purge():
+    conn = db()
+    with conn.cursor() as c:
+        n = c.execute("DELETE FROM secure_messages WHERE expires < %s", (int(time.time()),))
+    if n:
+        log("%d expired secure message(s) deleted" % n)
+    return 0
+
+
+def main(argv):
+    if len(argv) >= 3 and argv[1] == "deliver":
+        return deliver(argv[2], argv[3:])
+    if len(argv) == 2 and argv[1] == "purge":
+        return purge()
+    print(__doc__, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

@@ -318,6 +318,8 @@ const ur: Record<string, string> = {
   "Send (in a new message)": "بھیجیں (نئے پیغام میں)",
   "This list": "یہ فہرست",
   "Sign in with your work email": "اپنی دفتری ای میل سے سائن ان کریں",
+  "Send securely": "محفوظ طریقے سے بھیجیں",
+  "Send securely: people outside get a link instead of the message": "محفوظ طریقے سے بھیجیں: باہر کے لوگوں کو پیغام کی بجائے ایک لنک ملتا ہے",
   "or": "یا",
   "Keep me signed in on this computer": "اس کمپیوٹر پر مجھے سائن ان رکھیں",
   "Included": "شامل",

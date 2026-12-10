@@ -320,6 +320,8 @@ const ar: Record<string, string> = {
   "Send (in a new message)": "إرسال (في رسالة جديدة)",
   "This list": "هذه القائمة",
   "Sign in with your work email": "سجّل الدخول ببريد العمل",
+  "Send securely": "إرسال آمن",
+  "Send securely: people outside get a link instead of the message": "إرسال آمن: يتلقى الأشخاص من الخارج رابطًا بدلًا من الرسالة",
   "or": "أو",
   "Keep me signed in on this computer": "إبقائي مسجلًا على هذا الكمبيوتر",
   "Included": "مضمّن",

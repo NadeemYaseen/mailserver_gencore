@@ -197,6 +197,13 @@ end
 local function dlp_cb(task)
   if #rules == 0 then return end
   local user = task:get_user()
+  -- S-05a: the portal's own notice ("X sent you a secure message") is sent by gencore-secure from this server; a
+  -- "send securely" rule must not catch it again. Only unauthenticated mail from loopback counts, so a user cannot
+  -- skip the rules by adding the header.
+  if not user and task:get_header('X-GenCore-Secure-Notice') then
+    local ip = task:get_from_ip()
+    if not ip or not ip:is_valid() or ip:is_local() then return end
+  end
   local dir = user and 'out' or 'in'
   local from = task:get_from('smtp')
   local sender = (from and from[1] and from[1].addr or ''):lower()
@@ -235,13 +242,14 @@ local function dlp_cb(task)
   end
   if #hits == 0 then return end
 
-  local names, block, hold = {}, nil, nil
+  local names, block, hold, secure = {}, nil, nil, nil
   for _, h in ipairs(hits) do
     table.insert(names, tostring(h.rule.name or h.rule.id))
     if h.rule.mode == 'block' and not block then block = h.rule end
     if h.rule.mode == 'hold' and not hold then hold = h.rule end
+    if h.rule.mode == 'secure' and not secure then secure = h.rule end
   end
-  local mode = block and 'block' or (hold and 'hold' or 'monitor')
+  local mode = block and 'block' or (hold and 'hold' or (secure and 'secure' or 'monitor'))
   if block then
     task:insert_result('GENCORE_DLP_BLOCK', 1.0, names)
     task:set_pre_result('reject', string.format('5.7.1 Message blocked by the mail policy "%s". Contact your administrator.',
@@ -252,6 +260,13 @@ local function dlp_cb(task)
     task:insert_result('GENCORE_DLP_HOLD', 1.0, names)
     task:set_pre_result({ action = 'quarantine', module = N, flags = 'least',
       message = string.format('Held for approval by the mail policy "%s"', tostring(hold.name or hold.id)) })
+  elseif secure then
+    -- S-05a: Postfix's milter_header_checks sends a message with this header to gencore-secure: outside recipients
+    -- get a link to the secure-message portal instead of the message
+    task:insert_result('GENCORE_DLP_SECURE', 1.0, names)
+    if not task:get_header('X-GenCore-Secure') then
+      task:set_milter_reply({ add_headers = { ['X-GenCore-Secure'] = 'rule' } })
+    end
   else
     task:insert_result('GENCORE_DLP', 1.0, names)
   end
@@ -278,5 +293,7 @@ rspamd_config:register_symbol({ name = 'GENCORE_DLP', type = 'virtual', parent =
   group = 'gencore', description = 'Matched a data loss prevention rule (monitor)' })
 rspamd_config:register_symbol({ name = 'GENCORE_DLP_HOLD', type = 'virtual', parent = id, score = 0.0,
   group = 'gencore', description = 'Held for approval by a data loss prevention rule' })
+rspamd_config:register_symbol({ name = 'GENCORE_DLP_SECURE', type = 'virtual', parent = id, score = 0.0,
+  group = 'gencore', description = 'Sent through the secure-message portal by a data loss prevention rule' })
 rspamd_config:register_symbol({ name = 'GENCORE_DLP_BLOCK', type = 'virtual', parent = id, score = 0.0,
   group = 'gencore', description = 'Blocked by a data loss prevention rule' })

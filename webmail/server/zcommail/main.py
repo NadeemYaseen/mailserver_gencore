@@ -17,7 +17,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel
 
-from . import __version__, autoconfig, auth, twofa, calendars, compose, config, contacts, dav, db, events, icons, imap, lists, mime, push, scheduled, sieve, sso
+from . import __version__, autoconfig, auth, twofa, calendars, compose, config, contacts, dav, db, events, icons, imap, lists, mime, push, scheduled, secure, sieve, sso
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 API = "/app/api"
@@ -37,7 +37,8 @@ async def guard(request: Request, call_next):
     # on top of the SameSite=Strict cookie. Outlook's autodiscover POST is exempt: it uses no cookie and changes nothing.
     # The mailing-list links (one-click unsubscribe, join confirmation) are exempt too: no cookie, a signed token per member.
     if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("x-zm") != "1" \
-            and request.url.path not in (API + "/autodiscover", API + "/lists/u", API + "/lists/confirm"):
+            and request.url.path not in (API + "/autodiscover", API + "/lists/u", API + "/lists/confirm",
+                                         API + "/secure/code", API + "/secure/verify", API + "/secure/reply"):
         return JSONResponse({"detail": "Missing request header"}, status_code=403)
     resp = await call_next(request)
     resp.headers.setdefault("Cache-Control", "no-store")
@@ -90,6 +91,7 @@ def me_payload(s):
         "accounts": [{"email": e, "name": own.get(e) or names.get(e) or e.split("@")[0]} for e in s.accounts],
         "sendAs": send_as_list(s),
         "settings": settings,
+        "secureSend": secure.available(),   # S-05a: "Send securely" in compose
     }
 
 
@@ -1013,6 +1015,8 @@ def _remember_recipients(s, body):
 def send(body: dict, request: Request, sa=Depends(account)):
     s, acct = sa
     body.pop("draft", None)
+    if body.get("secure") and not secure.available():   # S-05a: never send in plain text what was meant to go securely
+        raise HTTPException(400, "Sending securely is not switched on for this server. Turn it off to send normally.")
     send_as = (body.pop("sendAs", None) or "").strip().lower() or None
     if send_as == acct:
         send_as = None
@@ -1077,6 +1081,68 @@ def _list_page(res):
     code, body = res
     return HTMLResponse(body, status_code=code, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
                                                         "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'"})
+
+
+# ── secure-message portal (S-05a): outside recipients read a "send securely" message here (no GenCore account) ──
+def _sec_page(res):
+    code, body = res
+    return HTMLResponse(body, status_code=code, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
+                                                        "X-Robots-Tag": "noindex", "Content-Security-Policy": secure.CSP})
+
+
+async def _sec_form(request):
+    raw = await request.body()
+    f = {k: v[0] for k, v in urllib.parse.parse_qs(raw[:200000].decode("utf-8", "replace")).items()}
+    try:
+        i = int(f.get("i") or 0)
+    except ValueError:
+        i = 0
+    return i, (f.get("k") or "")[:64], f
+
+
+def _sec_cookie(request, i):
+    return request.cookies.get("%s%d" % (secure.COOKIE, i))
+
+
+@app.get(API + "/secure/v")
+def secure_view(request: Request, i: int = 0, k: str = ""):
+    return _sec_page(secure.view(i, k[:64], _sec_cookie(request, i)))
+
+
+@app.post(API + "/secure/code")
+async def secure_code(request: Request):
+    i, k, _f = await _sec_form(request)
+    return _sec_page(await run_in_threadpool(secure.send_code, i, k))
+
+
+@app.post(API + "/secure/verify")
+async def secure_verify(request: Request):
+    i, k, f = await _sec_form(request)
+    code, body, token = await run_in_threadpool(secure.verify, i, k, f.get("code", "")[:12])
+    if not token:
+        return _sec_page((code, body))
+    r = RedirectResponse("%s/secure/v?%s" % (API, urllib.parse.urlencode({"i": i, "k": k})), status_code=303)
+    r.set_cookie("%s%d" % (secure.COOKIE, i), token, max_age=secure.PASS_LIFE, httponly=True, secure=True, samesite="lax",
+                 path=API + "/secure/")
+    return r
+
+
+@app.post(API + "/secure/reply")
+async def secure_reply(request: Request):
+    i, k, f = await _sec_form(request)
+    return _sec_page(await run_in_threadpool(secure.reply, i, k, _sec_cookie(request, i), f.get("text", "")))
+
+
+@app.get(API + "/secure/a")
+def secure_attachment(request: Request, i: int = 0, k: str = "", p: int = -1, cid: str = ""):
+    code, data, ctype, name = secure.attachment(i, k[:64], _sec_cookie(request, i), p, cid[:200])
+    if code != 200:
+        return Response("Not found", status_code=404, media_type="text/plain")
+    inline = bool(cid) and ctype.startswith("image/") and ctype != "image/svg+xml"
+    disp = "%s; filename*=UTF-8''%s" % ("inline" if inline else "attachment", urllib.parse.quote(name.replace("\r", "").replace("\n", "")))
+    return Response(data, media_type=ctype if inline else "application/octet-stream",
+                    headers={"Content-Disposition": disp, "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store",
+                             "Content-Security-Policy": "default-src 'none'; sandbox"})
 
 
 @app.get(API + "/lists/u")
@@ -1178,6 +1244,8 @@ def schedule_send(body: dict, request: Request, sa=Depends(account)):
     if send_at < now + 30 or send_at > now + 366 * 86400:
         raise HTTPException(400, "Pick a time in the future (up to a year ahead)")
     body.pop("draft", None)
+    if body.get("secure") and not secure.available():
+        raise HTTPException(400, "Sending securely is not switched on for this server. Turn it off to send normally.")
     if body.get("sendAs"):
         raise HTTPException(400, "Send later isn't available when sending as a shared mailbox yet. Send it now, or send later from your own address.")
 

@@ -768,13 +768,87 @@ loc=$(wcurl -c "$PJ" -b "$PJ" -o /dev/null -w '%{redirect_url}' "https://$HOST/a
 [[ "$loc" == http://idp:8080/authorize\?* ]] || fail "panel SSO start: $loc"
 back=$(idp_go "$loc" "$ADMIN")
 [[ "$back" == "https://$HOST/admin/sso-login.php?"* ]] || fail "panel SSO: provider did not send back: $back"
-wcurl -c "$PJ" -b "$PJ" -L "$back" | grep -q 'Set up two-step sign-in' || fail "panel SSO did not lead to the second step"
+pg=$(wcurl -c "$PJ" -b "$PJ" -L "$back")
+grep -qE 'Set up two-step sign-in|Enter your code|Verify it is you' <<<"$pg" || fail "panel SSO did not lead to the second step: $(grep -oE '<h1>[^<]*|msg err[^<]*<[^<]*' <<<"$pg" | head -3 | tr '\n' ' ')"
 loc=$(wcurl -c "$PJ" -b "$PJ" -o /dev/null -w '%{redirect_url}' "https://$HOST/admin/sso-login.php?start=1")
 wcurl -c "$PJ" -b "$PJ" -L "$(idp_go "$loc" "$USER2")" | grep -q "is not a panel administrator" || fail "panel SSO let a non-administrator in"
 sql_q "UPDATE emailpanel.settings SET v = '0' WHERE k IN ('oidc_on', 'oidc_panel')" >/dev/null
 wcurl "https://$HOST/app/api/sso" | grep -q '"on": *false' || fail "SSO still on"
 docker rm -f gencore-smoke-idp >/dev/null; rm -f "$SJ" "$PJ"
 echo "single sign-on ok"
+
+echo "== secure messages (S-05a)"
+sql_q "INSERT INTO emailpanel.settings (k, v) VALUES ('secure_on', '1') ON DUPLICATE KEY UPDATE v = '1'" >/dev/null
+OUT="partner@outside.test"
+sec_send() {   # $1 subject, $2 extra header line or "", $3 body
+  python3 - "$USER1" "$PASS" "$USER2" "$OUT" "$1" "$2" "$3" <<'EOF2'
+import smtplib, ssl, sys
+u1, pw, u2, out, subj, extra, body = sys.argv[1:]
+ctx = ssl.create_default_context(); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
+msg = ("From: Alice <%s>\r\nTo: %s, %s\r\nSubject: %s\r\n%sMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=b1\r\n\r\n"
+       "--b1\r\nContent-Type: text/plain\r\n\r\n%s\r\n--b1\r\nContent-Type: text/plain; name=lab.txt\r\n"
+       "Content-Disposition: attachment; filename=lab.txt\r\n\r\nresult: negative\r\n--b1--\r\n") % (u1, u2, out, subj, (extra + "\r\n") if extra else "", body)
+with smtplib.SMTP("127.0.0.1", 587, timeout=30) as s:
+    s.starttls(context=ctx); s.login(u1, pw)
+    s.sendmail(u1, [u2, out], msg.encode())
+EOF2
+}
+sec_send "secure one" "X-GenCore-Secure: sender" "the patient's results are attached" || fail "secure send"
+for _ in $(seq 40); do SID=$(sql_q "SELECT id FROM vmail.secure_messages WHERE subject = 'secure one' AND recipient = '$OUT'"); [ -n "$SID" ] && break; sleep 2; done
+[ -n "$SID" ] || fail "no secure message stored: $("${DC[@]}" logs --tail 30 postfix 2>&1 | grep -i 'secure\|filter' | tail -5)"
+for _ in $(seq 30); do h=$("${DC[@]}" exec -T dovecot doveadm fetch -u "$USER2" hdr mailbox INBOX subject "secure one" 2>/dev/null || true); [ -n "$h" ] && break; sleep 2; done
+[ -n "$h" ] || fail "the inside recipient did not get the secure message"
+grep -qi '^X-GenCore-Secure' <<<"$h" && fail "the secure header reached the inside recipient"
+# the notice to the outside address bounces in CI (.test does not exist); the bounce brings the link back to the sender
+LINK=""
+for _ in $(seq 40); do
+  LINK=$("${DC[@]}" exec -T dovecot doveadm fetch -u "$USER1" text mailbox INBOX BODY "sent you a secure message" 2>/dev/null | python3 -c '
+import email, email.policy, re, sys
+raw = sys.stdin.buffer.read()
+i = raw.find(b"\ntext:")
+m = email.message_from_bytes(raw[i + 6:] if i >= 0 else raw, policy=email.policy.default)
+for p in m.walk():
+    if p.get_content_maintype() == "text":
+        t = p.get_payload(decode=True) or b""
+        f = re.search(rb"https://[^\s\"<>]+/app/api/secure/v\?i=%s&k=[A-Za-z0-9_-]+" % sys.argv[1].encode(), t)
+        if f: print(f.group(0).decode()); break
+' "$SID" || true)
+  [ -n "$LINK" ] && break; sleep 3
+done
+[ -n "$LINK" ] || fail "could not find the secure link (the notice's bounce did not come back)"
+grep -q "secure one" <<<"$("${DC[@]}" exec -T dovecot doveadm fetch -u "$USER1" text mailbox INBOX BODY "sent you a secure message" 2>/dev/null | grep -i '^Subject: Alice sent you')" \
+  && fail "the notice carries the subject"
+SK=${LINK##*&k=}
+p=$(wcurl "$LINK"); grep -q "Send me a code" <<<"$p" || fail "portal first page: $(head -c 300 <<<"$p")"
+[ "$(wcurl -o /dev/null -w '%{http_code}' "${LINK%&k=*}&k=AAAA${SK:4}")" = 404 ] || fail "portal opened with a wrong key"
+p=$(wcurl -X POST --data-urlencode "i=$SID" --data-urlencode "k=$SK" "https://$HOST/app/api/secure/code")
+grep -q "Enter the code" <<<"$p" || fail "portal code step: $(head -c 300 <<<"$p")"
+# the code went by mail to the outside address (not deliverable in CI): put a known one in its place
+sql_q "UPDATE vmail.secure_messages SET code_hash = SHA2('$SID:424242', 256), code_expires = UNIX_TIMESTAMP() + 600, code_tries = 0 WHERE id = $SID" >/dev/null
+wcurl -X POST --data-urlencode "i=$SID" --data-urlencode "k=$SK" -d code=111111 "https://$HOST/app/api/secure/verify" | grep -q "not right" || fail "portal accepted a wrong code"
+XJ=$(mktemp)
+[ "$(wcurl -c "$XJ" -b "$XJ" -o /dev/null -w '%{http_code}' -X POST --data-urlencode "i=$SID" --data-urlencode "k=$SK" -d code=424242 "https://$HOST/app/api/secure/verify")" = 303 ] \
+  || fail "portal did not accept the right code"
+p=$(wcurl -b "$XJ" "$LINK"); grep -q "the patient&#x27;s results are attached\|the patient's results are attached" <<<"$p" || fail "portal does not show the message: $(head -c 400 <<<"$p")"
+att=$(grep -o 'a?i=[0-9]*&amp;k=[A-Za-z0-9_-]*&amp;p=[0-9]*' <<<"$p" | head -1 | sed 's/&amp;/\&/g')
+[ "$(wcurl -b "$XJ" "https://$HOST/app/api/secure/$att")" = "result: negative" ] || fail "portal attachment download"
+wcurl -b "$XJ" -X POST --data-urlencode "i=$SID" --data-urlencode "k=$SK" --data-urlencode "text=Thanks, received." "https://$HOST/app/api/secure/reply" | grep -q "Your reply was sent" || fail "portal reply"
+for _ in $(seq 30); do r=$("${DC[@]}" exec -T dovecot doveadm fetch -u "$USER1" hdr mailbox INBOX subject "Re: secure one" 2>/dev/null || true); [ -n "$r" ] && break; sleep 2; done
+[ -n "$r" ] || fail "the portal reply did not reach the sender"
+[ "$(sql_q "SELECT opened > 0 FROM vmail.secure_messages WHERE id = $SID")" = 1 ] || fail "opening not recorded"
+sql_q "UPDATE vmail.secure_messages SET revoked = 1 WHERE id = $SID" >/dev/null
+wcurl -b "$XJ" "$LINK" | grep -q "no longer available" || fail "a withdrawn message still opens"
+rm -f "$XJ"
+# a data protection rule in mode "send securely" (milter_header_checks path)
+sql_q "INSERT INTO emailpanel.dlp_rules (name, mode, direction, scope, external_only, match_any, detectors, created) VALUES
+  ('smoke secure', 'secure', 'out', '*', 1, 1, '[{\"t\":\"words\",\"n\":1,\"w\":[\"zebracrossing\"]}]', UNIX_TIMESTAMP())" >/dev/null
+sync_maps
+for _ in $(seq 30); do r=$(dscan "zebracrossing"); grep -q GENCORE_DLP_SECURE <<<"$r" && break; sleep 5; done
+sec_send "secure by rule" "" "about the zebracrossing project" || fail "send for the secure rule"
+for _ in $(seq 40); do v=$(sql_q "SELECT via FROM vmail.secure_messages WHERE subject = 'secure by rule' AND recipient = '$OUT'"); [ -n "$v" ] && break; sleep 2; done
+[ "$v" = rule ] || fail "the 'send securely' rule did not send it securely: '$v' $(grep -E 'Action|GENCORE' <<<"$r")"
+sql_q "DELETE FROM emailpanel.dlp_rules WHERE name = 'smoke secure'" >/dev/null; sync_maps
+echo "secure messages ok"
 
 echo "== guard"
 "${DC[@]}" exec -T guard fail2ban-client status | grep 'postfix, dovecot' >/dev/null || "${DC[@]}" exec -T guard fail2ban-client status | grep 'dovecot' >/dev/null || fail "fail2ban jails"

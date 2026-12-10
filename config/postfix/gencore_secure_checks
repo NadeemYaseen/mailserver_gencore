@@ -1,0 +1,4 @@
+# GenCore secure-message portal (S-05a): a message with this header goes to gencore-secure instead of being
+# delivered. Used as header_checks (set by the sender in GenCore Mail) and milter_header_checks (added by a data
+# protection rule). The re-injection service on 127.0.0.1:10027 skips both, so nothing loops.
+/^X-GenCore-Secure:/    FILTER gencore-secure:secure

@@ -115,7 +115,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($name === '') throw new RuntimeException('Give the rule a name.');
             $scope = strtolower(trim((string)($_POST['scope'] ?? '*'))) ?: '*';
             if ($scope !== '*' && !preg_match('/^(@[a-z0-9.-]+|[a-z0-9._%+=-]+@[a-z0-9.-]+)$/', $scope)) throw new RuntimeException('"Applies to" must be *, @domain or one address.');
-            $row = [$name, !empty($_POST['enabled']) ? 1 : 0, in_array($_POST['mode'] ?? '', ['block', 'hold'], true) ? $_POST['mode'] : 'monitor',
+            $row = [$name, !empty($_POST['enabled']) ? 1 : 0, in_array($_POST['mode'] ?? '', ['block', 'hold', 'secure'], true) ? $_POST['mode'] : 'monitor',
                 in_array($_POST['direction'] ?? '', ['out', 'in', 'both'], true) ? $_POST['direction'] : 'out', $scope,
                 !empty($_POST['external_only']) ? 1 : 0, ($_POST['match'] ?? 'any') === 'all' ? 0 : 1, json_encode(dlp_form_detectors($_POST))];
             if ($id) {
@@ -286,7 +286,7 @@ layout_start('Data protection', 'dlp', ['crumbs' => [['Mail flow', null]],
   <h3><?= $edit['id'] ? 'Edit rule' : 'New rule' ?></h3>
   <div class="grid g-2e">
     <div class="field"><label for="rn">Name</label><input id="rn" name="name" required maxlength="120" value="<?= h($edit['name']) ?>" placeholder="Patient data sent outside"></div>
-    <div class="field"><label for="rm">When it matches</label><select id="rm" name="mode"><option value="monitor" <?= $edit['mode'] === 'monitor' ? 'selected' : '' ?>>Monitor: record it, deliver the message</option><option value="hold" <?= $edit['mode'] === 'hold' ? 'selected' : '' ?>>Hold: an administrator approves or refuses it</option><option value="block" <?= $edit['mode'] === 'block' ? 'selected' : '' ?>>Block: refuse the message, the sender is told</option></select></div>
+    <div class="field"><label for="rm">When it matches</label><select id="rm" name="mode"><option value="monitor" <?= $edit['mode'] === 'monitor' ? 'selected' : '' ?>>Monitor: record it, deliver the message</option><option value="secure" <?= $edit['mode'] === 'secure' ? 'selected' : '' ?>>Send securely: outside recipients get a link to the secure portal</option><option value="hold" <?= $edit['mode'] === 'hold' ? 'selected' : '' ?>>Hold: an administrator approves or refuses it</option><option value="block" <?= $edit['mode'] === 'block' ? 'selected' : '' ?>>Block: refuse the message, the sender is told</option></select></div>
   </div>
   <div class="grid g-2e mt-2">
     <div class="field"><label for="rd">Mail</label><select id="rd" name="direction"><?php foreach (['out' => 'Sent by our users', 'in' => 'Arriving from outside', 'both' => 'Both'] as $v => $l): ?><option value="<?= $v ?>" <?= $edit['direction'] === $v ? 'selected' : '' ?>><?= $l ?></option><?php endforeach; ?></select></div>
@@ -318,7 +318,7 @@ layout_start('Data protection', 'dlp', ['crumbs' => [['Mail flow', null]],
   <?php foreach ($rules as $r): $ds = json_decode($r['detectors'], true) ?: []; ?>
     <tr class="<?= $r['enabled'] ? '' : 'muted' ?>"><td><b><?= h($r['name']) ?></b><div class="note"><?= ['out' => 'sent mail', 'in' => 'arriving mail', 'both' => 'all mail'][$r['direction']] ?>, <?= $r['scope'] === '*' ? 'everyone' : h($r['scope']) ?><?= $r['external_only'] ? ', outside recipients' : '' ?></div></td>
       <td class="small"><?= h(implode($r['match_any'] ? ' or ' : ' and ', array_map(fn($d) => (DLP_DETECTORS[$d['t']][0] ?? $d['t']) . (!empty($d['n']) && $d['n'] > 1 ? ' (' . $d['n'] . '+)' : ''), $ds))) ?></td>
-      <td><?= !$r['enabled'] ? pill('off', 'n') : ($r['mode'] === 'block' ? pill('block', 'b') : ($r['mode'] === 'hold' ? pill('hold', 'w') : pill('monitor', 'i'))) ?></td>
+      <td><?= !$r['enabled'] ? pill('off', 'n') : ($r['mode'] === 'block' ? pill('block', 'b') : ($r['mode'] === 'hold' ? pill('hold', 'w') : ($r['mode'] === 'secure' ? pill('send securely', 'ok') : pill('monitor', 'i')))) ?></td>
       <td><?= (int)$r['hits'] ?><div class="note"><?= $r['last_hit'] ? h(ago2((int)$r['last_hit'])) : '' ?></div></td>
       <td class="actions-cell"><a class="btn btn-xs btn-ghost" href="dlp.php?edit=<?= (int)$r['id'] ?>">Edit</a>
         <form method="post" style="display:inline"><?= csrf_field() ?><input type="hidden" name="action" value="toggle"><input type="hidden" name="id" value="<?= (int)$r['id'] ?>"><button class="btn btn-xs btn-ghost" type="submit"><?= $r['enabled'] ? 'Turn off' : 'Turn on' ?></button></form>

@@ -22,10 +22,11 @@ ENTRYPOINT ["/usr/bin/tini", "-g", "--", "/entrypoint.sh"]
 # ── postfix ────────────────────────────────────────────────────────────────────────────────────────────────────
 FROM base AS postfix
 RUN echo "postfix postfix/main_mailer_type select No configuration" | debconf-set-selections \
-    && apt-get update && apt-get install -y --no-install-recommends postfix postfix-mysql rsyslog procps python3-pymysql \
+    && apt-get update && apt-get install -y --no-install-recommends postfix postfix-mysql rsyslog procps python3-pymysql python3-cryptography \
     && rm -rf /var/lib/apt/lists/* \
     && useradd -r -M -d /nonexistent -s /usr/sbin/nologin gencore-list
-COPY config/sbin/gencore-list /usr/local/sbin/gencore-list
+COPY config/sbin/gencore-list config/sbin/gencore-secure /usr/local/sbin/
+COPY config/postfix/gencore_secure_checks /etc/postfix/gencore_secure_checks
 COPY docker/lib/rsyslog.conf /etc/rsyslog.conf
 COPY docker/images/postfix/entrypoint.sh /entrypoint.sh
 EXPOSE 25 465 587

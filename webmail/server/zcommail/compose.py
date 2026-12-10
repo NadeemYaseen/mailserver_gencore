@@ -130,9 +130,11 @@ def build(session, acct, display_name, d, conn, from_addr=None):
     if d.get("high"):
         msg["X-Priority"] = "1 (Highest)"
         msg["Importance"] = "High"
+    if d.get("secure") and not d.get("draft"):   # S-05a: Postfix sends it to the secure-message portal (gencore-secure)
+        msg["X-GenCore-Secure"] = "sender"
     msg["X-Mailer"] = config.BRAND["app"] + " " + __version__
     if d.get("draft"):
-        state = {k: d.get(k) for k in ("to", "cc", "bcc", "subject", "high", "inReplyTo", "references", "replyOf", "mode")}
+        state = {k: d.get(k) for k in ("to", "cc", "bcc", "subject", "high", "secure", "inReplyTo", "references", "replyOf", "mode")}
         msg["X-ZCOM-Draft"] = base64.b64encode(json.dumps(state).encode()).decode()
 
     html = _clean_html(d.get("html"))
