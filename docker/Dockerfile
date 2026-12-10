@@ -32,7 +32,7 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=60s CMD postfix status >/
 # ── dovecot (+ push daemon and the one-minute task loop: both need doveadm and the Maildirs) ─────────────────
 FROM base AS dovecot
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      dovecot-core dovecot-imapd dovecot-pop3d dovecot-lmtpd dovecot-mysql dovecot-sieve dovecot-managesieved \
+      dovecot-core dovecot-imapd dovecot-pop3d dovecot-lmtpd dovecot-mysql dovecot-sieve dovecot-managesieved dovecot-flatcurve \
       python3-pymysql python3-cryptography python3-http-ece python3-py-vapid python3-pyinotify python3-imapclient \
       python3-icalendar python3-recurring-ical-events python3-vobject python3-nh3 python3-argon2 python3-fastapi \
       rsyslog procps \

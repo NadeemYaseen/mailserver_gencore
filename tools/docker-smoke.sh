@@ -423,6 +423,14 @@ ctl retention preview 900 | grep -q "\"checked\":$(( $(sql_q "SELECT COUNT(*) FR
 "${DC[@]}" exec -T controller bash -c 'export GENCORE_DB_HOST=mariadb GENCORE_DB_USER=gencore_maint GENCORE_DB_PASSWORD=$DB_PASS_MAINT; gencore-retention run --dry' | grep -q 'retention 900' || fail "retention run"
 sql_q "DELETE FROM emailpanel.retention_policies; DELETE FROM emailpanel.legal_holds" >/dev/null
 echo "retention ok"
+# full-text search (S-02): a body word is found through the Flatcurve index
+W="zebrafts$RANDOM"
+printf 'From: smoke@example.net\r\nTo: %s\r\nSubject: fts\r\nMessage-ID: <fts%s@example.net>\r\n\r\nthe word is %s today\r\n' "$USER2" "$RANDOM" "$W" \
+  | "${DC[@]}" exec -T dovecot doveadm save -u "$USER2" -m INBOX || fail "fts: save"
+"${DC[@]}" exec -T dovecot doveadm index -u "$USER2" INBOX || fail "fts: index"
+[ -n "$("${DC[@]}" exec -T dovecot doveadm search -u "$USER2" mailbox INBOX body "$W")" ] || fail "fts: word not found"
+"${DC[@]}" exec -T dovecot sh -c "find /var/vmail -type d -name 'fts-flatcurve*' | head -1" | grep -q flatcurve || fail "fts: no Flatcurve index on disk"
+echo "full-text search ok"
 # updates from the panel (D-08): status answers, a request is left for the host job
 ctl update status | grep -q '"current"' || fail "update status: $(ctl update status)"
 ctl update request smoke | grep -q '"ok":true' || fail "update request: $(ctl update request smoke)"

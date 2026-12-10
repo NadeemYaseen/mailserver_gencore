@@ -12,7 +12,19 @@ mail_plugins {
     notify = yes
     quota = yes
     quota_clone = yes
+    fts = yes
+    fts_flatcurve = yes
 }
+# full-text search (S-02): a Xapian index per mailbox (Flatcurve), kept up to date as mail arrives, so searching
+# message bodies in the webmail and in IMAP apps is fast
+fts flatcurve {
+}
+fts_autoindex = yes
+fts_search_add_missing = yes
+language en {
+    default = yes
+}
+language_tokenizers = generic email-address
 mail_uid = 2000
 mail_gid = 2000
 first_valid_uid = 2000
