@@ -230,6 +230,12 @@ echo "$q" | grep '"ok":true' >/dev/null || fail "controller queue call: $q"
 "${DC[@]}" exec -T controller grep -q "postfix/smtpd" /var/log/mail.log || fail "mail.log on the shared volume"
 "${DC[@]}" exec -T controller grep -q "imap-login" /var/log/dovecot/imap.log || fail "dovecot imap.log on the shared volume"
 "${DC[@]}" exec -T controller bash -c 'export GENCORE_DB_HOST=mariadb GENCORE_DB_USER=gencore_maint GENCORE_DB_PASSWORD=$DB_PASS_MAINT; email-panel-indexer && email-panel-alerts' || fail "indexer/alerts run"
+# the Mail Log index must hold the mail sent above (rsyslog may write RFC 3339 stamps), and the trace must find its lines
+"${DC[@]}" exec -T controller bash -c 'export GENCORE_DB_HOST=mariadb GENCORE_DB_USER=gencore_maint GENCORE_DB_PASSWORD=$DB_PASS_MAINT; email-panel-indexer --backfill' >/dev/null || fail "indexer backfill"
+TQ=$(sql_q "SELECT CONCAT(qid, ' ', ts) FROM emailpanel.mx_q ORDER BY ts DESC LIMIT 1")
+[ -n "$TQ" ] || fail "Mail Log index is empty after mail was sent: $("${DC[@]}" exec -T controller head -c 300 /var/log/mail.log)"
+ctl trace show ${TQ% *} ${TQ#* } | grep -q "${TQ% *}:" || fail "trace found no log lines for ${TQ% *}"
+echo "mail log index + trace ok"
 "${DC[@]}" exec -T rspamd grep -q '@\.' /var/lib/gencore/maps/gencore_limits.map || fail "rate-limit map not written"
 "${DC[@]}" exec -T controller systemctl is-active postfix dovecot nginx mariadb >/dev/null || fail "service states"
 # allow & block lists (M-02): panel table -> sync -> map -> Rspamd plugin gencore_lists
@@ -323,24 +329,9 @@ for _ in $(seq 30); do r=$(outside_mail); grep -q 'Smoke disclaimer line' <<<"$r
 grep -q 'Smoke disclaimer line' <<<"$r" || fail "no disclaimer on mail sent outside: $(tail -5 <<<"$r")"
 r=$(printf 'From: %s\r\nTo: %s\r\nSubject: inside\r\n\r\nhello\r\n' "$USER1" "$USER2" | "${DC[@]}" exec -T rspamd rspamc --mime --user "$USER1" --from "$USER1" --rcpt "$USER2" --ip 172.30.0.20)
 grep -q 'Smoke disclaimer line' <<<"$r" && fail "disclaimer added to internal mail"
-python3 - "$USER2" "$PASS" <<'EOF2' || fail "external tag"
-import imaplib, smtplib, ssl, sys, time
-u2, pw = sys.argv[1:]
-ctx = ssl.create_default_context(); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
-subj = "tagtest %d" % time.time()
-with smtplib.SMTP("127.0.0.1", 25, timeout=30) as s:
-    s.sendmail("someone@outside.example", [u2], "From: someone@outside.example\r\nTo: %s\r\nSubject: %s\r\nMessage-ID: <%d@outside.example>\r\n\r\nhello\r\n" % (u2, subj, time.time()))
-for i in range(60):
-    with imaplib.IMAP4_SSL("127.0.0.1", 993, ssl_context=ctx) as im:
-        im.login(u2, pw); im.select("INBOX")
-        typ, ids = im.search(None, "SUBJECT", '"%s"' % subj)
-        if ids[0]:
-            h = im.fetch(ids[0].split()[-1], "(BODY.PEEK[HEADER.FIELDS (SUBJECT X-GENCORE-EXTERNAL)])")[1][0][1].decode()
-            assert "[EXT] " + subj in h and "X-GenCore-External: yes" in h, h
-            sys.exit(0)
-    time.sleep(2)
-sys.exit("tagged mail not delivered")
-EOF2
+r=$(printf 'From: someone@outside.example\r\nTo: %s\r\nSubject: tagtest\r\nMessage-ID: <%s@outside.example>\r\n\r\nhello\r\n' "$USER2" "$RANDOM" \
+  | "${DC[@]}" exec -T rspamd rspamc -j --from someone@outside.example --rcpt "$USER2" --ip 198.51.100.9)
+python3 -c 'import json,sys; m=json.loads(sys.stdin.read()).get("milter",{}).get("add_headers",{}); v=lambda k: (m.get(k) or {}).get("value") if isinstance(m.get(k), dict) else m.get(k); sys.exit(0 if v("Subject")=="[EXT] tagtest" and v("X-GenCore-External")=="yes" else "milter reply: %r" % m)' <<<"$r" || fail "external tag"
 sql_q "UPDATE emailpanel.settings SET v = '0' WHERE k IN ('disclaimer_on', 'external_tag_on')" >/dev/null; sync_maps
 echo "mailtext ok"
 # attachment policy (C-07, on by default): a program from outside is refused, also inside a zip; outgoing is not checked

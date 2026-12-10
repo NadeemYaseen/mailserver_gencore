@@ -82,7 +82,12 @@ _NOW = datetime.now()
 
 
 def syslog_ts(s):
-    """'Nov 19 19:11:18' -> epoch (year inferred)."""
+    """'Nov 19 19:11:18' or RFC 3339 (rsyslog's default format) -> epoch (year inferred for the classic form)."""
+    if s[:4].isdigit() and "T" in s[:11]:
+        try:
+            return int(datetime.fromisoformat(s.split()[0].replace("Z", "+00:00")).timestamp())
+        except ValueError:
+            return 0
     try:
         dt = datetime.strptime("%d %s" % (_NOW.year, " ".join(s.split())), "%Y %b %d %H:%M:%S")
     except ValueError:
@@ -145,7 +150,7 @@ def _old_country(ip_s):
 
 
 # ─── mail log tracking ───────────────────────────────────────────────
-LINE_RE = re.compile(r"^(\w{3}\s+\d+ \d\d:\d\d:\d\d) \S+ ([^\[:]+)(?:\[\d+\])?: (.*)$")
+LINE_RE = re.compile(r"^(\w{3}\s+\d+ \d\d:\d\d:\d\d|\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:?\d\d)?) \S+ ([^\[:]+)(?:\[\d+\])?: (.*)$")
 QID_RE = re.compile(r"^([0-9A-Za-z]{8,20}): (.*)$")
 QUEUED_AS_RE = re.compile(r"queued as ([0-9A-Za-z]{8,20})")
 AMAVIS_QID_RE = re.compile(r"Queue-ID: ([0-9A-Za-z]{8,20})")

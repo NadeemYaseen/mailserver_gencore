@@ -315,7 +315,7 @@ function render_mail_table(array $rows): string {
             echo h('Queue IDs : ' . implode(' > ', $m['qids'])) . "\n" . h('Message-ID: ' . ($m['message_id'] ?: '—')) . "\n" . h('Size      : ' . fmt_size((int)$m['size'])) . "\n";
             if ($m['verdict']) echo h('Scanner   : ' . $m['verdict']) . "\n";
             foreach ($m['rcpt'] as $r) echo "\n" . h($r['to'] . '  [' . $r['status'] . ' ' . $r['dsn'] . '] ' . date('d M H:i:s', $r['time'])) . "\n" . ($r['relay'] ? h('  relay: ' . $r['relay']) . "\n" : '') . h('  ' . $r['detail']) . "\n";
-          ?></pre></details>
+          ?></pre><?php if (is_global_admin()): ?><a class="small" href="trace.php?q=<?= h(urlencode($m['root'])) ?>">Full trace with log lines →</a><?php endif; ?></details>
         </td>
         <td class="small"><?= h($m['subject'] ?: '—') ?></td>
         <td class="small muted"><?= h($m['via']) ?></td>

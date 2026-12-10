@@ -45,7 +45,7 @@ RETENTION_DAYS = 90
 NOW = time.time()
 _NOWDT = datetime.now()
 
-LINE_RE = re.compile(r"^(\w{3}\s+\d+ \d\d:\d\d:\d\d) \S+ ([^\[:]+)(?:\[\d+\])?: (.*)$")
+LINE_RE = re.compile(r"^(\w{3}\s+\d+ \d\d:\d\d:\d\d|\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:?\d\d)?) \S+ ([^\[:]+)(?:\[\d+\])?: (.*)$")
 QID_RE = re.compile(r"^([0-9A-Za-z]{8,20}): (.*)$")
 QUEUED_AS_RE = re.compile(r"queued as ([0-9A-Za-z]{8,20})")
 AMAVIS_QID_RE = re.compile(r"Queue-ID: ([0-9A-Za-z]{8,20})")
@@ -97,6 +97,12 @@ CREATE TABLE IF NOT EXISTS metrics (
 
 
 def syslog_ts(s):
+    """Unix time of a syslog stamp: classic "Dec 10 07:29:01" or RFC 3339 (rsyslog's default format)."""
+    if s[:4].isdigit() and "T" in s[:11]:
+        try:
+            return int(datetime.fromisoformat(s.split()[0].replace("Z", "+00:00")).timestamp())
+        except ValueError:
+            return int(NOW if "NOW" in globals() else time.time())
     try:
         dt = datetime.strptime("%d %s" % (_NOWDT.year, " ".join(s.split())), "%Y %b %d %H:%M:%S")
     except ValueError:
@@ -268,7 +274,7 @@ class Indexer:
         ok = m.group(2) in ("Logged in", "Login")   # Dovecot 2.4 logs "Logged in"; 2.3 logged "Login:"
         if not ok and "auth fail" not in line and "auth_failed" not in line:
             return
-        self.login(syslog_ts(line[:15]), m.group(4), m.group(5), m.group(1), 1 if ok else 0)
+        self.login(syslog_ts(line.split(" ", 1)[0] if line[:4].isdigit() else line[:15]), m.group(4), m.group(5), m.group(1), 1 if ok else 0)
 
 
 # ── metrics for the dashboard ──────────────────────────────────────

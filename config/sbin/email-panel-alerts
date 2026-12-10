@@ -77,6 +77,11 @@ _YEAR = datetime.now().year
 
 
 def ts_of(line):
+    if line[:4].isdigit() and "T" in line[:11]:   # RFC 3339 stamp (rsyslog's default format)
+        try:
+            return datetime.fromisoformat(line.split(" ", 1)[0].replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            return NOW
     try:
         dt = datetime.strptime("%d %s" % (_YEAR, " ".join(line[:15].split())), "%Y %b %d %H:%M:%S")
         t = dt.timestamp()

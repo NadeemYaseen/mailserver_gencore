@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""gencore-trace: the log lines of one message, for the panel's message trace (roadmap S-03).
+
+  gencore-trace show QIDS TS [MSGID]
+
+QIDS  comma-separated Postfix queue ids of the message (the Mail Log index links them: queued as, forwarded...)
+TS    when the message arrived (unix time): older log files are skipped
+MSGID optional Message-ID: Dovecot and the spam filter log it instead of the queue id
+
+Reads /var/log/mail.log* (Postfix; also in Docker, on the shared log volume), /var/log/dovecot/dovecot.log* and
+/var/log/rspamd/rspamd.log*
+when present. Prints JSON: {"ok": true, "lines": [{"f": "mail.log", "l": "..."}], "more": false}.
+"""
+import glob
+import gzip
+import json
+import os
+import re
+import sys
+
+QID_RE = re.compile(r"^[0-9A-Za-z]{6,20}$")
+MSGID_RE = re.compile(r"^<?[\x21-\x3b\x3d\x3f-\x7e]{3,250}>?$")
+MAX_LINES = 400
+MAX_FILES = 8
+
+
+def out(obj, code=0):
+    print(json.dumps(obj))
+    sys.exit(code)
+
+
+def files(pattern, since):
+    """Log files that can hold lines from `since` on, newest first: a file's lines end at its mtime."""
+    fs = [f for f in glob.glob(pattern) if os.path.isfile(f)]
+    fs.sort(key=lambda f: os.path.getmtime(f), reverse=True)
+    keep = []
+    for f in fs:
+        keep.append(f)
+        if os.path.getmtime(f) < since or len(keep) >= MAX_FILES:
+            break
+    return list(reversed(keep))
+
+
+def scan(path, needles):
+    opener = gzip.open if path.endswith(".gz") else open
+    found = []
+    try:
+        with opener(path, "rt", errors="replace") as fh:
+            for line in fh:
+                if any(n in line for n in needles):
+                    found.append(line.rstrip("\n")[:1500])
+                    if len(found) > MAX_LINES:
+                        break
+    except OSError:
+        pass
+    return found
+
+
+def show(qids, ts, msgid):
+    qs = [q for q in qids.split(",") if q]
+    if not qs or len(qs) > 20 or not all(QID_RE.match(q) for q in qs):
+        out({"ok": False, "error": "bad queue ids"})
+    if not ts.isdigit():
+        out({"ok": False, "error": "bad time"})
+    if msgid and not MSGID_RE.match(msgid):
+        msgid = ""
+    since = int(ts) - 3600
+    # a queue id followed by ": " or ">" (Rspamd: "qid: <ID>") avoids matching it inside other words
+    needles = [q + ":" for q in qs] + ["<%s>" % q for q in qs] + ["=%s," % q for q in qs] + ["queued as " + q for q in qs]
+    if msgid:
+        m = msgid if msgid.startswith("<") else "<%s>" % msgid
+        needles.append(m)
+        needles.append(m.strip("<>") + ">")
+    lines, more = [], False
+    for pattern in ("/var/log/mail.log*", "/var/log/dovecot/dovecot.log*", "/var/log/rspamd/rspamd.log*"):
+        for f in files(pattern, since):
+            for line in scan(f, needles):
+                lines.append({"f": os.path.basename(f), "l": line})
+                if len(lines) >= MAX_LINES:
+                    more = True
+                    break
+            if more:
+                break
+        if more:
+            break
+    out({"ok": True, "lines": lines, "more": more})
+
+
+if __name__ == "__main__":
+    a = sys.argv[1:]
+    if len(a) in (3, 4) and a[0] == "show":
+        show(a[1], a[2], a[3] if len(a) == 4 else "")
+    print(__doc__, file=sys.stderr)
+    sys.exit(2)
