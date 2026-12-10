@@ -10,6 +10,7 @@ import { Reader } from './Reader';
 import { Menu, MenuItem } from './Menu';
 import { snoozeChoices } from './snooze';
 import { ScheduledList } from './Scheduled';
+import { t } from '../i18n';
 
 export const SCHEDULED = '__scheduled';
 
@@ -134,7 +135,7 @@ export function MailView({ route, acct }: { route: Route; acct: string }) {
       drop(uids);
       try {
         const r = await api.move(acct, from, uids, dest);
-        toast(done.replace('{to}', labelOf(folders, r.to)));
+        toast(t(done, { to: labelOf(folders, r.to) }));
         loadFolders();
       } catch (e) { toast(errText(e)); loadList(true); }
     },
@@ -144,7 +145,7 @@ export function MailView({ route, acct }: { route: Route; acct: string }) {
       drop(uids);
       try {
         await api.del(acct, from, uids);
-        toast(role === 'trash' || role === 'junk' ? 'Deleted for good' : 'Moved to Trash');
+        toast(role === 'trash' || role === 'junk' ? t('Deleted for good') : t('Moved to Trash'));
         loadFolders();
       } catch (e) { toast(errText(e)); loadList(true); }
     },
@@ -174,17 +175,17 @@ export function MailView({ route, acct }: { route: Route; acct: string }) {
     <>
       <FolderNav acct={acct} folders={folders} current={q ? '' : folder} />
       <main id="main" class={cx('main mail', pane ? 'with-pane' : 'no-pane', open && 'reading')}>
-        <div class="list-col" aria-label="Messages">
+        <div class="list-col" aria-label={t("Messages")}>
           <h1 class="sr-only">{q ? 'Search results' : curFolder?.label || folder}</h1>
           <div class="toolbar">
-            <label class="tb-check" title={allChecked ? 'Clear selection' : 'Select all'}>
+            <label class="tb-check" title={allChecked ? t('Clear selection') : t('Select all')}>
               <input type="checkbox" checked={allChecked} ref={(el) => { if (el) el.indeterminate = anyChecked && !allChecked; }}
-                onChange={() => setChecked(allChecked ? new Set() : new Set(items.map((i) => i.uid)))} aria-label="Select all" />
+                onChange={() => setChecked(allChecked ? new Set() : new Set(items.map((i) => i.uid)))} aria-label={t("Select all")} />
             </label>
             {!anyChecked ? (
               <>
-                <button class="icon-btn" title="Refresh" aria-label="Refresh" onClick={() => { loadList(); loadFolders(); }}><Icon name="refresh" /></button>
-                {!q && <button class="icon-btn" title="Mark all as read" aria-label="Mark all as read" onClick={async () => {
+                <button class="icon-btn" title={t("Refresh")} aria-label={t("Refresh")} onClick={() => { loadList(); loadFolders(); }}><Icon name="refresh" /></button>
+                {!q && <button class="icon-btn" title={t("Mark all as read")} aria-label={t("Mark all as read")} onClick={async () => {
                   try { await api.markRead(acct, folder); setList((l) => l && { ...l, items: l.items.map((i) => ({ ...i, seen: true, unread: 0 })) }); loadFolders(); toast('All marked as read'); } catch (e) { toast(errText(e)); }
                 }}><Icon name="checkAll" /></button>}
               </>
@@ -192,76 +193,76 @@ export function MailView({ route, acct }: { route: Route; acct: string }) {
               <>
                 <span class="tb-count">{checked.size} selected</span>
                 <span class="tb-sep" />
-                {role !== 'archive' && <button class="icon-btn" title="Archive" aria-label="Archive" onClick={() => act.move(sel, { role: 'archive' }, 'Archived')}><Icon name="archive" /></button>}
+                {role !== 'archive' && <button class="icon-btn" title={t("Archive")} aria-label={t("Archive")} onClick={() => act.move(sel, { role: 'archive' }, 'Archived')}><Icon name="archive" /></button>}
                 {role === 'junk'
-                  ? <button class="icon-btn" title="Not junk" aria-label="Not junk" onClick={() => act.move(sel, { role: 'inbox' }, 'Moved to Inbox')}><Icon name="inbox" /></button>
-                  : <button class="icon-btn" title="Report junk" aria-label="Report junk" onClick={() => act.move(sel, { role: 'junk' }, 'Moved to Junk')}><Icon name="junk" /></button>}
-                <button class="icon-btn" title="Delete" aria-label="Delete" onClick={() => act.del(sel)}><Icon name="trash" /></button>
+                  ? <button class="icon-btn" title={t("Not junk")} aria-label={t("Not junk")} onClick={() => act.move(sel, { role: 'inbox' }, 'Moved to Inbox')}><Icon name="inbox" /></button>
+                  : <button class="icon-btn" title={t("Report junk")} aria-label={t("Report junk")} onClick={() => act.move(sel, { role: 'junk' }, 'Moved to Junk')}><Icon name="junk" /></button>}
+                <button class="icon-btn" title={t("Delete")} aria-label={t("Delete")} onClick={() => act.del(sel)}><Icon name="trash" /></button>
                 {role === 'snoozed' && <button class="btn sm ghost" onClick={async () => {
                   const u = sel; drop(u);
                   try { await api.unsnooze(acct, u); toast('Back in Inbox'); loadFolders(); } catch (e) { toast(errText(e)); loadList(true); }
-                }}>Unsnooze</button>}
+                }}>{t("Unsnooze")}</button>}
                 <span class="tb-sep" />
                 {selItems.some((i) => !i.seen)
-                  ? <button class="icon-btn" title="Mark as read" aria-label="Mark as read" onClick={() => act.seen(sel, true)}><Icon name="envelopeOpen" /></button>
-                  : <button class="icon-btn" title="Mark as unread" aria-label="Mark as unread" onClick={() => act.seen(sel, false)}><Icon name="envelope" /></button>}
-                <button class="icon-btn" title={selItems.every((i) => i.flagged) ? 'Remove star' : 'Star'} aria-label="Star"
+                  ? <button class="icon-btn" title={t("Mark as read")} aria-label={t("Mark as read")} onClick={() => act.seen(sel, true)}><Icon name="envelopeOpen" /></button>
+                  : <button class="icon-btn" title={t("Mark as unread")} aria-label={t("Mark as unread")} onClick={() => act.seen(sel, false)}><Icon name="envelope" /></button>}
+                <button class="icon-btn" title={selItems.every((i) => i.flagged) ? t('Remove star') : t('Star')} aria-label={t("Star")}
                   onClick={() => act.flag(sel, !selItems.every((i) => i.flagged))}><Icon name={selItems.every((i) => i.flagged) ? 'star-fill' : 'star'} /></button>
-                <Menu label="Snooze" icon="snooze">
-                  {snoozeChoices().map((c) => <MenuItem key={c.label} onClick={() => act.snooze(sel, c.until, c.when)}>{c.label}<span class="muted">{c.when}</span></MenuItem>)}
+                <Menu label={t("Snooze")} icon="snooze">
+                  {snoozeChoices().map((c) => <MenuItem key={c.label} onClick={() => act.snooze(sel, c.until, c.when)}>{t(c.label)}<span class="muted">{c.when}</span></MenuItem>)}
                 </Menu>
-                <Menu label="Move to" icon="folder">
+                <Menu label={t("Move to")} icon="folder">
                   {(folders || []).filter((f) => f.name !== folder && f.role !== 'drafts' && f.role !== 'scheduled' && f.role !== 'snoozed').map((f) => (
-                    <MenuItem key={f.name} onClick={() => act.move(sel, { to: f.name }, 'Moved to {to}')}><Icon name={folderIcon(f.role)} />{f.label}</MenuItem>
+                    <MenuItem key={f.name} onClick={() => act.move(sel, { to: f.name }, 'Moved to {to}')}><Icon name={folderIcon(f.role)} />{f.role ? t(f.label) : f.label}</MenuItem>
                   ))}
                 </Menu>
               </>
             )}
             <span class="grow" />
             {!anyChecked && !q && (
-              <select class="select sm" aria-label="Show" value={filter} onChange={(e) => setFilter((e.target as HTMLSelectElement).value)}>
-                <option value="all">All mail</option>
-                <option value="unread">Unread</option>
-                <option value="flagged">Starred</option>
-                <option value="attach">With attachments</option>
+              <select class="select sm" aria-label={t("Show")} value={filter} onChange={(e) => setFilter((e.target as HTMLSelectElement).value)}>
+                <option value="all">{t("All mail")}</option>
+                <option value="unread">{t("Unread")}</option>
+                <option value="flagged">{t("Starred")}</option>
+                <option value="attach">{t("With attachments")}</option>
               </select>
             )}
-            <span class="tb-range">{total ? `${from}–${to} of ${total}` : ''}</span>
+            <span class="tb-range">{total ? t('{from}–{to} of {total}', { from, to, total }) : ''}</span>
             {total > PAGE && (
               <>
-                <button class="icon-btn sm" aria-label="Newer" disabled={page === 0} onClick={() => setPage(page - 1)}><Icon name="chevronLeft" /></button>
-                <button class="icon-btn sm" aria-label="Older" disabled={to >= total} onClick={() => setPage(page + 1)}><Icon name="chevronRight" /></button>
+                <button class="icon-btn sm" aria-label={t("Newer")} disabled={page === 0} onClick={() => setPage(page - 1)}><Icon name="chevronLeft" /></button>
+                <button class="icon-btn sm" aria-label={t("Older")} disabled={to >= total} onClick={() => setPage(page + 1)}><Icon name="chevronRight" /></button>
               </>
             )}
-            <button class="icon-btn" title={pane ? 'Hide reading pane' : 'Show reading pane'} aria-label="Reading pane"
+            <button class="icon-btn" title={pane ? t('Hide reading pane') : t('Show reading pane')} aria-label={t("Reading pane")}
               onClick={() => setSetting('readingPane', pane ? 'off' : 'right')}><Icon name={pane ? 'panel' : 'panelOff'} /></button>
           </div>
           {isInbox && focusedOn && (
             <div class="tabs" role="tablist">
-              <button role="tab" aria-selected={tab === 'focused'} class={cx('tab', tab === 'focused' && 'on')} onClick={() => setTab('focused')}><Icon name="inbox" size={18} />Focused</button>
-              <button role="tab" aria-selected={tab === 'other'} class={cx('tab', tab === 'other' && 'on')} onClick={() => setTab('other')}><Icon name="tag" size={18} />Other</button>
+              <button role="tab" aria-selected={tab === 'focused'} class={cx('tab', tab === 'focused' && 'on')} onClick={() => setTab('focused')}><Icon name="inbox" size={18} />{t("Focused")}</button>
+              <button role="tab" aria-selected={tab === 'other'} class={cx('tab', tab === 'other' && 'on')} onClick={() => setTab('other')}><Icon name="tag" size={18} />{t("Other")}</button>
             </div>
           )}
           {(role === 'junk' || role === 'trash') && !q && total > 0 && (
-            <div class="folder-note">{role === 'junk' ? 'Junk keeps suspected spam until you empty it.' : 'Messages in Trash stay until you empty it.'}
+            <div class="folder-note">{role === 'junk' ? t('Junk keeps suspected spam until you empty it.') : t('Messages in Trash stay until you empty it.')}
               <button class="link" onClick={async () => {
                 if (!confirm('Delete every message in ' + (curFolder?.label || folder) + ' for good?')) return;
                 try { await api.empty(acct, folder); setList((l) => l && { ...l, items: [], total: 0 }); loadFolders(); toast('Folder emptied'); } catch (e) { toast(errText(e)); }
               }}>Empty {curFolder?.label} now ({total})</button></div>
           )}
-          {q && <div class="search-head">Results for <strong>“{q}”</strong> in all folders <a href={href({ view: 'mail', acct, folder: route.folder })}>Clear</a></div>}
+          {q && <div class="search-head">{t("Results for")} <strong>“{q}”</strong> {t("in all folders")} <a href={href({ view: 'mail', acct, folder: route.folder })}>{t("Clear")}</a></div>}
           {folder === SCHEDULED ? <ScheduledList /> : <MessageList items={items} loading={loading && !list} error={error} openUid={open?.uid ?? null} checked={checked}
             setChecked={setChecked} onOpen={openRow} act={act} rowUids={rowUids} folderRole={role} grouped={!q && role !== 'snoozed'}
-            emptyText={q ? 'No messages match your search.' : filter !== 'all' ? 'Nothing here with this filter.' : tab === 'other' && isInbox ? 'No other mail.' : 'This folder is empty.'}
+            emptyText={q ? 'No messages match your search.' : filter !== 'all' ? 'Nothing here with this filter.' : tab === 'other' && isInbox ? t('No other mail.') : t('This folder is empty.')}
             me={me.accounts.map((a) => a.email)} acct={acct} folder={folder} />}
         </div>
         {(pane || open) && (
-          <section class="read-col" aria-label="Reading pane">
+          <section class="read-col" aria-label={t("Reading pane")}>
             {open ? (
               <Reader key={open.folder + ':' + open.uid} acct={acct} sel={open} folders={folders || []} onClose={() => setOpen(null)}
                 onMoved={(uids) => drop(uids)} act={act} />
             ) : (
-              <div class="empty"><Icon name="mail" size={40} /><p class="muted">Select a message to read it</p></div>
+              <div class="empty"><Icon name="mail" size={40} /><p class="muted">{t("Select a message to read it")}</p></div>
             )}
           </section>
         )}
@@ -302,21 +303,21 @@ function FolderNav({ acct, folders, current }: { acct: string; folders: Folder[]
   const other = me.accounts.filter((a) => a.email !== acct);
 
   return (
-    <nav class="folders" aria-label="Folders">
+    <nav class="folders" aria-label={t("Folders")}>
       <a class="compose-btn" href={'#compose'} onClick={(e) => { e.preventDefault(); dispatchEvent(new CustomEvent('gc-compose', { detail: { acct } })); }}>
-        <Icon name="pencil" /><span>Compose</span>
+        <Icon name="pencil" /><span>{t("Compose")}</span>
       </a>
       <div class="folder-list">
         {me.accounts.length > 1 && <div class="folder-acct">{acct}</div>}
         {!folders && [0, 1, 2, 3, 4].map((i) => <div class="folder skel" key={i} />)}
         {sorted.map((f) => <FolderLink key={f.name} acct={acct} f={f} on={f.name === current} />)}
         {(sched > 0 || current === SCHEDULED) && <FolderLink acct={acct} f={{ name: SCHEDULED, label: 'Scheduled', depth: 0, role: 'scheduled', total: sched, unread: 0 }} on={current === SCHEDULED} />}
-        {shared.length > 0 && <div class="folder-group">Shared with you</div>}
+        {shared.length > 0 && <div class="folder-group">{t("Shared with you")}</div>}
         {shared.map((f) => <FolderLink key={f.name} acct={acct} f={f} on={f.name === current} />)}
         {other.map((a) => (
           <a key={a.email} class="folder other-acct" href={href({ view: 'mail', acct: a.email })}><Icon name="user" /><span class="f-l">{a.email}</span></a>
         ))}
-        <a class="folder add-acct" href="#/settings/accounts"><Icon name="plus" /><span class="f-l">Add account</span></a>
+        <a class="folder add-acct" href="#/settings/accounts"><Icon name="plus" /><span class="f-l">{t("Add account")}</span></a>
       </div>
     </nav>
   );
@@ -328,7 +329,7 @@ function FolderLink({ acct, f, on }: { acct: string; f: Folder; on: boolean }) {
     <a class={cx('folder', on && 'on', f.unread > 0 && f.role !== 'sent' && f.role !== 'trash' && 'has-unread')} href={href({ view: 'mail', acct, folder: f.name })}
       style={{ paddingLeft: 24 + Math.min(f.depth, 4) * 16 + 'px' }} aria-current={on ? 'page' : undefined}>
       <Icon name={folderIcon(f.role)} />
-      <span class="f-l">{f.label}</span>
+      <span class="f-l">{f.role ? t(f.label) : f.label}</span>
       {count > 0 && <span class="f-n">{count}</span>}
     </a>
   );

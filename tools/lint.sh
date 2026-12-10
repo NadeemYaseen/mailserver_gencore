@@ -50,5 +50,9 @@ if git grep -nE '__CHANGE_ME__"|password=__' -- ':!*.example' ':!tools/lint.sh';
 note "Real config files must not be tracked"
 if git ls-files | grep -E '(^|/)(config\.php|ext-config\.php|sec-config\.php|f2b-config\.php|config\.ini|alerts\.cnf|\.gencore-[a-z-]+)$'; then fail=1; else echo ok; fi
 
+note "Webmail translations (S-07; a warning only: English shows where a text is missing)"
+if python3 tools/i18n-keys.py >/tmp/gencore-i18n.$$ 2>&1; then head -2 /tmp/gencore-i18n.$$; else echo "WARNING: untranslated texts:"; cat /tmp/gencore-i18n.$$; fi
+rm -f /tmp/gencore-i18n.$$
+
 [ $fail -eq 0 ] && printf '\nall checks passed\n' || printf '\nSOME CHECKS FAILED\n'
 exit $fail

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { api, ApiError } from '../api';
 import { Icon } from '../icons';
 import { useApp } from '../state';
+import { locale, t } from '../i18n';
 
 export interface ScheduledRow { id: number; acct: string; send_at: number; subject: string; to_text: string; status: string; error: string | null }
 
@@ -26,7 +27,7 @@ export function ScheduledList({ onCount }: { onCount?: (n: number) => void }) {
   };
 
   if (!rows) return <div class="msg-list" aria-busy="true" />;
-  if (!rows.length) return <div class="msg-list"><div class="empty"><Icon name="clock" size={40} /><p class="muted">Nothing scheduled. Use “Send later” in a new message.</p></div></div>;
+  if (!rows.length) return <div class="msg-list"><div class="empty"><Icon name="clock" size={40} /><p class="muted">{t("Nothing scheduled. Use “Send later” in a new message.")}</p></div></div>;
   return (
     <div class="msg-list" role="list">
       {rows.map((r) => (
@@ -34,12 +35,12 @@ export function ScheduledList({ onCount }: { onCount?: (n: number) => void }) {
           <span class="row-lead"><span class="avatar" style={{ background: 'var(--accent)' }}><Icon name="clock" size={18} /></span></span>
           <div class="row-body">
             <div class="row-top"><span class="row-from">To: {r.to_text || '(no recipient)'}</span>
-              <span class="row-meta">{r.status === 'failed' ? <span class="pill warn">Failed</span> : new Date(r.send_at * 1000).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span></div>
+              <span class="row-meta">{r.status === 'failed' ? <span class="pill warn">{t("Failed")}</span> : new Date(r.send_at * 1000).toLocaleString(locale(), { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span></div>
             <div class="row-subject">{r.subject || '(no subject)'}</div>
             {r.error && <div class="row-preview">{r.error}</div>}
             <div class="sched-actions">
-              <button class="btn sm outline" onClick={() => now(r)}><Icon name="send" size={16} />Send now</button>
-              <button class="btn sm ghost" onClick={() => cancel(r)}>Cancel and edit</button>
+              <button class="btn sm outline" onClick={() => now(r)}><Icon name="send" size={16} />{t("Send now")}</button>
+              <button class="btn sm ghost" onClick={() => cancel(r)}>{t("Cancel and edit")}</button>
             </div>
           </div>
         </div>

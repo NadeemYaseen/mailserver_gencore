@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import type { Addr } from './api';
+import { locale, t } from './i18n';
 
 export function cx(...parts: (string | false | null | undefined)[]): string {
   return parts.filter(Boolean).join(' ');
@@ -32,31 +33,31 @@ export function listDate(iso: string, now = new Date()): string {
   const d = new Date(iso);
   if (isNaN(+d)) return '';
   const days = Math.round((startOfDay(now) - startOfDay(d)) / 86400000);
-  if (days < 0) return d.toLocaleString(undefined, days > -7 ? { weekday: 'short', hour: '2-digit', minute: '2-digit' } : { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-  if (days === 0) return d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-  if (days < 7) return d.toLocaleDateString(undefined, { weekday: 'short' });
-  if (d.getFullYear() === now.getFullYear()) return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-  return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+  if (days < 0) return d.toLocaleString(locale(), days > -7 ? { weekday: 'short', hour: '2-digit', minute: '2-digit' } : { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  if (days === 0) return d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
+  if (days < 7) return d.toLocaleDateString(locale(), { weekday: 'short' });
+  if (d.getFullYear() === now.getFullYear()) return d.toLocaleDateString(locale(), { month: 'short', day: 'numeric' });
+  return d.toLocaleDateString(locale(), { year: 'numeric', month: 'short', day: 'numeric' });
 }
 
 export function fullDate(iso: string): string {
   const d = new Date(iso);
   if (isNaN(+d)) return '';
-  return d.toLocaleString(undefined, { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  return d.toLocaleString(locale(), { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
 /** Group heading for a list row. */
 export function dateGroup(iso: string, now = new Date()): string {
   const d = new Date(iso);
   const days = Math.round((startOfDay(now) - startOfDay(d)) / 86400000);
-  if (days <= 0) return 'Today';
-  if (days === 1) return 'Yesterday';
+  if (days <= 0) return t('Today');
+  if (days === 1) return t('Yesterday');
   const dow = (now.getDay() + 6) % 7; // Monday = 0
-  if (days <= dow) return 'Earlier this week';
-  if (days <= dow + 7) return 'Last week';
-  if (d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth()) return 'Earlier this month';
-  if (d.getFullYear() === now.getFullYear()) return d.toLocaleDateString(undefined, { month: 'long' });
-  return 'Older';
+  if (days <= dow) return t('Earlier this week');
+  if (days <= dow + 7) return t('Last week');
+  if (d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth()) return t('Earlier this month');
+  if (d.getFullYear() === now.getFullYear()) return d.toLocaleDateString(locale(), { month: 'long' });
+  return t('Older');
 }
 
 export function fileSize(n: number): string {

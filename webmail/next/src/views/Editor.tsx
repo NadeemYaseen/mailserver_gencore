@@ -4,6 +4,7 @@ import { forwardRef } from 'preact/compat';
 import { useEffect, useImperativeHandle, useRef, useState } from 'preact/hooks';
 import { Icon } from '../icons';
 import { cx } from '../util';
+import { t } from '../i18n';
 
 export interface EditorHandle { html: () => string; text: () => string; focus: () => void }
 
@@ -83,48 +84,48 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor({ initial,
 
   return (
     <div class="editor-wrap">
-      <div class="ed-toolbar" role="toolbar" aria-label="Formatting">
+      <div class="ed-toolbar" role="toolbar" aria-label={t("Formatting")}>
         <div class="ed-pop-wrap">
-          <button type="button" class="ed-btn wide" onMouseDown={(e) => e.preventDefault()} onClick={() => setPop(pop === 'font' ? '' : 'font')} aria-haspopup="menu">Font<Icon name="chevronDown" size={14} /></button>
-          {pop === 'font' && <div class="menu" role="menu">{FONTS.map((f) => <button role="menuitem" class="menu-item" style={{ fontFamily: f.value }} onMouseDown={(e) => e.preventDefault()} onClick={() => cmd('fontName', f.value)} key={f.label}>{f.label}</button>)}</div>}
+          <button type="button" class="ed-btn wide" onMouseDown={(e) => e.preventDefault()} onClick={() => setPop(pop === 'font' ? '' : 'font')} aria-haspopup="menu">{t("Font")}<Icon name="chevronDown" size={14} /></button>
+          {pop === 'font' && <div class="menu" role="menu">{FONTS.map((f) => <button role="menuitem" class="menu-item" style={{ fontFamily: f.value }} onMouseDown={(e) => e.preventDefault()} onClick={() => cmd('fontName', f.value)} key={f.label}>{t(f.label)}</button>)}</div>}
         </div>
         <div class="ed-pop-wrap">
-          <button type="button" class="ed-btn wide" onMouseDown={(e) => e.preventDefault()} onClick={() => setPop(pop === 'size' ? '' : 'size')} aria-haspopup="menu" aria-label="Text size"><span class="ed-t">Aa</span><Icon name="chevronDown" size={14} /></button>
-          {pop === 'size' && <div class="menu" role="menu">{SIZES.map((s) => <button role="menuitem" class="menu-item" onMouseDown={(e) => e.preventDefault()} onClick={() => cmd('fontSize', s.v)} key={s.v}>{s.label}</button>)}</div>}
+          <button type="button" class="ed-btn wide" onMouseDown={(e) => e.preventDefault()} onClick={() => setPop(pop === 'size' ? '' : 'size')} aria-haspopup="menu" aria-label={t("Text size")}><span class="ed-t">{t("Aa")}</span><Icon name="chevronDown" size={14} /></button>
+          {pop === 'size' && <div class="menu" role="menu">{SIZES.map((s) => <button role="menuitem" class="menu-item" onMouseDown={(e) => e.preventDefault()} onClick={() => cmd('fontSize', s.v)} key={s.v}>{t(s.label)}</button>)}</div>}
         </div>
         <span class="ed-sep" />
-        <B text="B" label="Bold (Ctrl+B)" on={state('bold')} run={() => cmd('bold')} />
-        <B text="I" label="Italic (Ctrl+I)" on={state('italic')} run={() => cmd('italic')} />
-        <B text="U" label="Underline (Ctrl+U)" on={state('underline')} run={() => cmd('underline')} />
-        <B text="S" label="Strikethrough" on={state('strikeThrough')} run={() => cmd('strikeThrough')} />
+        <B text="B" label={t("Bold (Ctrl+B)")} on={state('bold')} run={() => cmd('bold')} />
+        <B text="I" label={t("Italic (Ctrl+I)")} on={state('italic')} run={() => cmd('italic')} />
+        <B text="U" label={t("Underline (Ctrl+U)")} on={state('underline')} run={() => cmd('underline')} />
+        <B text="S" label={t("Strikethrough")} on={state('strikeThrough')} run={() => cmd('strikeThrough')} />
         <div class="ed-pop-wrap">
-          <button type="button" class="ed-btn" title="Text colour" aria-label="Text colour" onMouseDown={(e) => e.preventDefault()} onClick={() => setPop(pop === 'color' ? '' : 'color')}><span class="ed-t ed-color">A</span></button>
+          <button type="button" class="ed-btn" title={t("Text colour")} aria-label={t("Text colour")} onMouseDown={(e) => e.preventDefault()} onClick={() => setPop(pop === 'color' ? '' : 'color')}><span class="ed-t ed-color">{t("A")}</span></button>
           {pop === 'color' && (
             <div class="menu ed-colors" role="menu">
               {COLORS.map((c) => <button role="menuitem" aria-label={'Colour ' + c} class="ed-swatch" style={{ background: c }} onMouseDown={(e) => e.preventDefault()} onClick={() => cmd('foreColor', c)} key={c} />)}
-              <button role="menuitem" class="menu-item" onMouseDown={(e) => e.preventDefault()} onClick={() => cmd('hiliteColor', '#fff3a3')}>Highlight</button>
+              <button role="menuitem" class="menu-item" onMouseDown={(e) => e.preventDefault()} onClick={() => cmd('hiliteColor', '#fff3a3')}>{t("Highlight")}</button>
             </div>
           )}
         </div>
         <span class="ed-sep" />
-        <B text="1." label="Numbered list" on={state('insertOrderedList')} run={() => cmd('insertOrderedList')} />
-        <B text="•" label="Bulleted list" on={state('insertUnorderedList')} run={() => cmd('insertUnorderedList')} />
-        <B icon="chevronLeft" label="Decrease indent" run={() => cmd('outdent')} />
-        <B icon="chevronRight" label="Increase indent" run={() => cmd('indent')} />
-        <B text="“" label="Quote" run={() => cmd('formatBlock', 'blockquote')} />
+        <B text="1." label={t("Numbered list")} on={state('insertOrderedList')} run={() => cmd('insertOrderedList')} />
+        <B text="•" label={t("Bulleted list")} on={state('insertUnorderedList')} run={() => cmd('insertUnorderedList')} />
+        <B icon="chevronLeft" label={t("Decrease indent")} run={() => cmd('outdent')} />
+        <B icon="chevronRight" label={t("Increase indent")} run={() => cmd('indent')} />
+        <B text="“" label={t("Quote")} run={() => cmd('formatBlock', 'blockquote')} />
         <div class="ed-pop-wrap">
-          <button type="button" class="ed-btn" title="Align" aria-label="Align" onMouseDown={(e) => e.preventDefault()} onClick={() => setPop(pop === 'align' ? '' : 'align')}><Icon name="menu" size={18} /></button>
+          <button type="button" class="ed-btn" title={t("Align")} aria-label={t("Align")} onMouseDown={(e) => e.preventDefault()} onClick={() => setPop(pop === 'align' ? '' : 'align')}><Icon name="menu" size={18} /></button>
           {pop === 'align' && <div class="menu" role="menu">{[['justifyLeft', 'Left'], ['justifyCenter', 'Centre'], ['justifyRight', 'Right']].map(([c, l]) => <button role="menuitem" class="menu-item" onMouseDown={(e) => e.preventDefault()} onClick={() => cmd(c)} key={c}>{l}</button>)}</div>}
         </div>
         <span class="ed-sep" />
-        <B icon="link" label="Insert link" run={link} />
-        <B icon="image" label="Insert picture" run={() => imgPick.current?.click()} />
+        <B icon="link" label={t("Insert link")} run={link} />
+        <B icon="image" label={t("Insert picture")} run={() => imgPick.current?.click()} />
         <input ref={imgPick} type="file" accept="image/*" hidden onChange={(e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) insertImage(f); (e.target as HTMLInputElement).value = ''; }} />
-        <B text="▦" label="Insert table" run={table} />
-        <B icon="eraser" label="Clear formatting" run={() => cmd('removeFormat')} />
-        <B icon="undo" label="Undo (Ctrl+Z)" run={() => cmd('undo')} />
+        <B text="▦" label={t("Insert table")} run={table} />
+        <B icon="eraser" label={t("Clear formatting")} run={() => cmd('removeFormat')} />
+        <B icon="undo" label={t("Undo (Ctrl+Z)")} run={() => cmd('undo')} />
       </div>
-      <div ref={area} class="ed-area" contentEditable role="textbox" aria-multiline="true" aria-label="Message body" spellcheck
+      <div ref={area} class="ed-area" contentEditable role="textbox" aria-multiline="true" aria-label={t("Message body")} spellcheck
         onInput={onChange} onKeyUp={() => force((n) => n + 1)} onMouseUp={() => force((n) => n + 1)}
         onPaste={(e) => {
           const files = [...(e.clipboardData?.files || [])];

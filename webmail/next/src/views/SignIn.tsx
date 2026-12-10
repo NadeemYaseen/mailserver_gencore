@@ -3,6 +3,8 @@
 import { useState } from 'preact/hooks';
 import { api, ApiError, type Brand, type Me } from '../api';
 import { Icon } from '../icons';
+import { LANGS, lang, setLang, t } from '../i18n';
+import { cx } from '../util';
 
 export function SignIn({ brand, onSignedIn }: { brand: Brand | null; onSignedIn: (m: Me) => void }) {
   const [email, setEmail] = useState('');
@@ -38,48 +40,50 @@ export function SignIn({ brand, onSignedIn }: { brand: Brand | null; onSignedIn:
             <img src={brand?.logo || import.meta.env.BASE_URL + 'logo.svg'} alt="" width={48} height={48} style={{ objectFit: 'contain' }} />
             <div>
               <h1>{app}</h1>
-              <p class="muted">Sign in with your work email</p>
+              <p class="muted">{t("Sign in with your work email")}</p>
             </div>
           </div>
           {needCode ? <>
-          <p class="muted">Two-step sign-in is on for <strong>{email.trim()}</strong>. Enter the code from your authenticator app, or one of your recovery codes.</p>
+          <p class="muted">{t('Two-step sign-in is on for {email}. Enter the code from your authenticator app, or one of your recovery codes.', { email: email.trim() })}</p>
           <label class="field">
-            <span>Code</span>
+            <span>{t("Code")}</span>
             <input inputMode="numeric" autocomplete="one-time-code" required autofocus maxLength={12} placeholder="123456"
               value={code} onInput={(e) => setCode((e.target as HTMLInputElement).value)} />
           </label>
           {err && <div class="form-err" role="alert">{err}</div>}
-          <button class="btn primary block lg" disabled={busy}>{busy ? 'Checking…' : 'Sign in'}</button>
-          <button type="button" class="btn ghost block" onClick={() => { setNeedCode(false); setPassword(''); setErr(''); }}>Back</button>
+          <button class="btn primary block lg" disabled={busy}>{busy ? t('Checking…') : t('Sign in')}</button>
+          <button type="button" class="btn ghost block" onClick={() => { setNeedCode(false); setPassword(''); setErr(''); }}>{t("Back")}</button>
           </> : <>
           <label class="field">
-            <span>Email address</span>
+            <span>{t("Email address")}</span>
             <input type="email" autocomplete="username" required autofocus placeholder={'name@' + domain}
               value={email} onInput={(e) => setEmail((e.target as HTMLInputElement).value)} />
           </label>
           <label class="field">
-            <span>Password</span>
+            <span>{t("Password")}</span>
             <span class="pw-wrap">
               <input type={show ? 'text' : 'password'} autocomplete="current-password" required value={password}
                 onInput={(e) => setPassword((e.target as HTMLInputElement).value)} />
-              <button type="button" class="pw-show" aria-pressed={show} onClick={() => setShow(!show)}>{show ? 'Hide' : 'Show'}</button>
+              <button type="button" class="pw-show" aria-pressed={show} onClick={() => setShow(!show)}>{show ? t('Hide') : t('Show')}</button>
             </span>
           </label>
           <label class="check">
             <input type="checkbox" checked={remember} onChange={(e) => setRemember((e.target as HTMLInputElement).checked)} />
-            <span>Keep me signed in on this computer</span>
+            <span>{t("Keep me signed in on this computer")}</span>
           </label>
           {err && <div class="form-err" role="alert">{err}</div>}
-          <button class="btn primary block lg" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+          <button class="btn primary block lg" disabled={busy}>{busy ? t('Signing in…') : t('Sign in')}</button>
           </>}
         </form>
-        <div class="signin-apps" aria-label="Included">
-          <span><Icon name="mail" size={16} />Mail</span><span><Icon name="calendar" size={16} />Calendar</span><span><Icon name="people" size={16} />Contacts</span>
+        <div class="signin-apps" aria-label={t("Included")}>
+          <span><Icon name="mail" size={16} />{t("Mail")}</span><span><Icon name="calendar" size={16} />{t("Calendar")}</span><span><Icon name="people" size={16} />{t("Contacts")}</span>
         </div>
       </main>
       <footer class="signin-foot muted">
-        For {brand?.org || 'GenCore'} mailboxes{brand?.support && <> · Need help? <a href={'mailto:' + brand.support}>{brand.support}</a></>}
-        <br /><span class="si-secure"><Icon name="shield" size={13} />Secure connection to {location.hostname}</span>
+        {t('For {org} mailboxes', { org: brand?.org || 'GenCore' })}{brand?.support && <> {t("· Need help?")} <a href={'mailto:' + brand.support}>{brand.support}</a></>}
+        <br /><span class="si-secure"><Icon name="shield" size={13} />{t('Secure connection to {host}', { host: location.hostname })}</span>
+        <br /><span class="si-langs">{LANGS.map((l) => <button type="button" key={l.code} lang={l.code} class={cx('linkish', lang() === l.code && 'on')}
+          aria-pressed={lang() === l.code} onClick={() => { setLang(l.code); location.reload(); }}>{l.name}</button>)}</span>
       </footer>
     </div>
   );

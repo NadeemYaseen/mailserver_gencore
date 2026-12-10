@@ -9,6 +9,7 @@ import { snoozeChoices } from './snooze';
 import { Menu, MenuItem } from './Menu';
 import { blockSender, ruleFrom } from './msgActions';
 import { useApp } from '../state';
+import { t } from '../i18n';
 
 interface Props {
   items: ListItem[]; loading: boolean; error: string; openUid: number | null; checked: Set<number>;
@@ -92,28 +93,28 @@ function Row({ it, p, open, checked, toggle, now }: { it: ListItem; p: Props; op
       {count > 1 && <span class="thread-mark" aria-hidden="true"><Icon name="chevronRight" size={16} /></span>}
       <span class="row-lead">
         <span class="avatar" style={{ background: avatarColor(who?.email || '?') }} aria-hidden="true">{initials(who)}</span>
-        <input type="checkbox" class="row-check" checked={checked} onChange={toggle} aria-label="Select" />
+        <input type="checkbox" class="row-check" checked={checked} onChange={toggle} aria-label={t("Select")} />
       </span>
       <div class="row-body">
         <div class="row-top">
-          <button class={cx('star-btn', it.flagged && 'on')} aria-label={it.flagged ? 'Remove star' : 'Star'} aria-pressed={it.flagged}
+          <button class={cx('star-btn', it.flagged && 'on')} aria-label={it.flagged ? t('Remove star') : t('Star')} aria-pressed={it.flagged}
             onClick={() => p.act.flag(uids, !it.flagged)}><Icon name={it.flagged ? 'star-fill' : 'star'} size={17} /></button>
           {unread && <span class="unread-dot" aria-hidden="true" />}
           <span class="row-from">{names}{count > 1 && <span class="row-count">{count}</span>}</span>
           <span class="row-meta">
-            {it.high && <Icon name="alert" size={15} class="high" title="High importance" />}
-            {it.attach && <Icon name="paperclip" size={15} title="Has attachments" />}
-            {it.answered && <Icon name="reply" size={15} title="Replied" />}
+            {it.high && <Icon name="alert" size={15} class="high" title={t("High importance")} />}
+            {it.attach && <Icon name="paperclip" size={15} title={t("Has attachments")} />}
+            {it.answered && <Icon name="reply" size={15} title={t("Replied")} />}
             <time dateTime={it.date} title={it.snoozeUntil ? 'Comes back then' : undefined}>{it.snoozeUntil ? 'Until ' +  listDate(new Date(it.snoozeUntil * 1000).toISOString(), now) : listDate(it.date, now)}</time>
           </span>
           <span class="row-actions">
-            <button class="icon-btn sm" title={unread ? 'Mark as read' : 'Mark as unread'} aria-label={unread ? 'Mark as read' : 'Mark as unread'}
+            <button class="icon-btn sm" title={unread ? t('Mark as read') : t('Mark as unread')} aria-label={unread ? t('Mark as read') : t('Mark as unread')}
               onClick={() => p.act.seen(uids, unread)}><Icon name={unread ? 'envelopeOpen' : 'envelope'} size={18} /></button>
-            <Menu label="Snooze" icon="snooze" align="right">
-              {snoozeChoices(now).map((c) => <MenuItem key={c.label} onClick={() => p.act.snooze(uids, c.until, c.when)}>{c.label}<span class="muted">{c.when}</span></MenuItem>)}
+            <Menu label={t("Snooze")} icon="snooze" align="right">
+              {snoozeChoices(now).map((c) => <MenuItem key={c.label} onClick={() => p.act.snooze(uids, c.until, c.when)}>{t(c.label)}<span class="muted">{c.when}</span></MenuItem>)}
             </Menu>
-            {p.folderRole !== 'archive' && <button class="icon-btn sm" title="Archive" aria-label="Archive" onClick={() => p.act.move(uids, { role: 'archive' }, 'Archived')}><Icon name="archive" size={18} /></button>}
-            <button class="icon-btn sm" title="Delete" aria-label="Delete" onClick={() => p.act.del(uids)}><Icon name="trash" size={18} /></button>
+            {p.folderRole !== 'archive' && <button class="icon-btn sm" title={t("Archive")} aria-label={t("Archive")} onClick={() => p.act.move(uids, { role: 'archive' }, 'Archived')}><Icon name="archive" size={18} /></button>}
+            <button class="icon-btn sm" title={t("Delete")} aria-label={t("Delete")} onClick={() => p.act.del(uids)}><Icon name="trash" size={18} /></button>
             <RowMore it={it} p={p} uids={uids} unread={unread} />
           </span>
         </div>
@@ -135,22 +136,22 @@ function RowMore({ it, p, uids, unread }: { it: ListItem; p: Props; uids: number
   const sender = it.from[0]?.email || '';
   const compose = (mode: string) => dispatchEvent(new CustomEvent('gc-compose', { detail: { acct: p.acct, mode, folder: it.folder || p.folder, uid: it.uid } }));
   return (
-    <Menu label="More actions" icon="more" align="right">
-      <MenuItem onClick={() => compose('reply')}><Icon name="reply" size={18} />Reply</MenuItem>
-      <MenuItem onClick={() => compose('replyAll')}><Icon name="replyAll" size={18} />Reply all</MenuItem>
-      <MenuItem onClick={() => compose('forward')}><Icon name="forward" size={18} />Forward</MenuItem>
+    <Menu label={t("More actions")} icon="more" align="right">
+      <MenuItem onClick={() => compose('reply')}><Icon name="reply" size={18} />{t("Reply")}</MenuItem>
+      <MenuItem onClick={() => compose('replyAll')}><Icon name="replyAll" size={18} />{t("Reply all")}</MenuItem>
+      <MenuItem onClick={() => compose('forward')}><Icon name="forward" size={18} />{t("Forward")}</MenuItem>
       <hr />
-      <MenuItem onClick={() => p.act.seen(uids, unread)}><Icon name={unread ? 'envelopeOpen' : 'envelope'} size={18} />{unread ? 'Mark as read' : 'Mark as unread'}</MenuItem>
-      <MenuItem onClick={() => p.act.flag(uids, !it.flagged)}><Icon name="star" size={18} />{it.flagged ? 'Remove star' : 'Star'}</MenuItem>
+      <MenuItem onClick={() => p.act.seen(uids, unread)}><Icon name={unread ? 'envelopeOpen' : 'envelope'} size={18} />{unread ? t('Mark as read') : t('Mark as unread')}</MenuItem>
+      <MenuItem onClick={() => p.act.flag(uids, !it.flagged)}><Icon name="star" size={18} />{it.flagged ? t('Remove star') : t('Star')}</MenuItem>
       <hr />
-      {p.folderRole !== 'archive' && <MenuItem onClick={() => p.act.move(uids, { role: 'archive' }, 'Archived')}><Icon name="archive" size={18} />Archive</MenuItem>}
+      {p.folderRole !== 'archive' && <MenuItem onClick={() => p.act.move(uids, { role: 'archive' }, 'Archived')}><Icon name="archive" size={18} />{t("Archive")}</MenuItem>}
       {p.folderRole === 'junk'
-        ? <MenuItem onClick={() => p.act.move(uids, { role: 'inbox' }, 'Moved to Inbox')}><Icon name="inbox" size={18} />Not junk</MenuItem>
-        : <MenuItem onClick={() => p.act.move(uids, { role: 'junk' }, 'Moved to Junk')}><Icon name="junk" size={18} />Move to Junk</MenuItem>}
-      {sender && <MenuItem onClick={async () => { toast(await blockSender(p.acct, sender)); if (p.folderRole !== 'junk') p.act.move(uids, { role: 'junk' }, 'Moved to Junk'); }}><Icon name="block" size={18} />Block sender</MenuItem>}
-      {sender && <MenuItem onClick={() => ruleFrom(sender, it.subject)}><Icon name="filter" size={18} />Create rule…</MenuItem>}
+        ? <MenuItem onClick={() => p.act.move(uids, { role: 'inbox' }, 'Moved to Inbox')}><Icon name="inbox" size={18} />{t("Not junk")}</MenuItem>
+        : <MenuItem onClick={() => p.act.move(uids, { role: 'junk' }, 'Moved to Junk')}><Icon name="junk" size={18} />{t("Move to Junk")}</MenuItem>}
+      {sender && <MenuItem onClick={async () => { toast(await blockSender(p.acct, sender)); if (p.folderRole !== 'junk') p.act.move(uids, { role: 'junk' }, 'Moved to Junk'); }}><Icon name="block" size={18} />{t("Block sender")}</MenuItem>}
+      {sender && <MenuItem onClick={() => ruleFrom(sender, it.subject)}><Icon name="filter" size={18} />{t("Create rule…")}</MenuItem>}
       <hr />
-      <MenuItem danger onClick={() => p.act.del(uids)}><Icon name="trash" size={18} />Delete</MenuItem>
+      <MenuItem danger onClick={() => p.act.del(uids)}><Icon name="trash" size={18} />{t("Delete")}</MenuItem>
     </Menu>
   );
 }

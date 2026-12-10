@@ -6,6 +6,7 @@ import { Icon } from '../icons';
 import { useApp } from '../state';
 import { addrName, cx } from '../util';
 import { RecipientInput, useAddressBook } from './Recipients';
+import { locale, t } from '../i18n';
 
 type View = 'day' | 'week' | 'month';
 const HOUR = 48; // px per hour in the time grid
@@ -17,7 +18,7 @@ const monday = (d: Date) => addDays(sod(d), -((d.getDay() + 6) % 7));
 const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const hm = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-const time = (d: Date) => d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+const time = (d: Date) => d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
 /** All-day events: the server stores the day after the last day (iCalendar rule); the app shows the last day. */
 const evStart = (e: CalEvent) => (e.allDay ? new Date(e.start + 'T00:00:00') : new Date(e.start));
 const evEnd = (e: CalEvent) => (e.allDay ? new Date(new Date(e.end + 'T00:00:00').getTime() - 1) : new Date(e.end));
@@ -51,9 +52,9 @@ export function CalendarView() {
 
   const shown = (events || []).filter((e) => !hidden.has(e.acct + '/' + e.calendar));
   const step = (n: number) => setAt(view === 'day' ? addDays(at, n) : view === 'week' ? addDays(at, 7 * n) : new Date(at.getFullYear(), at.getMonth() + n, 1));
-  const title = view === 'month' ? at.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
-    : view === 'day' ? at.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
-      : `${from.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} – ${addDays(to, -1).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}`;
+  const title = view === 'month' ? at.toLocaleDateString(locale(), { month: 'long', year: 'numeric' })
+    : view === 'day' ? at.toLocaleDateString(locale(), { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
+      : `${from.toLocaleDateString(locale(), { month: 'short', day: 'numeric' })} – ${addDays(to, -1).toLocaleDateString(locale(), { month: 'short', day: 'numeric', year: 'numeric' })}`;
 
   // keys: t today, d/w/m views, n/p (or arrows) step
   useEffect(() => {
@@ -80,10 +81,10 @@ export function CalendarView() {
 
   return (
     <>
-      <nav class="folders cal-side" aria-label="Calendars">
-        <button class="btn primary new-ev" onClick={() => setEdit({ start: nextSlot() })}><Icon name="plus" size={18} />New event</button>
+      <nav class="folders cal-side" aria-label={t("Calendars")}>
+        <button class="btn primary new-ev" onClick={() => setEdit({ start: nextSlot() })}><Icon name="plus" size={18} />{t("New event")}</button>
         <MiniMonth at={at} onPick={(d) => setAt(d)} />
-        <div class="folder-group">Calendars</div>
+        <div class="folder-group">{t("Calendars")}</div>
         {cals.map((c) => {
           const key = c.acct + '/' + c.name;
           return (
@@ -98,12 +99,12 @@ export function CalendarView() {
       </nav>
       <main id="main" class="main calendar">
         <div class="cal-bar">
-          <button class="btn sm outline" onClick={() => setAt(new Date())}>Today</button>
-          <button class="icon-btn sm" aria-label="Previous" onClick={() => step(-1)}><Icon name="chevronLeft" /></button>
-          <button class="icon-btn sm" aria-label="Next" onClick={() => step(1)}><Icon name="chevronRight" /></button>
+          <button class="btn sm outline" onClick={() => setAt(new Date())}>{t("Today")}</button>
+          <button class="icon-btn sm" aria-label={t("Previous")} onClick={() => step(-1)}><Icon name="chevronLeft" /></button>
+          <button class="icon-btn sm" aria-label={t("Next")} onClick={() => step(1)}><Icon name="chevronRight" /></button>
           <h1 class="cal-title">{title}</h1>
           <span class="grow" />
-          <div class="seg" role="tablist" aria-label="View">
+          <div class="seg" role="tablist" aria-label={t("View")}>
             {(['day', 'week', 'month'] as View[]).map((v) => (
               <button role="tab" aria-selected={view === v} class={cx(view === v && 'on')} onClick={() => setView(v)} key={v}>{v[0].toUpperCase() + v.slice(1)}</button>
             ))}
@@ -136,15 +137,15 @@ function MiniMonth({ at, onPick }: { at: Date; onPick: (d: Date) => void }) {
   return (
     <div class="mini-month">
       <div class="mm-head">
-        <span>{m.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</span>
-        <button class="icon-btn sm" aria-label="Previous month" onClick={() => setM(new Date(m.getFullYear(), m.getMonth() - 1, 1))}><Icon name="chevronLeft" size={16} /></button>
-        <button class="icon-btn sm" aria-label="Next month" onClick={() => setM(new Date(m.getFullYear(), m.getMonth() + 1, 1))}><Icon name="chevronRight" size={16} /></button>
+        <span>{m.toLocaleDateString(locale(), { month: 'long', year: 'numeric' })}</span>
+        <button class="icon-btn sm" aria-label={t("Previous month")} onClick={() => setM(new Date(m.getFullYear(), m.getMonth() - 1, 1))}><Icon name="chevronLeft" size={16} /></button>
+        <button class="icon-btn sm" aria-label={t("Next month")} onClick={() => setM(new Date(m.getFullYear(), m.getMonth() + 1, 1))}><Icon name="chevronRight" size={16} /></button>
       </div>
       <div class="mm-grid">
         {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => <span class="mm-dow" key={i}>{d}</span>)}
         {Array.from({ length: 42 }, (_, i) => addDays(start, i)).map((d) => (
           <button key={+d} class={cx('mm-day', d.getMonth() !== m.getMonth() && 'out', sameDay(d, today) && 'today', sameDay(d, at) && 'sel')}
-            onClick={() => onPick(d)} aria-label={d.getDate() + ' ' + d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', year: 'numeric' })}>{d.getDate()}</button>
+            onClick={() => onPick(d)} aria-label={d.getDate() + ' ' + d.toLocaleDateString(locale(), { weekday: 'long', month: 'long', year: 'numeric' })}>{d.getDate()}</button>
         ))}
       </div>
     </div>
@@ -184,11 +185,11 @@ function TimeGrid({ days, events, onEvent, onSlot }: { days: Date[]; events: Cal
         <span />
         {days.map((d) => (
           <div class={cx('tg-day', sameDay(d, now) && 'today')} key={+d}>
-            <span class="tg-dow">{d.toLocaleDateString(undefined, { weekday: 'short' })}</span>
+            <span class="tg-dow">{d.toLocaleDateString(locale(), { weekday: 'short' })}</span>
             <span class="tg-num">{d.getDate()}</span>
           </div>
         ))}
-        <span class="tg-allday-l muted">all day</span>
+        <span class="tg-allday-l muted">{t("all day")}</span>
         {days.map((d) => (
           <div class="tg-allday" key={+d} onClick={(e) => { if (e.target === e.currentTarget) onSlot(d, true); }}>
             {allDay(d).map((e) => <button class="ev chip-ev" style={{ '--c': e.color } as any} key={e.uid + e.start} onClick={(m) => onEvent(e, m)}>{e.title}</button>)}
@@ -255,23 +256,23 @@ function EventDetail({ ev, x, y, onClose, onEdit, onDeleted }: { ev: CalEvent; x
     return () => removeEventListener('keydown', on);
   }, []);
   const del = async () => {
-    const msg = ev.recurring ? 'Delete every occurrence of this repeating event?' : 'Delete this event?';
+    const msg = ev.recurring ? t('Delete every occurrence of this repeating event?') : t('Delete this event?');
     if (!confirm(msg + (mine && ev.attendees.length ? ' Attendees will be told it is cancelled.' : ''))) return;
     try { await api.deleteEvent({ acct: ev.acct, calendar: ev.calendar, href: ev.href, notify: true }); toast('Event deleted'); onDeleted(); }
     catch (e) { toast(e instanceof ApiError ? e.message : 'Could not delete'); }
   };
   const s = evStart(ev), e = evEnd(ev);
   const when = ev.allDay
-    ? (sameDay(s, e) ? s.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }) : `${s.toLocaleDateString()} – ${e.toLocaleDateString()}`) + ' · all day'
-    : `${s.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })} · ${time(s)}–${time(e)}`;
+    ? (sameDay(s, e) ? s.toLocaleDateString(locale(), { weekday: 'long', month: 'long', day: 'numeric' }) : `${s.toLocaleDateString()} – ${e.toLocaleDateString()}`) + ' · all day'
+    : `${s.toLocaleDateString(locale(), { weekday: 'long', month: 'long', day: 'numeric' })} · ${time(s)}–${time(e)}`;
   return (
     <>
       <div class="menu-scrim" onClick={onClose} />
       <div class="ev-detail" role="dialog" aria-label={ev.title} style={{ left: Math.max(8, x) + 'px', top: Math.max(72, y) + 'px' }}>
         <div class="evd-bar">
-          {mine && <button class="icon-btn sm" aria-label="Edit" title="Edit" onClick={onEdit}><Icon name="pencil" size={18} /></button>}
-          <button class="icon-btn sm" aria-label="Delete" title="Delete" onClick={del}><Icon name="trash" size={18} /></button>
-          <button class="icon-btn sm" aria-label="Close" onClick={onClose}><Icon name="close" size={18} /></button>
+          {mine && <button class="icon-btn sm" aria-label={t("Edit")} title={t("Edit")} onClick={onEdit}><Icon name="pencil" size={18} /></button>}
+          <button class="icon-btn sm" aria-label={t("Delete")} title={t("Delete")} onClick={del}><Icon name="trash" size={18} /></button>
+          <button class="icon-btn sm" aria-label={t("Close")} onClick={onClose}><Icon name="close" size={18} /></button>
         </div>
         <div class="evd-title"><span class="cal-dot" style={{ background: ev.color }} /><h2>{ev.title}</h2></div>
         <div class="evd-row muted">{when}{ev.recurring && <> · repeats {ev.repeat !== 'none' && ev.repeat !== 'custom' ? ev.repeat : ''}</>}</div>
@@ -336,20 +337,20 @@ function EventForm({ init, cals, onClose, onSaved }: { init: { ev?: CalEvent; st
     setBusy(true);
     try {
       await api.saveEvent({ acct, calendar: rest.join('/') || 'calendar', href: ev?.href, etag: ev?.etag, event: body, notify: true });
-      toast(people.length ? (ev ? 'Saved. Attendees get the update.' : 'Saved. Invitations sent.') : 'Event saved');
+      toast(people.length ? (ev ? t('Saved. Attendees get the update.') : t('Saved. Invitations sent.')) : 'Event saved');
       onSaved();
     } catch (x) { toast(x instanceof ApiError ? x.message : 'Could not save'); setBusy(false); }
   };
 
   return (
     <div class="modal-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <form class="modal ev-form" role="dialog" aria-modal="true" aria-label={ev ? 'Edit event' : 'New event'} onSubmit={save}
+      <form class="modal ev-form" role="dialog" aria-modal="true" aria-label={ev ? t('Edit event') : t('New event')} onSubmit={save}
         onKeyDown={(e) => { if (e.key === 'Escape' && !(e.target as HTMLElement).closest('.rcpt-suggest')) onClose(); }}>
-        <div class="modal-head"><h2>{ev ? 'Edit event' : 'New event'}</h2><button type="button" class="icon-btn" aria-label="Close" onClick={onClose}><Icon name="close" /></button></div>
-        <label class="field"><span>Title</span><input ref={first} value={title} onInput={(e) => setTitle((e.target as HTMLInputElement).value)} placeholder="Add a title" /></label>
-        <label class="check"><input type="checkbox" checked={allDay} onChange={(e) => setAllDay((e.target as HTMLInputElement).checked)} /><span>All day</span></label>
+        <div class="modal-head"><h2>{ev ? t('Edit event') : t('New event')}</h2><button type="button" class="icon-btn" aria-label={t("Close")} onClick={onClose}><Icon name="close" /></button></div>
+        <label class="field"><span>{t("Title")}</span><input ref={first} value={title} onInput={(e) => setTitle((e.target as HTMLInputElement).value)} placeholder={t("Add a title")} /></label>
+        <label class="check"><input type="checkbox" checked={allDay} onChange={(e) => setAllDay((e.target as HTMLInputElement).checked)} /><span>{t("All day")}</span></label>
         <div class="ev-when">
-          <label class="field"><span>Start</span><span class="ev-dt"><input type="date" value={sd} onInput={(e) => { const v = (e.target as HTMLInputElement).value; if (ed < v || ed === sd) setEd(v); setSd(v); }} required />
+          <label class="field"><span>{t("Start")}</span><span class="ev-dt"><input type="date" value={sd} onInput={(e) => { const v = (e.target as HTMLInputElement).value; if (ed < v || ed === sd) setEd(v); setSd(v); }} required />
             {!allDay && <input type="time" value={st} onInput={(e) => {
               const v = (e.target as HTMLInputElement).value;
               const dur = new Date(`${ed}T${et}`).getTime() - new Date(`${sd}T${st}`).getTime();
@@ -357,30 +358,30 @@ function EventForm({ init, cals, onClose, onSaved }: { init: { ev?: CalEvent; st
               const nb = new Date(new Date(`${sd}T${v}`).getTime() + (dur > 0 ? dur : 1800000));
               if (!isNaN(+nb)) { setEd(ymd(nb)); setEt(hm(nb)); }
             }} required />}</span></label>
-          <label class="field"><span>End</span><span class="ev-dt"><input type="date" value={ed} min={sd} onInput={(e) => setEd((e.target as HTMLInputElement).value)} required />
+          <label class="field"><span>{t("End")}</span><span class="ev-dt"><input type="date" value={ed} min={sd} onInput={(e) => setEd((e.target as HTMLInputElement).value)} required />
             {!allDay && <input type="time" value={et} onInput={(e) => setEt((e.target as HTMLInputElement).value)} required />}</span></label>
         </div>
         <div class="ev-row2">
-          <label class="field"><span>Repeat</span>
+          <label class="field"><span>{t("Repeat")}</span>
             <select value={repeat} onChange={(e) => setRepeat((e.target as HTMLSelectElement).value)}>
-              <option value="none">Does not repeat</option><option value="daily">Every day</option><option value="weekly">Every week</option>
-              <option value="monthly">Every month</option><option value="yearly">Every year</option>
+              <option value="none">{t("Does not repeat")}</option><option value="daily">{t("Every day")}</option><option value="weekly">{t("Every week")}</option>
+              <option value="monthly">{t("Every month")}</option><option value="yearly">{t("Every year")}</option>
             </select></label>
-          {repeat !== 'none' && <label class="field"><span>Until</span><input type="date" value={until} min={sd} onInput={(e) => setUntil((e.target as HTMLInputElement).value)} /></label>}
-          <label class="field"><span>Reminder</span>
+          {repeat !== 'none' && <label class="field"><span>{t("Until")}</span><input type="date" value={until} min={sd} onInput={(e) => setUntil((e.target as HTMLInputElement).value)} /></label>}
+          <label class="field"><span>{t("Reminder")}</span>
             <select value={String(reminder)} onChange={(e) => { const v = (e.target as HTMLSelectElement).value; setReminder(v === 'null' ? null : +v); }}>
               {REMINDERS.map(([l, v]) => <option value={String(v)} key={l}>{l}</option>)}
             </select></label>
-          {cals.length > 1 && !ev && <label class="field"><span>Calendar</span>
+          {cals.length > 1 && !ev && <label class="field"><span>{t("Calendar")}</span>
             <select value={cal} onChange={(e) => setCal((e.target as HTMLSelectElement).value)}>
               {cals.map((c) => <option value={c.acct + '/' + c.name} key={c.acct + c.name}>{(c.displayname || c.name) + ' · ' + c.acct}</option>)}
             </select></label>}
         </div>
-        <label class="field"><span>Location</span><input value={location} onInput={(e) => setLocation((e.target as HTMLInputElement).value)} placeholder="Meeting room, address or link" /></label>
-        <div class="field"><span>Invite people</span><div class="ev-people"><RecipientInput value={people} onChange={setPeople} book={book} label="Invite people" /></div>
+        <label class="field"><span>{t("Location")}</span><input value={location} onInput={(e) => setLocation((e.target as HTMLInputElement).value)} placeholder={t("Meeting room, address or link")} /></label>
+        <div class="field"><span>{t("Invite people")}</span><div class="ev-people"><RecipientInput value={people} onChange={setPeople} book={book} label={t("Invite people")} /></div>
           {people.length > 0 && <span class="muted note">They get an invitation by email{ev ? ' (or an update)' : ''}.</span>}</div>
-        <label class="field"><span>Notes</span><textarea rows={3} value={notes} onInput={(e) => setNotes((e.target as HTMLTextAreaElement).value)} /></label>
-        <div class="ev-actions"><button class="btn primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button><button type="button" class="btn outline" onClick={onClose}>Cancel</button></div>
+        <label class="field"><span>{t("Notes")}</span><textarea rows={3} value={notes} onInput={(e) => setNotes((e.target as HTMLTextAreaElement).value)} /></label>
+        <div class="ev-actions"><button class="btn primary" disabled={busy}>{busy ? t('Saving…') : t('Save')}</button><button type="button" class="btn outline" onClick={onClose}>{t("Cancel")}</button></div>
       </form>
     </div>
   );
@@ -396,32 +397,32 @@ export function InviteCard({ acct, folder, uid, invite }: { acct: string; folder
       await api.respondInvite(acct, folder, uid, r);
       if (r === 'REMOVE') { setDone(true); toast('Removed from your calendar'); }
       else if (r === 'APPLY') { setDone(true); toast('Calendar updated'); }
-      else { setStatus(r); toast(r === 'ACCEPTED' ? 'Accepted. It is in your calendar.' : r === 'TENTATIVE' ? 'Answered: maybe' : 'Declined'); }
+      else { setStatus(r); toast(r === 'ACCEPTED' ? 'Accepted. It is in your calendar.' : r === 'TENTATIVE' ? t('Answered: maybe') : t('Declined')); }
     } catch (e) { toast(e instanceof ApiError ? e.message : 'Could not answer'); }
   };
   const s = invite.allDay ? new Date(invite.start + 'T00:00:00') : new Date(invite.start);
   const e = invite.allDay ? new Date(new Date(invite.end + 'T00:00:00').getTime() - 1) : new Date(invite.end);
-  const when = invite.allDay ? s.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }) + ' · all day'
-    : `${s.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })} · ${time(s)}–${time(e)}`;
+  const when = invite.allDay ? s.toLocaleDateString(locale(), { weekday: 'long', month: 'long', day: 'numeric' }) + ' · all day'
+    : `${s.toLocaleDateString(locale(), { weekday: 'long', month: 'long', day: 'numeric' })} · ${time(s)}–${time(e)}`;
   const people = useMemo(() => (invite.attendees || []).map((a: any) => a.name || a.email).join(', '), [invite]);
   return (
     <div class="invite">
-      <div class="inv-date"><span>{s.toLocaleDateString(undefined, { month: 'short' })}</span><strong>{s.getDate()}</strong></div>
+      <div class="inv-date"><span>{s.toLocaleDateString(locale(), { month: 'short' })}</span><strong>{s.getDate()}</strong></div>
       <div class="inv-main">
-        <div class="inv-kind muted">{invite.method === 'CANCEL' ? 'Cancelled' : invite.method === 'REPLY' ? 'Reply to your invitation' : 'Invitation'}</div>
+        <div class="inv-kind muted">{invite.method === 'CANCEL' ? 'Cancelled' : invite.method === 'REPLY' ? t('Reply to your invitation') : t('Invitation')}</div>
         <strong>{invite.title}</strong>
         <div class="muted">{when}{invite.location ? ' · ' + invite.location : ''}</div>
         {people && <div class="muted sm">{invite.organizer ? 'From ' + (invite.organizer.name || invite.organizer.email) + ' · ' : ''}{people}</div>}
         {invite.method === 'REQUEST' && (
-          <div class="inv-actions" role="group" aria-label="Your answer">
+          <div class="inv-actions" role="group" aria-label={t("Your answer")}>
             {[['ACCEPTED', 'Yes'], ['TENTATIVE', 'Maybe'], ['DECLINED', 'No']].map(([r, l]) => (
               <button class={cx('btn sm', status === r ? 'primary' : 'outline')} aria-pressed={status === r} onClick={() => respond(r)} key={r}>{l}</button>
             ))}
           </div>
         )}
-        {invite.method === 'CANCEL' && !done && <div class="inv-actions"><button class="btn sm outline" onClick={() => respond('REMOVE')}>Remove from calendar</button></div>}
+        {invite.method === 'CANCEL' && !done && <div class="inv-actions"><button class="btn sm outline" onClick={() => respond('REMOVE')}>{t("Remove from calendar")}</button></div>}
         {invite.method === 'REPLY' && !done && invite.from && (
-          <div class="inv-actions"><span>{addrName(invite.from)}: {STATUS[invite.from.status] || invite.from.status}</span><button class="btn sm outline" onClick={() => respond('APPLY')}>Update my calendar</button></div>
+          <div class="inv-actions"><span>{addrName(invite.from)}: {STATUS[invite.from.status] || invite.from.status}</span><button class="btn sm outline" onClick={() => respond('APPLY')}>{t("Update my calendar")}</button></div>
         )}
       </div>
     </div>

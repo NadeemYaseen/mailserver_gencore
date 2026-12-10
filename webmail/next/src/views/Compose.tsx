@@ -8,6 +8,7 @@ import { addrName, cx, fileSize, fullDate } from '../util';
 import { Editor, type EditorHandle } from './Editor';
 import { Menu, MenuItem } from './Menu';
 import { RecipientInput, useAddressBook } from './Recipients';
+import { locale, t } from '../i18n';
 
 export interface ComposeReq { acct: string; mode?: 'new' | 'reply' | 'replyAll' | 'forward' | 'draft'; folder?: string; uid?: number; to?: Addr[] }
 
@@ -185,7 +186,7 @@ export function Compose({ req, onClose }: { req: ComposeReq; onClose: () => void
     try {
       await saveDraft();
       await api.schedule(acctOwn, { ...body(), sendAt: at });
-      toast('Will be sent ' + new Date(at * 1000).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }));
+      toast('Will be sent ' + new Date(at * 1000).toLocaleString(locale(), { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }));
       onClose();
     } catch (e) { toast(e instanceof ApiError ? e.message : 'Could not schedule'); setSending(false); }
   };
@@ -216,31 +217,31 @@ export function Compose({ req, onClose }: { req: ComposeReq; onClose: () => void
     ...me.sendAs.filter((s) => s.via === req.acct || me.accounts.some((a) => a.email === s.via)).map((s) => ({ value: s.via + '|' + s.email, label: `${s.name} <${s.email}> (shared)` })),
   ], [me]);
 
-  const title = subject || (meta.mode === 'forward' ? 'Forward' : meta.mode ? 'Reply' : 'New message');
+  const title = subject || (meta.mode === 'forward' ? 'Forward' : meta.mode ? t('Reply') : t('New message'));
   return (
     <div class={cx('compose', size)} role="dialog" aria-label={title} onKeyDown={onKey}
       onDragOver={(e) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); }}
       onDrop={(e) => { if (e.dataTransfer?.files.length) { e.preventDefault(); upload(e.dataTransfer.files); } }}>
       <div class="compose-head" onClick={() => size === 'min' && setSize('normal')}>
         <span class="ch-title">{title}</span>
-        <button class="icon-btn sm" aria-label={size === 'min' ? 'Restore' : 'Minimise'} onClick={(e) => { e.stopPropagation(); setSize(size === 'min' ? 'normal' : 'min'); }}><Icon name="chevronDown" size={18} /></button>
-        <button class="icon-btn sm hide-mobile" aria-label={size === 'max' ? 'Exit full screen' : 'Full screen'} onClick={(e) => { e.stopPropagation(); setSize(size === 'max' ? 'normal' : 'max'); }}><Icon name="panelOff" size={18} /></button>
-        <button class="icon-btn sm" aria-label="Close (saved to Drafts)" title="Close (saved to Drafts)" onClick={(e) => { e.stopPropagation(); close(); }}><Icon name="close" size={18} /></button>
+        <button class="icon-btn sm" aria-label={size === 'min' ? t('Restore') : t('Minimise')} onClick={(e) => { e.stopPropagation(); setSize(size === 'min' ? 'normal' : 'min'); }}><Icon name="chevronDown" size={18} /></button>
+        <button class="icon-btn sm hide-mobile" aria-label={size === 'max' ? t('Exit full screen') : t('Full screen')} onClick={(e) => { e.stopPropagation(); setSize(size === 'max' ? 'normal' : 'max'); }}><Icon name="panelOff" size={18} /></button>
+        <button class="icon-btn sm" aria-label={t("Close (saved to Drafts)")} title={t("Close (saved to Drafts)")} onClick={(e) => { e.stopPropagation(); close(); }}><Icon name="close" size={18} /></button>
       </div>
       {size !== 'min' && (
         <div class="compose-body">
           {froms.length > 1 && (
-            <label class="c-row"><span class="c-l">From</span>
+            <label class="c-row"><span class="c-l">{t("From")}</span>
               <select class="select c-from" value={from} onChange={(e) => setFrom((e.target as HTMLSelectElement).value)}>
                 {froms.map((f) => <option value={f.value} key={f.value}>{f.label}</option>)}
               </select>
             </label>
           )}
-          <div class="c-row"><span class="c-l">To</span><RecipientInput value={to} onChange={setTo} book={book} autoFocus={!req.to?.length && req.mode !== 'reply' && req.mode !== 'replyAll'} label="To" />
+          <div class="c-row"><span class="c-l">{t("To")}</span><RecipientInput value={to} onChange={setTo} book={book} autoFocus={!req.to?.length && req.mode !== 'reply' && req.mode !== 'replyAll'} label={t("To")} />
             {!showCc && <button class="link" onClick={() => setShowCc(true)}>Cc & Bcc</button>}</div>
-          {showCc && <div class="c-row"><span class="c-l">Cc</span><RecipientInput value={cc} onChange={setCc} book={book} label="Cc" /></div>}
-          {showCc && <div class="c-row"><span class="c-l">Bcc</span><RecipientInput value={bcc} onChange={setBcc} book={book} label="Bcc" /></div>}
-          <div class="c-row"><input class="c-subject" placeholder="Subject" aria-label="Subject" value={subject} onInput={(e) => setSubject((e.target as HTMLInputElement).value)} /></div>
+          {showCc && <div class="c-row"><span class="c-l">{t("Cc")}</span><RecipientInput value={cc} onChange={setCc} book={book} label={t("Cc")} /></div>}
+          {showCc && <div class="c-row"><span class="c-l">{t("Bcc")}</span><RecipientInput value={bcc} onChange={setBcc} book={book} label={t("Bcc")} /></div>}
+          <div class="c-row"><input class="c-subject" placeholder={t("Subject")} aria-label={t("Subject")} value={subject} onInput={(e) => setSubject((e.target as HTMLInputElement).value)} /></div>
           {initialHtml === null ? <div class="editor-wrap"><div class="reader-skel"><i /><i /><i class="w60" /></div></div> : (
             <Editor ref={editor} initial={initialHtml} onChange={changed} onFiles={upload} autoFocus={req.mode === 'reply' || req.mode === 'replyAll' || !!req.to?.length} />
           )}
@@ -256,19 +257,19 @@ export function Compose({ req, onClose }: { req: ComposeReq; onClose: () => void
             </div>
           )}
           <div class="compose-foot">
-            <button class="btn primary" disabled={sending} onClick={send}><Icon name="send" size={18} />Send</button>
-            <Menu label="Send later" button={<>Send later</>}>
-              {laterChoices().map((c) => <MenuItem key={c.label} onClick={() => sendLater(c.at)}>{c.label}<span class="muted">{c.when}</span></MenuItem>)}
-              <MenuItem onClick={() => { const v = prompt('Send at (YYYY-MM-DD HH:MM)', ''); const t = v ? Date.parse(v.replace(' ', 'T')) : NaN; if (!isNaN(t)) sendLater(Math.floor(t / 1000)); else if (v) toast('Use the form 2027-01-31 09:00'); }}>Pick date and time…</MenuItem>
+            <button class="btn primary" disabled={sending} onClick={send}><Icon name="send" size={18} />{t("Send")}</button>
+            <Menu label={t("Send later")} button={<>{t("Send later")}</>}>
+              {laterChoices().map((c) => <MenuItem key={c.label} onClick={() => sendLater(c.at)}>{t(c.label)}<span class="muted">{c.when}</span></MenuItem>)}
+              <MenuItem onClick={() => { const v = prompt('Send at (YYYY-MM-DD HH:MM)', ''); const t = v ? Date.parse(v.replace(' ', 'T')) : NaN; if (!isNaN(t)) sendLater(Math.floor(t / 1000)); else if (v) toast('Use the form 2027-01-31 09:00'); }}>{t("Pick date and time…")}</MenuItem>
             </Menu>
-            <button type="button" class="icon-btn" title="Attach files" aria-label="Attach files" onClick={() => filePick.current?.click()}><Icon name="paperclip" /></button>
+            <button type="button" class="icon-btn" title={t("Attach files")} aria-label={t("Attach files")} onClick={() => filePick.current?.click()}><Icon name="paperclip" /></button>
             <input ref={filePick} type="file" multiple hidden onChange={(e) => { const f = (e.target as HTMLInputElement).files; if (f) upload(f); (e.target as HTMLInputElement).value = ''; }} />
-            <button class={cx('icon-btn', high && 'on-danger')} aria-pressed={high} title="High importance" aria-label="High importance" onClick={() => setHigh(!high)}><Icon name="alert" /></button>
+            <button class={cx('icon-btn', high && 'on-danger')} aria-pressed={high} title={t("High importance")} aria-label={t("High importance")} onClick={() => setHigh(!high)}><Icon name="alert" /></button>
             <span class="grow" />
             <span class="c-saved muted">{saved === 'saving' ? 'Saving…' : saved === 'saved' ? 'Draft saved' : saved === 'error' ? 'Not saved yet' : ''}</span>
-            <button class="icon-btn" title="Discard draft" aria-label="Discard draft" onClick={discard}><Icon name="trash" /></button>
+            <button class="icon-btn" title={t("Discard draft")} aria-label={t("Discard draft")} onClick={discard}><Icon name="trash" /></button>
           </div>
-          <div class="c-hint muted">Ctrl+Enter sends · drafts save automatically</div>
+          <div class="c-hint muted">{t("Ctrl+Enter sends · drafts save automatically")}</div>
         </div>
       )}
     </div>
@@ -283,5 +284,5 @@ function laterChoices(now = new Date()) {
   list.push({ label: 'Tomorrow morning', d: at(1, 8) }, { label: 'Tomorrow afternoon', d: at(1, 13) });
   const dow = now.getDay();
   list.push({ label: 'Monday morning', d: at(((8 - dow) % 7) || 7, 8) });
-  return list.map((c) => ({ label: c.label, at: Math.floor(c.d.getTime() / 1000), when: c.d.toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' }) }));
+  return list.map((c) => ({ label: c.label, at: Math.floor(c.d.getTime() / 1000), when: c.d.toLocaleString(locale(), { weekday: 'short', hour: '2-digit', minute: '2-digit' }) }));
 }

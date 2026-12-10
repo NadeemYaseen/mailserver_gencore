@@ -66,7 +66,7 @@ export function Icon({ name, size = 20, class: cls, title }: { name: IconName | 
   const filled = name === 'star-fill';
   const d = P[filled ? 'star' : name] ?? P.dot;
   return (
-    <svg class={'ic' + (cls ? ' ' + cls : '')} width={size} height={size} viewBox="0 0 24 24" fill={filled ? 'currentColor' : 'none'}
+    <svg class={'ic ic-' + name + (cls ? ' ' + cls : '')} width={size} height={size} viewBox="0 0 24 24" fill={filled ? 'currentColor' : 'none'}
       stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden={title ? undefined : 'true'}
       role={title ? 'img' : undefined}>
       {title && <title>{title}</title>}

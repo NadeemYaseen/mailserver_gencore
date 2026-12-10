@@ -10,6 +10,7 @@ import { Menu, MenuItem } from './Menu';
 import { snoozeChoices } from './snooze';
 import { InviteCard } from './Calendar';
 import { blockSender, ruleFrom } from './msgActions';
+import { t } from '../i18n';
 
 interface Props { acct: string; sel: Sel; folders: Folder[]; onClose: () => void; onMoved: (uids: number[]) => void; act: Actions }
 
@@ -30,18 +31,18 @@ export function Reader({ acct, sel, folders, onClose, act }: Props) {
   return (
     <div class="reader">
       <div class="reader-bar">
-        <button class="icon-btn back" aria-label="Back to list" title="Back" onClick={onClose}><Icon name="back" /></button>
-        {role !== 'archive' && <button class="icon-btn" title="Archive (e)" aria-label="Archive" onClick={() => act.move(uids, { role: 'archive' }, 'Archived')}><Icon name="archive" /></button>}
+        <button class="icon-btn back" aria-label={t("Back to list")} title={t("Back")} onClick={onClose}><Icon name="back" /></button>
+        {role !== 'archive' && <button class="icon-btn" title={t("Archive (e)")} aria-label={t("Archive")} onClick={() => act.move(uids, { role: 'archive' }, 'Archived')}><Icon name="archive" /></button>}
         {role === 'junk'
-          ? <button class="icon-btn" title="Not junk" aria-label="Not junk" onClick={() => act.move(uids, { role: 'inbox' }, 'Moved to Inbox')}><Icon name="inbox" /></button>
-          : <button class="icon-btn" title="Report junk" aria-label="Report junk" onClick={() => act.move(uids, { role: 'junk' }, 'Moved to Junk')}><Icon name="junk" /></button>}
-        <button class="icon-btn" title="Delete (#)" aria-label="Delete" onClick={() => act.del(uids)}><Icon name="trash" /></button>
+          ? <button class="icon-btn" title={t("Not junk")} aria-label={t("Not junk")} onClick={() => act.move(uids, { role: 'inbox' }, 'Moved to Inbox')}><Icon name="inbox" /></button>
+          : <button class="icon-btn" title={t("Report junk")} aria-label={t("Report junk")} onClick={() => act.move(uids, { role: 'junk' }, 'Moved to Junk')}><Icon name="junk" /></button>}
+        <button class="icon-btn" title={t("Delete (#)")} aria-label={t("Delete")} onClick={() => act.del(uids)}><Icon name="trash" /></button>
         <span class="tb-sep" />
-        <button class="icon-btn" title="Mark as unread" aria-label="Mark as unread" onClick={() => { act.seen(uids, false); onClose(); }}><Icon name="envelope" /></button>
-        <Menu label="Snooze" icon="snooze">
-          {snoozeChoices().map((c) => <MenuItem key={c.label} onClick={() => act.snooze(uids, c.until, c.when)}>{c.label}<span class="muted">{c.when}</span></MenuItem>)}
+        <button class="icon-btn" title={t("Mark as unread")} aria-label={t("Mark as unread")} onClick={() => { act.seen(uids, false); onClose(); }}><Icon name="envelope" /></button>
+        <Menu label={t("Snooze")} icon="snooze">
+          {snoozeChoices().map((c) => <MenuItem key={c.label} onClick={() => act.snooze(uids, c.until, c.when)}>{t(c.label)}<span class="muted">{c.when}</span></MenuItem>)}
         </Menu>
-        <Menu label="Move to" icon="folder">
+        <Menu label={t("Move to")} icon="folder">
           {folders.filter((f) => f.name !== sel.folder && !['drafts', 'scheduled', 'snoozed'].includes(f.role || '')).map((f) => (
             <MenuItem key={f.name} onClick={() => act.move(uids, { to: f.name }, 'Moved to {to}')}>{f.label}</MenuItem>
           ))}
@@ -102,7 +103,7 @@ export function MessageView({ acct, folder, uid, showSubject, onCollapse }: { ac
 
   return (
     <article class="message">
-      {showSubject && <h1 class="subject">{m.subject || '(no subject)'}{m.high && <span class="pill warn">High importance</span>}</h1>}
+      {showSubject && <h1 class="subject">{m.subject || '(no subject)'}{m.high && <span class="pill warn">{t("High importance")}</span>}</h1>}
       <header class="msg-head" onClick={onCollapse} style={onCollapse ? { cursor: 'pointer' } : undefined}>
         <span class="avatar lg" style={{ background: avatarColor(who?.email || '') }}>{initials(who)}</span>
         <div class="mh-main">
@@ -114,19 +115,19 @@ export function MessageView({ acct, folder, uid, showSubject, onCollapse }: { ac
           <time class="muted mh-date" dateTime={m.date}>{fullDate(m.date)}</time>
         </div>
         <div class="mh-actions" onClick={(e) => e.stopPropagation()}>
-          <button class="icon-btn" title="Reply" aria-label="Reply" onClick={() => reply('reply')}><Icon name="reply" /></button>
-          <button class="icon-btn" title="Reply all" aria-label="Reply all" onClick={() => reply('replyAll')}><Icon name="replyAll" /></button>
-          <button class="icon-btn" title="Forward" aria-label="Forward" onClick={() => reply('forward')}><Icon name="forward" /></button>
-          <Menu label="More actions" icon="moreV" align="right">
-            <MenuItem onClick={async () => { toast(await blockSender(acct, who?.email || '')); }}><Icon name="block" size={18} />Block sender</MenuItem>
-            <MenuItem onClick={() => ruleFrom(who?.email || '', m.subject)}><Icon name="filter" size={18} />Create rule…</MenuItem>
-            <MenuItem onClick={() => window.print()}><Icon name="file" size={18} />Print</MenuItem>
+          <button class="icon-btn" title={t("Reply")} aria-label={t("Reply")} onClick={() => reply('reply')}><Icon name="reply" /></button>
+          <button class="icon-btn" title={t("Reply all")} aria-label={t("Reply all")} onClick={() => reply('replyAll')}><Icon name="replyAll" /></button>
+          <button class="icon-btn" title={t("Forward")} aria-label={t("Forward")} onClick={() => reply('forward')}><Icon name="forward" /></button>
+          <Menu label={t("More actions")} icon="moreV" align="right">
+            <MenuItem onClick={async () => { toast(await blockSender(acct, who?.email || '')); }}><Icon name="block" size={18} />{t("Block sender")}</MenuItem>
+            <MenuItem onClick={() => ruleFrom(who?.email || '', m.subject)}><Icon name="filter" size={18} />{t("Create rule…")}</MenuItem>
+            <MenuItem onClick={() => window.print()}><Icon name="file" size={18} />{t("Print")}</MenuItem>
           </Menu>
         </div>
       </header>
       {m.invite && <InviteCard acct={acct} folder={folder} uid={uid} invite={m.invite} />}
       {m.blockedImages > 0 && !images && (
-        <div class="notice"><Icon name="image" size={18} />Pictures from the internet are hidden to protect your privacy.<button class="link" onClick={() => setImages(true)}>Show pictures</button></div>
+        <div class="notice"><Icon name="image" size={18} />{t("Pictures from the internet are hidden to protect your privacy.")}<button class="link" onClick={() => setImages(true)}>{t("Show pictures")}</button></div>
       )}
       <MailBody html={m.html} plain={m.plain} images={images} />
       {files.length > 0 && (
@@ -140,9 +141,9 @@ export function MessageView({ acct, folder, uid, showSubject, onCollapse }: { ac
         </div>
       )}
       <div class="reply-row">
-        <button class="btn outline" onClick={() => reply('reply')}><Icon name="reply" size={18} />Reply</button>
-        {m.to.length + m.cc.length > 1 && <button class="btn outline" onClick={() => reply('replyAll')}><Icon name="replyAll" size={18} />Reply all</button>}
-        <button class="btn outline" onClick={() => reply('forward')}><Icon name="forward" size={18} />Forward</button>
+        <button class="btn outline" onClick={() => reply('reply')}><Icon name="reply" size={18} />{t("Reply")}</button>
+        {m.to.length + m.cc.length > 1 && <button class="btn outline" onClick={() => reply('replyAll')}><Icon name="replyAll" size={18} />{t("Reply all")}</button>}
+        <button class="btn outline" onClick={() => reply('forward')}><Icon name="forward" size={18} />{t("Forward")}</button>
       </div>
     </article>
   );
@@ -155,7 +156,7 @@ function AddrDetails({ m }: { m: Message }) {
   return (
     <div class="addr-details">
       {row('From:', m.from)}{row('To:', m.to)}{row('Cc:', m.cc)}{row('Reply to:', m.replyTo)}
-      <div><span class="muted">Date:</span> {fullDate(m.date)}</div>
+      <div><span class="muted">{t("Date:")}</span> {fullDate(m.date)}</div>
     </div>
   );
 }
@@ -199,7 +200,7 @@ blockquote{margin:8px 0;padding-left:12px;border-left:3px solid #c9d1dc;color:in
 
   return (
     <div class={cx('mail-body', !plain && dark && 'paper', settings.density === 'compact' && 'compact')}>
-      <iframe ref={frame} onLoad={onLoad} title="Message" srcdoc={doc} sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" style={{ height: h + 'px' }} />
+      <iframe ref={frame} onLoad={onLoad} title={t("Message")} srcdoc={doc} sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" style={{ height: h + 'px' }} />
     </div>
   );
 }

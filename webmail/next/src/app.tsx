@@ -13,6 +13,7 @@ import { PeopleView } from './views/People';
 import { SettingsDialog } from './views/Settings';
 import { HelpView } from './views/Help';
 import { chime, startLive, stopLive } from './live';
+import { lang, savedLang, setLang, t, t as tr } from './i18n';
 
 export function App() {
   const [me, setMe] = useState<Me | null>(null);
@@ -21,6 +22,12 @@ export function App() {
   const { settings, setSetting } = useSettings(me);
   const theme = themeOf(settings);
   useSystemTheme(theme);
+  // interface language (S-07): the choice saved on this device wins; a new device takes the one saved with the account
+  const [, setLangTick] = useState(0);
+  useEffect(() => {
+    const v = settings.language;
+    if (v && v !== 'auto' && v !== lang() && !savedLang()) { setLang(v); setLangTick((x) => x + 1); }
+  }, [settings.language]);
 
   const load = useCallback(async () => {
     try {
@@ -54,7 +61,7 @@ export function App() {
   }, []);
 
   if (state === 'loading') return <div class="boot"><img src={import.meta.env.BASE_URL + 'logo.svg'} alt="" width={48} height={48} /></div>;
-  if (state === 'offline') return <div class="boot"><p>You appear to be offline. <button class="btn" onClick={load}>Try again</button></p></div>;
+  if (state === 'offline') return <div class="boot"><p>{t("You appear to be offline.")} <button class="btn" onClick={load}>{t("Try again")}</button></p></div>;
   if (state === 'signin' || !me) return <SignIn brand={brand} onSignedIn={(m) => { setMe(m); setState('ready'); }} />;
 
   const ctx = {
@@ -68,8 +75,8 @@ export function App() {
       <div class="toasts" role="status" aria-live="polite">
         {toasts.map((t) => (
           <div class="toast" key={t.id}>
-            <span>{t.text}</span>
-            {t.action && <button class="toast-act" onClick={() => { t.action!.run(); setToasts((x) => x.filter((y) => y.id !== t.id)); }}>{t.action.label}</button>}
+            <span>{tr(t.text)}</span>
+            {t.action && <button class="toast-act" onClick={() => { t.action!.run(); setToasts((x) => x.filter((y) => y.id !== t.id)); }}>{tr(t.action.label)}</button>}
           </div>
         ))}
       </div>
@@ -136,12 +143,12 @@ function Shell({ brand }: { brand: Brand | null }) {
 
   return (
     <div class={cx('shell', collapsed && 'nav-collapsed', mobileNav && 'nav-open', settings.density === 'compact' && 'compact')}>
-      <a class="skip" href="#main">Skip to content</a>
+      <a class="skip" href="#main">{t("Skip to content")}</a>
       <TopBar brand={brand} onMenu={toggleNav} />
-      <nav class="rail" aria-label="Apps">
-        <RailItem icon="mail" label="Mail" to={href({ view: 'mail', acct: route.acct })} on={route.view === 'mail'} />
-        <RailItem icon="calendar" label="Calendar" to="#/calendar" on={route.view === 'calendar'} />
-        <RailItem icon="people" label="People" to="#/people" on={route.view === 'people'} />
+      <nav class="rail" aria-label={t("Apps")}>
+        <RailItem icon="mail" label={t("Mail")} to={href({ view: 'mail', acct: route.acct })} on={route.view === 'mail'} />
+        <RailItem icon="calendar" label={t("Calendar")} to="#/calendar" on={route.view === 'calendar'} />
+        <RailItem icon="people" label={t("People")} to="#/people" on={route.view === 'people'} />
       </nav>
       <div class="scrim" onClick={() => setMobileNav(false)} />
       {(route.view === 'mail' || route.view === 'settings') && <MailView route={route.view === 'mail' ? route : lastMail.current} acct={(route.view === 'mail' ? route : lastMail.current).acct || me.primary} />}
@@ -188,22 +195,22 @@ function TopBar({ brand, onMenu }: { brand: Brand | null; onMenu: () => void }) 
 
   return (
     <header class="topbar">
-      <button class="icon-btn" onClick={onMenu} aria-label="Main menu" title="Main menu"><Icon name="menu" /></button>
+      <button class="icon-btn" onClick={onMenu} aria-label={t("Main menu")} title={t("Main menu")}><Icon name="menu" /></button>
       <a class="brand" href="#/mail">
         <img src={brand?.logo || import.meta.env.BASE_URL + 'logo.svg'} alt="" width={30} height={30} style={{ objectFit: 'contain' }} />
         <span>{brand?.app || 'GenCore Mail'}</span>
       </a>
       <form class="search" role="search" onSubmit={(e) => { e.preventDefault(); location.hash = href({ view: 'mail', acct: route.acct || me.primary, folder: route.folder, q: q.trim() || undefined }); }}>
         <Icon name="search" />
-        <input ref={input} type="search" placeholder="Search mail" aria-label="Search mail" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)}
+        <input ref={input} type="search" placeholder={t("Search mail")} aria-label={t("Search mail")} value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)}
           onKeyDown={(e) => { if (e.key === 'Escape') { setQ(''); (e.target as HTMLInputElement).blur(); if (route.q) location.hash = href({ ...route, q: undefined }); } }} />
-        {q && <button type="button" class="icon-btn sm" aria-label="Clear search" onClick={() => { setQ(''); location.hash = href({ ...route, q: undefined }); }}><Icon name="close" size={18} /></button>}
+        {q && <button type="button" class="icon-btn sm" aria-label={t("Clear search")} onClick={() => { setQ(''); location.hash = href({ ...route, q: undefined }); }}><Icon name="close" size={18} /></button>}
       </form>
       <div class="top-actions">
-        <a class="icon-btn" href="#/help" aria-label="Help" title="Help"><Icon name="help" /></a>
-        <button class="icon-btn" aria-label={dark ? 'Use light theme' : 'Use dark theme'} title={theme === 'system' ? 'Theme follows your device. Click to switch.' : dark ? 'Light theme' : 'Dark theme'}
+        <a class="icon-btn" href="#/help" aria-label={t("Help")} title={t("Help")}><Icon name="help" /></a>
+        <button class="icon-btn" aria-label={dark ? t('Use light theme') : t('Use dark theme')} title={theme === 'system' ? 'Theme follows your device. Click to switch.' : dark ? t('Light theme') : t('Dark theme')}
           onClick={() => setSetting('theme', dark ? 'light' : 'dark')}><Icon name={dark ? 'sun' : 'moon'} /></button>
-        <a class="icon-btn" href="#/settings" aria-label="Settings" title="Settings"><Icon name="settings" /></a>
+        <a class="icon-btn" href="#/settings" aria-label={t("Settings")} title={t("Settings")}><Icon name="settings" /></a>
         <div class="menu-wrap">
           <button class="avatar-btn" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)} title={acct.email}>
             <span class="avatar" style={{ background: avatarColor(acct.email) }}>{initials({ name: acct.name, email: acct.email })}</span>
@@ -221,9 +228,9 @@ function TopBar({ brand, onMenu }: { brand: Brand | null; onMenu: () => void }) 
                     <span class="avatar sm" style={{ background: avatarColor(a.email) }}>{initials(a)}</span>{a.email}
                   </a>
                 ))}
-                <a role="menuitem" class="menu-item" href="#/settings/accounts" onClick={() => setMenu(false)}><Icon name="plus" />Add account</a>
-                <a role="menuitem" class="menu-item" href="#/settings" onClick={() => setMenu(false)}><Icon name="settings" />Settings</a>
-                <button role="menuitem" class="menu-item" onClick={signOut}><Icon name="logout" />Sign out</button>
+                <a role="menuitem" class="menu-item" href="#/settings/accounts" onClick={() => setMenu(false)}><Icon name="plus" />{t("Add account")}</a>
+                <a role="menuitem" class="menu-item" href="#/settings" onClick={() => setMenu(false)}><Icon name="settings" />{t("Settings")}</a>
+                <button role="menuitem" class="menu-item" onClick={signOut}><Icon name="logout" />{t("Sign out")}</button>
               </div>
             </>
           )}
