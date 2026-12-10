@@ -27,9 +27,9 @@ and the full-text index (Flatcurve) adds about 10 % on top of the mail.
 
 Fixed settings that already help at this size:
 
-- **Dovecot:** sign-ins are cached for 5 minutes (`auth_cache_*`), so phones that reconnect all day do not query
-  the database each time. A changed password or a switched-off mailbox can still sign in for up to 5 minutes.
-  Mailbox list indexes are on; IMAP logins run in high-performance mode (`restart_request_count = unlimited`).
+- **Dovecot:** sign-ins are deliberately **not** cached: a removed app password, a changed password or a switched-off
+  mailbox must stop working at once (each sign-in is one indexed SQL lookup). Mailbox list indexes are on; IMAP logins
+  run in high-performance mode (`restart_request_count = unlimited`).
 - **Postfix:** every SQL map is read through `proxymap` (one shared connection pool).
 - **Rspamd:** Bayes, rate limits and the allow/block lists live in Redis; maps are files reloaded every 30 s.
 - **Webmail:** one worker process. It holds IMAP connections per signed-in user; above about 500 concurrent webmail

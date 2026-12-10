@@ -3,11 +3,8 @@ dovecot_config_version = 2.4.0
 dovecot_storage_version = 2.4.0
 default_client_limit = 10240
 default_process_limit = 2000
-# S-08 sizing: cache sign-ins so phones that reconnect all day do not hit the database each time. Kept short:
-# a changed password or a switched-off mailbox still signs in for up to this long
-auth_cache_size = 10M
-auth_cache_ttl = 5 mins
-auth_cache_negative_ttl = 1 min
+# No auth cache (S-08 decision): a removed app password, a changed password or a switched-off mailbox must stop
+# working at once. Each sign-in is one indexed SQL lookup, which MariaDB handles at 5,000 mailboxes.
 default_vsz_limit = unlimited
 listen = * [::]
 protocols = pop3 imap sieve lmtp
