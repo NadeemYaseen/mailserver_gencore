@@ -265,7 +265,13 @@ cmd_restore() {
   say "stopping the stack and clearing its data"
   "${DC[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
   local mounts=() v
-  for v in "${VOLUMES[@]}"; do mounts+=(-v "${PROJECT}_$v:/vol/$v"); done
+  for v in "${VOLUMES[@]}"; do
+    # made here, not by Compose: give them Compose's labels, or "docker compose down -v" (and uninstalling) would
+    # quietly keep them, mail included, and Compose would warn they were not created by it
+    docker volume create --label "com.docker.compose.project=$PROJECT" --label "com.docker.compose.volume=$v" \
+      --label "com.docker.compose.version=$(docker compose version --short 2>/dev/null || echo 2)" "${PROJECT}_$v" >/dev/null
+    mounts+=(-v "${PROJECT}_$v:/vol/$v")
+  done
   say "unpacking mail and data"
   docker run --rm --entrypoint /bin/bash "${mounts[@]}" -v "$file:/in:ro" -v "$pf:/pass:ro" "$img" -c '
     set -euo pipefail

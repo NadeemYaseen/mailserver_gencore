@@ -994,5 +994,8 @@ GENCORE_BACKUP_PASSPHRASE=wrong ../gencore restore "$f" --yes >/dev/null 2>&1 &&
 n=$("${DC[@]}" exec -T dovecot doveadm -f flow mailbox status -u "$USER2" messages INBOX | sed 's/.*messages=//')
 [ "${n:-0}" -ge 1 ] || fail "mail lost in the restore (INBOX messages: $n)"
 [ "$(code -X POST -H 'X-ZM: 1' -H 'Content-Type: application/json' -d "{\"email\":\"$USER1\",\"password\":\"$PASS\",\"remember\":false}" "https://$HOST/app/api/login")" = 200 ] || fail "webmail sign-in after restore"
+# the volumes the restore made must belong to the Compose project, or "down -v" would leave the mail behind
+[ "$(docker volume inspect "${GENCORE_PROJECT}_vmail" --format '{{index .Labels "com.docker.compose.project"}}')" = "$GENCORE_PROJECT" ] \
+  || fail "the restored mail volume does not belong to the Compose project (down -v would keep it)"
 echo "restore ok"
 echo "ALL CHECKS PASSED"
