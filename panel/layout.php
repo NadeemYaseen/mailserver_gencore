@@ -21,6 +21,7 @@ const P2_ACTIVE_MAP = [   // page keys -> menu entry
 function p2_icon(string $n, int $size = 18): string {
     $p = [
         'dash' => '<path d="M5 4h4a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1"/><path d="M5 16h4a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-2a1 1 0 0 1 1-1"/><path d="M15 12h4a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1"/><path d="M15 4h4a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1"/>',
+        'help' => '<path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0-18 0"/><path d="M12 17v.01"/><path d="M12 13.5a1.5 1.5 0 0 1 1-1.5a2.6 2.6 0 1 0-3-4"/>',
         'globe' => '<path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0-18 0"/><path d="M3.6 9h16.8M3.6 15h16.8"/><path d="M11.5 3a17 17 0 0 0 0 18M12.5 3a17 17 0 0 1 0 18"/>',
         'list' => '<path d="M9 6h11M9 12h11M9 18h11M5 6v.01M5 12v.01M5 18v.01"/>',
         'search' => '<path d="M10 10m-7 0a7 7 0 1 0 14 0a7 7 0 1 0-14 0"/><path d="M21 21l-6-6"/>',
@@ -70,6 +71,13 @@ function p2_head(string $title): void { ?>
 }
 
 /** The brand colour from Administration -> Branding (S-09), or '' for the standard blue. Read once per request. */
+/** Documentation link for the Help button (G-03): Branding -> Documentation link, else the project's guides. */
+const GENCORE_DOCS_URL = 'https://github.com/NadeemYaseen/mailserver_gencore/blob/main/docs/guide/index.md';
+function p2_docs_url(): string {
+    try { $u = (string)(ep_db()->query("SELECT v FROM branding WHERE k = 'docs_url'")->fetchColumn() ?: ''); }
+    catch (Throwable $e) { $u = ''; }
+    return preg_match('#^https://[^\s"<>]+$#', $u) ? $u : GENCORE_DOCS_URL;
+}
 function p2_brand_color(): string {
     static $c = null;
     if ($c === null) {
@@ -175,6 +183,7 @@ function layout_start(string $title, string $active_page = '', array $opt = []):
             <span class="status-dot <?= $down ? 'status-red' : ($stale ? 'status-yellow' : 'status-green') ?> status-dot-animated"></span><span class="ht"><?= $down ? count($down) . ' service(s) down' : ($stale ? 'Health data stale' : count($svc) . ' services running') ?></span></a>
           <a class="btn btn-icon btn-ghost-secondary position-relative" href="alerts.php" aria-label="Alerts"><?= p2_icon('bell') ?><?php if ($hi): ?><span class="badge bg-red badge-notification badge-blink"></span><?php endif; ?></a>
           <?php else: ?><span class="note">Domain admin</span><?php endif; ?>
+          <a class="btn btn-icon btn-ghost-secondary" href="<?= h(p2_docs_url()) ?>" target="_blank" rel="noopener" aria-label="Help and documentation" title="Help and documentation"><?= p2_icon('help') ?></a>
           <button class="btn btn-icon btn-ghost-secondary" type="button" id="themeBtn" aria-label="Switch light or dark theme"><span class="ti-light"><?= p2_icon('moon') ?></span><span class="ti-dark"><?= p2_icon('sun') ?></span></button>
         </div>
       </div>

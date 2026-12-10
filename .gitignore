@@ -31,3 +31,4 @@ docker/.env
 !config/gencore/render-defaults.server.env
 docker/backup.passphrase
 backups/
+site/

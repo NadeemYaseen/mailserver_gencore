@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Docs site (roadmap G-03): mkdocs build (CI: .github/workflows/docs.yml). Sources are the Markdown files in docs/.
+site_name: GenCore Mail
+site_description: Self-hosted mail, calendars and contacts with an admin panel and webmail
+docs_dir: docs
+site_dir: site
+theme:
+  name: material
+  language: en
+  features: [navigation.sections, navigation.top, search.highlight, content.code.copy]
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      toggle: { icon: material/weather-night, name: Dark theme }
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      toggle: { icon: material/weather-sunny, name: Light theme }
+markdown_extensions: [tables, attr_list, admonition, toc]
+nav:
+  - Home: guide/index.md
+  - Install: INSTALL.md
+  - Guides:
+      - Admin guide: guide/admin.md
+      - User guide: guide/user.md
+      - Upgrades and backups: guide/upgrade.md
+      - Troubleshooting: guide/troubleshooting.md
+  - Reference:
+      - Scaling: SCALING.md
+      - Webmail API: api/WEBMAIL-API.md
+      - Architecture: ARCHITECTURE.md
+      - Security review: SECURITY-REVIEW.md
+  - Project:
+      - Features: FEATURES.md
+      - Roadmap: ROADMAP.md
+      - Tasks: TASKS.md
+      - UI guide: UI-GUIDE.md
+# Developer docs link into the source tree (../panel/...); those links only work on the code host, not on the site.
+validation:
+  omitted_files: info
+  absolute_links: info
+  unrecognized_links: info
+  anchors: info
+  links:
+    not_found: info
+    absolute_links: info
+    unrecognized_links: info
+    anchors: info

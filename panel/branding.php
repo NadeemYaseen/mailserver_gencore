@@ -52,6 +52,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             br_set('app_name', mb_substr($p('app_name'), 0, 60));
             br_set('org_name', mb_substr($p('org_name'), 0, 60));
             br_set('support_email', $support);
+            $docs = $p('docs_url');
+            if ($docs !== '' && !preg_match('#^https://[^\s"<>]+$#', $docs)) throw new RuntimeException('The documentation link must start with https://.');
+            br_set('docs_url', mb_substr($docs, 0, 300));
             br_set('color', $color === '#0054a6' ? '' : $color);
             $f = $_FILES['logo'] ?? null;
             if ($f && ($f['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
@@ -63,7 +66,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 br_set('logo', 'data:' . $mime . ';base64,' . base64_encode($raw));
             }
             if (!empty($_POST['logo_remove'])) br_set('logo', '');
-            audit('branding', SITE_HOST, ['app' => $p('app_name'), 'org' => $p('org_name'), 'color' => $color], 'ok', 'Branding saved');
+            audit('branding', SITE_HOST, ['app' => $p('app_name'), 'org' => $p('org_name'), 'color' => $color, 'docs' => $p('docs_url')], 'ok', 'Branding saved');
             flash('success', 'Saved. This panel uses the colour now; GenCore Mail within a minute.');
         } elseif ($act === 'notices') {
             $from = strtolower($p('system_from'));
@@ -111,6 +114,9 @@ layout_start('Branding & notices', 'branding', ['crumbs' => [['Administration', 
     </div>
     <div class="grid g-2e mt-2">
       <div class="field"><label for="se">Help address</label><input id="se" name="support_email" type="email" value="<?= h($b['support_email'] ?? '') ?>" placeholder="postmaster@<?= h(SITE_DOMAIN) ?>"><small class="note">Shown on the sign-in page.</small></div>
+      <div class="field"><label for="du">Documentation link</label><input id="du" name="docs_url" type="url" maxlength="300" value="<?= h($b['docs_url'] ?? '') ?>" placeholder="<?= h(GENCORE_DOCS_URL) ?>"><small class="note">Where the panel's Help button goes: your own guide or intranet page. Empty: the GenCore guides.</small></div>
+    </div>
+    <div class="grid g-2e mt-2">
       <div class="field"><label for="co">Colour</label><input id="co" name="color" type="color" value="<?= h($color) ?>" style="height:38px;width:90px;padding:2px"><small class="note">Buttons and links.</small></div>
     </div>
     <div class="field mt-2"><label for="lg">Logo</label>
