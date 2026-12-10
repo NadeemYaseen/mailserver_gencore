@@ -25,14 +25,14 @@ from urllib.parse import urljoin, urlsplit
 from . import config, imap
 
 DIR = "/var/lib/zcom-mail/icons"
-OWN = {"zcomnetworks.com.pk", "gisnetwork.net", "earthlinkbroadband.com.pk", "elb.com.pk"} | set(config.DOMAINS)
+OWN = set(config.DOMAINS)      # our own domains: never a folder's "organisation"
 SLD = {"com", "net", "org", "gov", "edu", "co", "ac", "gob", "or", "ne", "go", "web"}
 DOMAIN_RE = re.compile(r"^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$")
 MAX_BYTES = 300 * 1024
 MAP_TTL = 6 * 3600
 ICON_TTL = 7 * 86400
 MISS_TTL = 86400
-UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36 ZMail-icons"
+UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36 GenCore-icons"
 
 # Folder names that are well-known organisations (checked against the web, Nov 2026). Used when the folder's own
 # senders don't settle it, e.g. folders that hold mostly our own replies or no outside mail at all.
@@ -43,8 +43,7 @@ KNOWN = {
     "ptcl": "ptcl.com.pk", "pta": "pta.gov.pk", "nayatel": "nayatel.com", "transworld": "tw1.com", "twa": "tw1.com",
     "supernet": "supernet-technologies.com", "visiontelecom": "visiontelecom.com.pk", "zong": "zong.com.pk",
     "jazz": "jazz.com.pk", "telenor": "telenor.com.pk", "nexlinx": "nexlinx.net.pk", "sycomp": "sycomp.com",
-    "earthlink": "earthlinkbroadband.com.pk", "internal": "zcomnetworks.com.pk", "zcom": "zcomnetworks.com.pk",
-    "gisnetwork": "gisnetwork.net", "elb": "elb.com.pk", "microsoft": "microsoft.com", "cisco": "cisco.com",
+    "microsoft": "microsoft.com", "cisco": "cisco.com",
     "juniper": "juniper.net", "mikrotik": "mikrotik.com", "hurricaneelectric": "he.net", "peeringdb": "peeringdb.com",
 }
 FALLBACK = ("https://icons.duckduckgo.com/ip3/%s.ico",)   # public icon service for sites that refuse direct fetches
