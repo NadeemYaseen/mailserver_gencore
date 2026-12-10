@@ -20,11 +20,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         foreach ($new as $k => $v) ep_setting_set($k, (string)$v);
         audit('policy-passwords', 'password policy', $new, 'ok', 'Password rules saved');
         flash('success', 'Saved. New passwords must follow the rules from now on; existing passwords keep working.');
+    } elseif (($_POST['action'] ?? '') === 'mtasts' && is_global_admin()) {   // M-11
+        $mode = in_array($_POST['mode'] ?? '', ['none', 'testing', 'enforce'], true) ? $_POST['mode'] : 'testing';
+        try {
+            $old = ep_db()->query("SELECT v FROM branding WHERE k = 'mta_sts_mode'")->fetchColumn() ?: 'testing';
+            if ($mode !== $old) {
+                $st = ep_db()->prepare('REPLACE INTO branding (k, v) VALUES (?, ?)');
+                $st->execute(['mta_sts_mode', $mode]);
+                $st->execute(['mta_sts_id', date('YmdHis')]);   // senders re-read the policy when the id changes
+            }
+            audit('policy-mtasts', 'MTA-STS', ['mode' => $mode], 'ok', 'MTA-STS mode: ' . $mode);
+            flash('success', $mode === $old ? 'No change.' : 'Saved. Now update the _mta-sts TXT record of each domain to the new id (shown below), so senders read the new policy.');
+        } catch (PDOException $e) { flash('danger', 'The branding table is missing: run the database migrations.'); }
     }
     header('Location: policies.php'); exit;
 }
 
 $p = pw_policy();
+try { $sts = ep_db()->query("SELECT k, v FROM branding WHERE k IN ('mta_sts_mode', 'mta_sts_id')")->fetchAll(PDO::FETCH_KEY_PAIR); }
+catch (PDOException $e) { $sts = null; }
+$stsMode = $sts['mta_sts_mode'] ?? 'testing'; $stsId = $sts['mta_sts_id'] ?? '20261210000000';
+$dnsAll = json_decode((string)(ep_db()->query("SELECT v FROM metrics WHERE k = 'dns'")->fetchColumn() ?: '{}'), true) ?: [];
 $examples = ['summer24' => 'x@' . SITE_DOMAIN, 'Clinic-2027' => 'x@' . SITE_DOMAIN, 'blue lamp orchard river' => 'x@' . SITE_DOMAIN, 'Password123' => 'x@' . SITE_DOMAIN];
 layout_start('Policies', 'policies', ['crumbs' => [['Administration', null]], 'sub' => 'Rules that apply to every domain on this server.']);
 ?>
@@ -56,4 +72,21 @@ layout_start('Policies', 'policies', ['crumbs' => [['Administration', null]], 's
     <p class="note mt-2">Panel admin accounts always need 12 characters or more, plus two-step sign-in.</p>
   </div>
 </div>
+<?php if ($sts !== null && is_global_admin()): ?>
+<form class="card mt-3" method="post"><?= csrf_field() ?><input type="hidden" name="action" value="mtasts">
+  <h3>Secure delivery to this server (MTA-STS)</h3>
+  <p class="small">Tells senders such as Gmail and Microsoft to deliver to <span class="mono"><?= h(SITE_HOST) ?></span> only over encrypted, verified connections, so nobody on the way can read or redirect mail. Start with <b>Testing</b> (senders only report problems, see TLS-RPT), then switch to <b>Enforce</b> after a couple of weeks without reports.</p>
+  <div class="field" style="max-width:320px"><label for="stm">Mode</label><select id="stm" name="mode">
+    <?php foreach (['none' => 'Off (published as "none")', 'testing' => 'Testing: report only', 'enforce' => 'Enforce: encrypted delivery only'] as $v => $l): ?><option value="<?= $v ?>" <?= $stsMode === $v ? 'selected' : '' ?>><?= h($l) ?></option><?php endforeach; ?></select></div>
+  <p class="note mt-2">Each domain needs two DNS records and the name <span class="mono">mta-sts.&lt;domain&gt;</span> on the server's certificate (added automatically in the Docker version once the record points here). The policy file is <span class="mono">https://mta-sts.&lt;domain&gt;/.well-known/mta-sts.txt</span>.</p>
+  <div class="tablewrap"><table class="t"><thead><tr><th>Domain</th><th>Records to publish</th><th>Now</th></tr></thead><tbody>
+  <?php foreach (array_column(db()->query('SELECT domain FROM domain WHERE active = 1 ORDER BY domain')->fetchAll(), 'domain') as $d):
+      $pub = $dnsAll[$d]['mtasts'][0] ?? ''; $okid = $pub !== '' && str_contains($pub, 'id=' . $stsId); ?>
+    <tr><td><b><?= h($d) ?></b></td><td class="mono" style="font-size:12px">_mta-sts.<?= h($d) ?>. TXT "v=STSv1; id=<?= h($stsId) ?>"<br>mta-sts.<?= h($d) ?>. CNAME <?= h(SITE_HOST) ?>.<br>_smtp._tls.<?= h($d) ?>. TXT "v=TLSRPTv1; rua=mailto:postmaster@<?= h($d) ?>"</td>
+      <td><?= $okid ? pill('published', 'ok') : ($pub !== '' ? pill('old id', 'w') : pill('not yet', 'n')) ?></td></tr>
+  <?php endforeach; ?>
+  </tbody></table></div>
+  <div class="actions"><button class="btn p" type="submit">Save</button></div>
+</form>
+<?php endif; ?>
 <?php layout_end(); ?>

@@ -4,3 +4,5 @@
 location = /mail/config-v1.1.xml { rewrite ^ /app/api/autoconfig break; include /etc/nginx/templates/gencore-autoconfig-proxy.inc; }
 location = /.well-known/autoconfig/mail/config-v1.1.xml { rewrite ^ /app/api/autoconfig break; include /etc/nginx/templates/gencore-autoconfig-proxy.inc; }
 location ~* ^/autodiscover/autodiscover\.xml$ { rewrite ^ /app/api/autodiscover break; include /etc/nginx/templates/gencore-autoconfig-proxy.inc; }
+# MTA-STS policy (M-11) for mta-sts.<domain> (an A/CNAME to this server; its name must be on the certificate)
+location = /.well-known/mta-sts.txt { rewrite ^ /app/api/mta-sts break; include /etc/nginx/templates/gencore-autoconfig-proxy.inc; }

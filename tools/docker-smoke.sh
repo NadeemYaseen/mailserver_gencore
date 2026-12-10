@@ -286,6 +286,9 @@ sleep 31   # /brand caches for 30 s
 curl -sk --resolve "$HOST:443:127.0.0.1" "https://$HOST/app/api/brand" | grep -q '"color": *"#7a1fa2"' || fail "branding not in /brand: $(curl -sk --resolve "$HOST:443:127.0.0.1" "https://$HOST/app/api/brand")"
 sql_q "UPDATE vmail.mailbox SET quota = 0 WHERE username = '$USER2'; DELETE FROM emailpanel.branding" >/dev/null
 echo "notices ok"
+# MTA-STS policy (M-11) on any host name of the server, and the certificate-name job
+curl -sk --resolve "mta-sts.$DOMAIN:443:127.0.0.1" "https://mta-sts.$DOMAIN/.well-known/mta-sts.txt" | grep -q "^mx: $HOST" || fail "MTA-STS policy: $(curl -sk --resolve "mta-sts.$DOMAIN:443:127.0.0.1" "https://mta-sts.$DOMAIN/.well-known/mta-sts.txt")"
+"${DC[@]}" exec -T controller bash -c 'export GENCORE_DB_HOST=mariadb GENCORE_DB_USER=gencore_maint GENCORE_DB_PASSWORD=$DB_PASS_MAINT; gencore-acme-names' || fail "acme-names run"
 ctl backup offsite-set none | grep '"ok": *true' >/dev/null || fail "backup offsite-set none: $(ctl backup offsite-set none)"
 # quarantine (M-01): a message refused for its score is kept; panel preview; the user's release request delivers it
 sql_q "INSERT INTO emailpanel.spam_settings (owner, junk_score, reject_score) VALUES ('$USER2', 0.2, 0.5)" >/dev/null

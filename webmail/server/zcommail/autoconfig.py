@@ -155,3 +155,31 @@ def apple_profile(email: str = ""):
         return Response("Add ?email=you@example.com", status_code=400, media_type="text/plain")
     return Response('<?xml version="1.0" encoding="UTF-8"?>\n' + mobileconfig(e), media_type="application/x-apple-aspen-config",
                     headers={"Content-Disposition": 'attachment; filename="%s.mobileconfig"' % e.split("@")[0]})
+
+
+# ── MTA-STS (M-11): https://mta-sts.<domain>/.well-known/mta-sts.txt (RFC 8461) ──────────────────────────────────
+# Mode from the panel (Policies -> Secure delivery): none, testing (default) or enforce. Senders such as Gmail then
+# only deliver over verified TLS to the listed MX. Cached for a minute.
+_sts = {"ts": 0.0, "mode": "testing"}
+
+
+def _sts_mode():
+    import time
+    if time.time() - _sts["ts"] > 60:
+        mode = "testing"
+        try:
+            from . import db
+            r = db.one("SELECT v FROM emailpanel.branding WHERE k = 'mta_sts_mode'")
+            if r and r["v"] in ("none", "testing", "enforce"):
+                mode = r["v"]
+        except Exception:  # noqa: BLE001  (table or grant missing: the safe default)
+            pass
+        _sts.update(ts=time.time(), mode=mode)
+    return _sts["mode"]
+
+
+@router.get("/mta-sts")
+def mta_sts():
+    mode = _sts_mode()
+    body = "version: STSv1\nmode: %s\nmx: %s\nmax_age: %d\n" % (mode, SITE["HOSTNAME"], 86400 if mode == "none" else 604800)
+    return Response(body, media_type="text/plain", headers={"Cache-Control": "max-age=300"})

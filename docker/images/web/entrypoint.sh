@@ -15,6 +15,10 @@ nginx -t -q
 acme() {
   local names=("-d" "$MAIL_HOSTNAME") n
   for n in ${ACME_EXTRA_NAMES:-}; do names+=("-d" "$n"); done
+  # mta-sts.<domain> / autoconfig.<domain> that point here (written hourly by the controller, M-11)
+  if [ -s /var/lib/gencore/settings/acme-names ]; then
+    while read -r n; do [[ "$n" =~ ^[a-z0-9.-]+$ ]] && names+=("-d" "$n"); done < /var/lib/gencore/settings/acme-names
+  fi
   certbot certonly --webroot -w /var/www/html --non-interactive --agree-tos --keep-until-expiring \
     -m "${ACME_EMAIL:-$ADMIN_EMAIL}" --cert-name gencore --expand "${names[@]}" ${ACME_STAGING:+--staging} || return 1
   local live=/etc/letsencrypt/live/gencore
@@ -33,7 +37,12 @@ trap 'kill $ngx 2>/dev/null; wait $ngx; exit 0' TERM INT
   while true; do
     if [ "${ACME:-no}" = yes ] || [ -f /var/lib/gencore/settings/acme ]; then
       acme || log "certificate request failed; retrying in 12 h"
-      sleep 43200
+      # wait 12 h, or less when the list of extra names changes
+      seen=$(cat /var/lib/gencore/settings/acme-names 2>/dev/null || true)
+      for _ in $(seq 1440); do
+        sleep 30
+        [ "$(cat /var/lib/gencore/settings/acme-names 2>/dev/null || true)" = "$seen" ] || break
+      done
     else
       sleep 30
     fi
