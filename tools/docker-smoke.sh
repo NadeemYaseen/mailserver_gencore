@@ -405,13 +405,15 @@ Q2=$(sql_q "SELECT qid FROM emailpanel.dlp_holds WHERE id = $H2")
 sql_q "DELETE FROM emailpanel.dlp_rules" >/dev/null; sync_maps
 echo "dlp hold ok"
 # mailbox import (M-09): copy USER1's mail over IMAP into USER2 through the panel's job table and the controller
+printf 'From: smoke@example.net\r\nTo: %s\r\nSubject: to be imported\r\nMessage-ID: <imp%s@example.net>\r\n\r\nhello\r\n' "$USER1" "$RANDOM" \
+  | "${DC[@]}" exec -T dovecot doveadm save -u "$USER1" -m INBOX || fail "could not put a message in $USER1 for the import"
 sql_q "INSERT INTO emailpanel.import_jobs (mailbox, src_host, src_port, src_tls, src_verify, src_user, auth, secret, folders, error, created)
   VALUES ('$USER2', '$HOST', 993, 'imaps', 0, '$USER1', 'password', '$PASS', '', '', UNIX_TIMESTAMP())" >/dev/null
 ctl import start | grep -q '"ok":true' || fail "import start: $(ctl import start)"
 for _ in $(seq 60); do st=$(sql_q "SELECT state FROM emailpanel.import_jobs ORDER BY id DESC LIMIT 1"); [ "$st" = done ] || [ "$st" = failed ] && break; sleep 2; done
 [ "$st" = done ] || fail "import job: $st $(sql_q "SELECT error FROM emailpanel.import_jobs ORDER BY id DESC LIMIT 1")"
 [ -z "$(sql_q "SELECT secret FROM emailpanel.import_jobs ORDER BY id DESC LIMIT 1")" ] || fail "import password not wiped"
-[ "$(sql_q "SELECT copied > 0 FROM emailpanel.import_jobs ORDER BY id DESC LIMIT 1")" = 1 ] || fail "import copied nothing"
+[ "$(sql_q "SELECT copied > 0 FROM emailpanel.import_jobs ORDER BY id DESC LIMIT 1")" = 1 ] || fail "import copied nothing: $(sql_q "SELECT total, copied, folders, error FROM emailpanel.import_jobs ORDER BY id DESC LIMIT 1")"
 echo "import ok"
 # updates from the panel (D-08): status answers, a request is left for the host job
 ctl update status | grep -q '"current"' || fail "update status: $(ctl update status)"
