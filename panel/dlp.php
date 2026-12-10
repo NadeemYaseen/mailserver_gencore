@@ -93,7 +93,7 @@ function dlp_form_detectors(array $p): array {
     return $dets;
 }
 
-$tab = in_array($_GET['tab'] ?? '', ['rules', 'incidents', 'test', 'text', 'attach'], true) ? $_GET['tab'] : 'rules';
+$tab = in_array($_GET['tab'] ?? '', ['rules', 'held', 'incidents', 'test', 'text', 'attach'], true) ? $_GET['tab'] : 'rules';
 $test = null;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -106,7 +106,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($name === '') throw new RuntimeException('Give the rule a name.');
             $scope = strtolower(trim((string)($_POST['scope'] ?? '*'))) ?: '*';
             if ($scope !== '*' && !preg_match('/^(@[a-z0-9.-]+|[a-z0-9._%+=-]+@[a-z0-9.-]+)$/', $scope)) throw new RuntimeException('"Applies to" must be *, @domain or one address.');
-            $row = [$name, !empty($_POST['enabled']) ? 1 : 0, ($_POST['mode'] ?? '') === 'block' ? 'block' : 'monitor',
+            $row = [$name, !empty($_POST['enabled']) ? 1 : 0, in_array($_POST['mode'] ?? '', ['block', 'hold'], true) ? $_POST['mode'] : 'monitor',
                 in_array($_POST['direction'] ?? '', ['out', 'in', 'both'], true) ? $_POST['direction'] : 'out', $scope,
                 !empty($_POST['external_only']) ? 1 : 0, ($_POST['match'] ?? 'any') === 'all' ? 0 : 1, json_encode(dlp_form_detectors($_POST))];
             if ($id) {
@@ -143,6 +143,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             audit('dlp-mailtext', SITE_HOST, $vals, 'ok', 'Disclaimer and external tag saved');
             flash('success', 'Saved. The mail server uses it within a minute.');
             header('Location: dlp.php?tab=text'); exit;
+        } elseif ($act === 'hold-release' || $act === 'hold-reject') {
+            $hid = (int)($_POST['id'] ?? 0);
+            $r = controller_json('dlp', [$act, (string)$hid, current_user()]);
+            if (empty($r['ok'])) throw new RuntimeException('Could not ' . ($act === 'hold-release' ? 'send' : 'refuse') . ' it: ' . (string)($r['error'] ?? 'unknown error'));
+            audit('dlp-' . $act, (string)$hid, ['id' => $hid], 'ok', $act === 'hold-release' ? 'Held message approved and sent' : 'Held message refused');
+            flash('success', $act === 'hold-release' ? 'Approved: the message is on its way and the sender is told.' : 'Refused: the message was removed and the sender is told.');
+            header('Location: dlp.php?tab=held'); exit;
+        } elseif ($act === 'hold-days') {
+            $d = max(1, min(30, (int)($_POST['days'] ?? 3)));
+            ep_setting_set('dlp_hold_days', (string)$d);
+            audit('dlp-hold-days', SITE_HOST, ['days' => $d], 'ok', 'Held messages refused after ' . $d . ' days');
+            flash('success', 'Saved.');
+            header('Location: dlp.php?tab=held'); exit;
         } elseif ($act === 'attach') {
             $exts = array_values(array_unique(array_filter(array_map(fn($v) => strtolower(ltrim(trim($v), '.')), preg_split('/[\s,;]+/', (string)($_POST['attach_block'] ?? ''))), fn($v) => preg_match('/^[a-z0-9]{1,15}$/', $v))));
             $vals = ['attach_on' => !empty($_POST['attach_on']) ? '1' : '0', 'attach_dir' => ($_POST['attach_dir'] ?? '') === 'both' ? 'both' : 'in',
@@ -201,6 +214,7 @@ if (($_GET['export'] ?? '') === 'csv') {
 try {
     $rules = ep_db()->query('SELECT * FROM dlp_rules ORDER BY id')->fetchAll();
     $stats = ep_db()->query('SELECT COUNT(*) n, SUM(mode = "block") b, SUM(reviewed = 0) open FROM dlp_incidents WHERE ts >= UNIX_TIMESTAMP() - 7 * 86400')->fetch();
+    try { $stats['held'] = (int)ep_db()->query("SELECT COUNT(*) FROM dlp_holds WHERE state = 'held'")->fetchColumn(); } catch (PDOException $e) { $stats['held'] = 0; }
 } catch (PDOException $e) { $rules = null; $stats = []; }
 $edit = null;
 if ($rules !== null && isset($_GET['edit'])) { foreach ($rules as $r) if ((int)$r['id'] === (int)$_GET['edit']) $edit = $r; if ($_GET['edit'] === 'new') $edit = ['id' => 0, 'name' => '', 'enabled' => 1, 'mode' => 'monitor', 'direction' => 'out', 'scope' => '*', 'external_only' => 1, 'match_any' => 1, 'detectors' => '[]']; }
@@ -216,7 +230,7 @@ layout_start('Data protection', 'dlp', ['crumbs' => [['Mail flow', null]],
   <div class="card kpi"><div class="l">Not reviewed</div><div class="v"><?= (int)($stats['open'] ?? 0) ?></div><div class="s">last 7 days</div></div>
 </div>
 <div class="tabs mt-3" role="tablist">
-  <?php foreach (['rules' => 'Rules', 'incidents' => 'Incidents', 'test' => 'Test a message', 'text' => 'Disclaimer & tag', 'attach' => 'Attachments'] as $k => $l): ?><a role="tab" class="tab<?= $tab === $k ? ' on' : '' ?>" href="dlp.php?tab=<?= $k ?>" <?= $tab === $k ? 'aria-selected="true"' : '' ?>><?= h($l) ?></a><?php endforeach; ?>
+  <?php foreach (['rules' => 'Rules', 'held' => 'Held' . (!empty($stats['held']) ? ' (' . (int)$stats['held'] . ')' : ''), 'incidents' => 'Incidents', 'test' => 'Test a message', 'text' => 'Disclaimer & tag', 'attach' => 'Attachments'] as $k => $l): ?><a role="tab" class="tab<?= $tab === $k ? ' on' : '' ?>" href="dlp.php?tab=<?= $k ?>" <?= $tab === $k ? 'aria-selected="true"' : '' ?>><?= h($l) ?></a><?php endforeach; ?>
 </div>
 
 <?php if ($tab === 'rules'): ?>
@@ -225,7 +239,7 @@ layout_start('Data protection', 'dlp', ['crumbs' => [['Mail flow', null]],
   <h3><?= $edit['id'] ? 'Edit rule' : 'New rule' ?></h3>
   <div class="grid g-2e">
     <div class="field"><label for="rn">Name</label><input id="rn" name="name" required maxlength="120" value="<?= h($edit['name']) ?>" placeholder="Patient data sent outside"></div>
-    <div class="field"><label for="rm">When it matches</label><select id="rm" name="mode"><option value="monitor" <?= $edit['mode'] === 'monitor' ? 'selected' : '' ?>>Monitor: record it, deliver the message</option><option value="block" <?= $edit['mode'] === 'block' ? 'selected' : '' ?>>Block: refuse the message, the sender is told</option></select></div>
+    <div class="field"><label for="rm">When it matches</label><select id="rm" name="mode"><option value="monitor" <?= $edit['mode'] === 'monitor' ? 'selected' : '' ?>>Monitor: record it, deliver the message</option><option value="hold" <?= $edit['mode'] === 'hold' ? 'selected' : '' ?>>Hold: an administrator approves or refuses it</option><option value="block" <?= $edit['mode'] === 'block' ? 'selected' : '' ?>>Block: refuse the message, the sender is told</option></select></div>
   </div>
   <div class="grid g-2e mt-2">
     <div class="field"><label for="rd">Mail</label><select id="rd" name="direction"><?php foreach (['out' => 'Sent by our users', 'in' => 'Arriving from outside', 'both' => 'Both'] as $v => $l): ?><option value="<?= $v ?>" <?= $edit['direction'] === $v ? 'selected' : '' ?>><?= $l ?></option><?php endforeach; ?></select></div>
@@ -256,7 +270,7 @@ layout_start('Data protection', 'dlp', ['crumbs' => [['Mail flow', null]],
   <?php foreach ($rules as $r): $ds = json_decode($r['detectors'], true) ?: []; ?>
     <tr class="<?= $r['enabled'] ? '' : 'muted' ?>"><td><b><?= h($r['name']) ?></b><div class="note"><?= ['out' => 'sent mail', 'in' => 'arriving mail', 'both' => 'all mail'][$r['direction']] ?>, <?= $r['scope'] === '*' ? 'everyone' : h($r['scope']) ?><?= $r['external_only'] ? ', outside recipients' : '' ?></div></td>
       <td class="small"><?= h(implode($r['match_any'] ? ' or ' : ' and ', array_map(fn($d) => (DLP_DETECTORS[$d['t']][0] ?? $d['t']) . (!empty($d['n']) && $d['n'] > 1 ? ' (' . $d['n'] . '+)' : ''), $ds))) ?></td>
-      <td><?= !$r['enabled'] ? pill('off', 'n') : ($r['mode'] === 'block' ? pill('block', 'b') : pill('monitor', 'i')) ?></td>
+      <td><?= !$r['enabled'] ? pill('off', 'n') : ($r['mode'] === 'block' ? pill('block', 'b') : ($r['mode'] === 'hold' ? pill('hold', 'w') : pill('monitor', 'i'))) ?></td>
       <td><?= (int)$r['hits'] ?><div class="note"><?= $r['last_hit'] ? h(ago2((int)$r['last_hit'])) : '' ?></div></td>
       <td class="actions-cell"><a class="btn btn-xs btn-ghost" href="dlp.php?edit=<?= (int)$r['id'] ?>">Edit</a>
         <form method="post" style="display:inline"><?= csrf_field() ?><input type="hidden" name="action" value="toggle"><input type="hidden" name="id" value="<?= (int)$r['id'] ?>"><button class="btn btn-xs btn-ghost" type="submit"><?= $r['enabled'] ? 'Turn off' : 'Turn on' ?></button></form>
@@ -264,6 +278,34 @@ layout_start('Data protection', 'dlp', ['crumbs' => [['Mail flow', null]],
   <?php endforeach; ?></tbody></table></div>
   <details class="mt-2"><summary class="small">Add a ready-made rule</summary><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px"><?php foreach (DLP_STARTERS as $k => [$l]): ?><form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="starter"><input type="hidden" name="k" value="<?= h($k) ?>"><button class="btn btn-xs" type="submit">+ <?= h($l) ?></button></form><?php endforeach; ?></div></details>
   <?php endif; ?></div>
+<?php endif; ?>
+
+<?php elseif ($tab === 'held'):
+    $show = null;
+    if (isset($_GET['show'])) { $show = controller_json('dlp', ['hold-show', (string)(int)$_GET['show']]); audit('dlp-hold-show', (string)(int)$_GET['show'], [], 'ok', 'Held message opened'); }
+    try { $holds = ep_db()->query("SELECT * FROM dlp_holds ORDER BY state = 'held' DESC, id DESC LIMIT 200")->fetchAll(); } catch (PDOException $e) { $holds = null; } ?>
+<?php if ($holds === null): ?><div class="alert alert-danger mt-3">The table for held messages is missing: run the database migrations (0012).</div><?php else: ?>
+<?php if ($show !== null): ?>
+<div class="card mt-3"><h3>Held message<span class="grow"></span><a class="btn btn-xs" href="dlp.php?tab=held">Close</a></h3>
+  <?php if (empty($show['ok'])): ?><div class="alert alert-warning small"><?= h((string)($show['error'] ?? 'Could not open it.')) ?></div>
+  <?php else: ?><pre style="white-space:pre-wrap;font-size:12.5px;max-height:480px;overflow:auto;padding:12px;border:1px solid var(--tblr-border-color);border-radius:8px"><?= h((string)$show['text']) ?></pre><?php if (!empty($show['truncated'])): ?><p class="note">Only the first 60 KB is shown.</p><?php endif; ?><?php endif; ?>
+</div>
+<?php endif; ?>
+<div class="card mt-3"><h3>Waiting for approval</h3>
+  <p class="small">Messages a rule in <b>hold</b> mode stopped. They wait on the mail server until someone here approves them (they are sent, still signed) or refuses them. The sender gets a note either way.</p>
+  <div class="tablewrap"><table class="t"><thead><tr><th>When</th><th>From → to</th><th>Rule</th><th>State</th><th></th></tr></thead><tbody>
+  <?php foreach ($holds as $x): ?>
+    <tr class="<?= $x['state'] === 'held' ? '' : 'muted' ?>"><td class="small"><?= h(date('d M H:i', (int)$x['ts'])) ?></td>
+      <td class="small"><?= h($x['sender']) ?> → <?= h(mb_strimwidth((string)$x['rcpts'], 0, 80, '…')) ?><div class="note"><?= h($x['subject']) ?> · <?= h(fmt_size((int)$x['size'])) ?></div></td>
+      <td class="small"><?= h($x['rule_name']) ?></td>
+      <td><?= $x['state'] === 'held' ? pill('waiting', 'w') : ($x['state'] === 'released' ? pill('sent', 'ok') : pill($x['state'], 'n')) ?><?php if ($x['acted_by']): ?><div class="note"><?= h($x['acted_by']) ?>, <?= h(ago2((int)$x['acted_ts'])) ?></div><?php endif; ?></td>
+      <td class="actions-cell"><?php if ($x['state'] === 'held'): ?><a class="btn btn-xs btn-ghost" href="dlp.php?tab=held&amp;show=<?= (int)$x['id'] ?>">View</a>
+        <form method="post" style="display:inline"><?= csrf_field() ?><input type="hidden" name="action" value="hold-release"><input type="hidden" name="id" value="<?= (int)$x['id'] ?>"><button class="btn btn-xs" type="submit" data-confirm="Send this message to <?= h(mb_strimwidth((string)$x['rcpts'], 0, 80, '…')) ?>?">Approve</button></form>
+        <form method="post" style="display:inline"><?= csrf_field() ?><input type="hidden" name="action" value="hold-reject"><input type="hidden" name="id" value="<?= (int)$x['id'] ?>"><button class="btn btn-xs btn-danger-ghost" type="submit" data-confirm="Refuse and remove this message? The sender is told.">Refuse</button></form><?php endif; ?></td></tr>
+  <?php endforeach; ?>
+  <?php if (!$holds): ?><tr><td colspan="5" class="text-muted">Nothing is waiting. Set a rule to "Hold" to have messages approved before they leave.</td></tr><?php endif; ?></tbody></table></div>
+  <form method="post" class="mt-2 small"><?= csrf_field() ?><input type="hidden" name="action" value="hold-days">Refuse messages nobody decides on after <input name="days" type="number" min="1" max="30" value="<?= (int)ep_setting('dlp_hold_days', '3') ?>" style="width:70px;padding:2px 6px"> days <button class="btn btn-xs" type="submit">Save</button></form>
+</div>
 <?php endif; ?>
 
 <?php elseif ($tab === 'incidents'):
@@ -278,7 +320,7 @@ layout_start('Data protection', 'dlp', ['crumbs' => [['Mail flow', null]],
   <div class="tablewrap"><table class="t"><thead><tr><th>When</th><th>Rule</th><th>From → to</th><th>Found</th><th></th></tr></thead><tbody>
   <?php foreach ($inc as $i): $ms = json_decode($i['matches'], true) ?: []; ?>
     <tr class="<?= $i['reviewed'] ? 'muted' : '' ?>"><td class="small"><?= h(date('d M H:i', (int)$i['ts'])) ?></td>
-      <td><?= h($i['rule_name']) ?><div><?= $i['mode'] === 'block' ? pill('blocked', 'b') : ($i['mode'] === 'junk' ? pill('to Junk', 'w') : pill('recorded', 'i')) ?></div></td>
+      <td><?= h($i['rule_name']) ?><div><?= $i['mode'] === 'block' ? pill('blocked', 'b') : ($i['mode'] === 'junk' ? pill('to Junk', 'w') : ($i['mode'] === 'hold' ? pill('held', 'w') : pill('recorded', 'i'))) ?></div></td>
       <td class="small"><?= h($i['sender']) ?> → <?= h(mb_strimwidth($i['rcpts'], 0, 80, '…')) ?><div class="note"><?= h($i['subject']) ?></div></td>
       <td class="small"><?php foreach ($ms as $m): ?><div><b><?= h(DLP_DETECTORS[$m['t'] ?? '']['0'] ?? DLP_FOUND_LABELS[$m['t'] ?? ''] ?? ($m['t'] ?? '')) ?></b> ×<?= (int)($m['count'] ?? 0) ?> <span class="mono note"><?= h(implode(', ', (array)($m['sample'] ?? []))) ?></span></div><?php endforeach; ?></td>
       <td class="actions-cell"><form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="reviewed"><input type="hidden" name="id" value="<?= (int)$i['id'] ?>"><?php if ($rf): ?><input type="hidden" name="rule" value="<?= $rf ?>"><?php endif; ?><button class="btn btn-xs btn-ghost" type="submit"><?= $i['reviewed'] ? 'Reopen' : 'Reviewed' ?></button></form></td></tr>
@@ -330,7 +372,7 @@ layout_start('Data protection', 'dlp', ['crumbs' => [['Mail flow', null]],
   <div class="actions"><button class="btn p" type="submit">Check</button></div>
 </form>
 <?php if ($test): $r = $test['r']; ?>
-<div class="card mt-3"><h3>Result<span class="grow"></span><?= empty($r['ok']) ? pill('not checked', 'w') : (empty($r['active']) ? pill('filter not on', 'w') : (!empty($r['blocked']) ? pill('would be blocked', 'b') : (!empty($r['rules']) ? pill('would be recorded', 'i') : pill('no rule matches', 'ok')))) ?></h3>
+<div class="card mt-3"><h3>Result<span class="grow"></span><?= empty($r['ok']) ? pill('not checked', 'w') : (empty($r['active']) ? pill('filter not on', 'w') : (!empty($r['blocked']) ? pill('would be blocked', 'b') : (!empty($r['held']) ? pill('would be held', 'w') : (!empty($r['rules']) ? pill('would be recorded', 'i') : pill('no rule matches', 'ok'))))) ?></h3>
   <?php if (empty($r['ok'])): ?><div class="alert alert-warning small">The mail server could not check it: <?= h((string)($r['error'] ?? 'unknown error')) ?></div>
   <?php elseif (empty($r['active'])): ?><div class="alert alert-warning small">Data protection is not switched on in this server's spam filter yet (Rspamd plugin gencore_dlp). The highlights below show what the rules would find.</div>
   <?php else: ?><p class="small">Rules that matched: <b><?= h(implode(', ', $r['rules']) ?: 'none') ?></b><?= !empty($r['message']) ? ' · the sender would see: <span class="mono">' . h($r['message']) . '</span>' : '' ?></p><?php endif; ?>

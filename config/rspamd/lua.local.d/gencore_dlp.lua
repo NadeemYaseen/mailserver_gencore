@@ -8,7 +8,8 @@
 --    {"t":"words","n":2,"w":["diagnosis","mrn"]},{"t":"regex","n":1,"re":"MRN-[0-9]{6}"},{"t":"ext","x":["xlsx","csv"]}]}
 -- out = sent by a signed-in user, in = everything else. ext = only when a recipient is outside this server.
 -- any = 1: one detector reaching its count is enough; 0: all of them must.
--- A matching rule adds GENCORE_DLP (monitor, score 0) or refuses the message (block: 5.7.1 with the rule's name),
+-- A matching rule adds GENCORE_DLP (monitor, score 0), refuses the message (block: 5.7.1 with the rule's name) or
+-- holds it in Postfix's hold queue for an administrator to approve (hold: GENCORE_DLP_HOLD; panel -> Held),
 -- and reports an incident (masked samples only) to Redis gcdlp:new, which gencore-dlp moves to the panel.
 
 local rspamd_logger = require "rspamd_logger"
@@ -234,15 +235,23 @@ local function dlp_cb(task)
   end
   if #hits == 0 then return end
 
-  local names, block = {}, nil
+  local names, block, hold = {}, nil, nil
   for _, h in ipairs(hits) do
     table.insert(names, tostring(h.rule.name or h.rule.id))
     if h.rule.mode == 'block' and not block then block = h.rule end
+    if h.rule.mode == 'hold' and not hold then hold = h.rule end
   end
+  local mode = block and 'block' or (hold and 'hold' or 'monitor')
   if block then
     task:insert_result('GENCORE_DLP_BLOCK', 1.0, names)
     task:set_pre_result('reject', string.format('5.7.1 Message blocked by the mail policy "%s". Contact your administrator.',
       tostring(block.name or block.id)), N)
+  elseif hold then
+    -- the custom action "quarantine" (actions.conf) makes the milter put the message in Postfix's hold queue; 'least'
+    -- lets the other filters (DKIM signing) run, so an approved message leaves signed and is not scanned again
+    task:insert_result('GENCORE_DLP_HOLD', 1.0, names)
+    task:set_pre_result({ action = 'quarantine', module = N, flags = 'least',
+      message = string.format('Held for approval by the mail policy "%s"', tostring(hold.name or hold.id)) })
   else
     task:insert_result('GENCORE_DLP', 1.0, names)
   end
@@ -250,7 +259,7 @@ local function dlp_cb(task)
   if redis_params then
     for _, h in ipairs(hits) do
       local inc = ucl.to_format({
-        ts = os.time(), rule_id = h.rule.id, rule_name = h.rule.name, mode = (block and 'block' or 'monitor'),
+        ts = os.time(), rule_id = h.rule.id, rule_name = h.rule.name, mode = mode, qid = task:get_queue_id() or '',
         dir = dir, sender = sender, rcpts = table.concat(rcpts, ','), subject = (task:get_subject() or ''):sub(1, 250),
         matches = h.detail, uid = task:get_uid(), size = task:get_size(),
       }, 'json-compact')
@@ -259,7 +268,7 @@ local function dlp_cb(task)
       end, 'LPUSH', { 'gcdlp:new', inc })
     end
   end
-  rspamd_logger.infox(task, '%s: %s matched rule(s) %s', N, block and 'blocked;' or 'monitor;', table.concat(names, ', '))
+  rspamd_logger.infox(task, '%s: %s; matched rule(s) %s', N, mode, table.concat(names, ', '))
 end
 
 local id = rspamd_config:register_symbol({
@@ -267,5 +276,7 @@ local id = rspamd_config:register_symbol({
 })
 rspamd_config:register_symbol({ name = 'GENCORE_DLP', type = 'virtual', parent = id, score = 0.0,
   group = 'gencore', description = 'Matched a data loss prevention rule (monitor)' })
+rspamd_config:register_symbol({ name = 'GENCORE_DLP_HOLD', type = 'virtual', parent = id, score = 0.0,
+  group = 'gencore', description = 'Held for approval by a data loss prevention rule' })
 rspamd_config:register_symbol({ name = 'GENCORE_DLP_BLOCK', type = 'virtual', parent = id, score = 0.0,
   group = 'gencore', description = 'Blocked by a data loss prevention rule' })

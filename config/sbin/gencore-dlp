@@ -7,6 +7,12 @@
                                            an alert for blocked messages; incidents older than dlp_keep_days go
   gencore-dlp test SENDER RCPT B64         scan a test message (base64) as if SENDER (signed in) sent it to RCPT;
                                            prints the rules that matched and the verdict (panel "Test a message")
+  gencore-dlp hold-show ID                 headers and text of a message held for approval (C-04)
+  gencore-dlp hold-release ID WHO          approve: Postfix delivers it from the hold queue (postsuper -H)
+  gencore-dlp hold-reject ID WHO           refuse: removed from the hold queue (postsuper -d), the sender is told
+
+Held messages wait in Postfix's hold queue; run records them in emailpanel.dlp_holds, tells the sender, alerts the
+admins, and refuses those not decided within dlp_hold_days (default 3).
 """
 import base64
 import json
@@ -16,7 +22,7 @@ import subprocess
 import sys
 import time
 
-from gencore_site import db_connect
+from gencore_site import db_connect, SITE
 
 DOCKER = os.path.exists("/run/gencore-project") and os.path.getsize("/run/gencore-project") > 0
 ADDR_RE = re.compile(r"^[a-z0-9._%+=-]{1,64}@[a-z0-9.-]{1,253}$")
@@ -33,6 +39,80 @@ def redis(*args):
     if r.returncode:
         raise RuntimeError("redis-cli failed: " + r.stderr.decode(errors="replace").strip()[:200])
     return r.stdout.decode(errors="replace")
+
+
+QID_RE = re.compile(r"^[0-9A-Za-z]{6,32}$")
+
+
+def postfix(*cmd, inp=None):
+    full = ["gencore-in", "postfix", *cmd] if DOCKER else list(cmd)
+    r = subprocess.run(full, input=inp, capture_output=True, timeout=60)
+    return r.returncode, r.stdout.decode(errors="replace"), r.stderr.decode(errors="replace")
+
+
+def in_hold(qid):
+    """True if Postfix still has qid in its hold queue."""
+    code, out_, _ = postfix("postqueue", "-j")
+    for line in out_.splitlines():
+        try:
+            m = json.loads(line)
+        except ValueError:
+            continue
+        if m.get("queue_id") == qid:
+            return m.get("queue_name") == "hold"
+    return False
+
+
+def notify(cur, rcpt, tpl, **values):
+    try:
+        from gencore_notice import send
+        cur.execute("SELECT 1 FROM vmail.mailbox WHERE username = %s AND active = 1", (rcpt,))
+        if cur.fetchone():    # only our own mailboxes get notices
+            send(cur, rcpt, tpl, **values)
+    except Exception as e:   # noqa: BLE001  (a notice must not stop the job)
+        print("dlp notice to %s: %s" % (rcpt, e), file=sys.stderr)
+
+
+def hold_row(cur, hid):
+    cur.execute("SELECT id, qid, sender, rcpts, subject, rule_name, state, ts FROM dlp_holds WHERE id = %s", (hid,))
+    return cur.fetchone()
+
+
+def hold_act(hid, who, approve, why=""):
+    conn = db_connect("emailpanel", autocommit=True)
+    with conn.cursor() as cur:
+        r = hold_row(cur, hid)
+        if not r:
+            out({"ok": False, "error": "no such held message"})
+        _, qid, sender, rcpts, subject, rule, state, _ts = r
+        if state != "held":
+            out({"ok": False, "error": "already %s" % state})
+        if not QID_RE.match(qid) or not in_hold(qid):
+            cur.execute("UPDATE dlp_holds SET state = 'gone', acted_by = %s, acted_ts = %s WHERE id = %s", (who[:255], int(time.time()), hid))
+            out({"ok": False, "error": "the mail server no longer has this message (removed from its queue)"})
+        code, _o, err = postfix("postsuper", "-H" if approve else "-d", qid)
+        if code:
+            out({"ok": False, "error": (err.strip() or "postsuper failed")[:300]})
+        if approve:
+            postfix("postqueue", "-i", qid)    # deliver now, not at the next queue run
+        state = "released" if approve else ("expired" if why else "rejected")
+        cur.execute("UPDATE dlp_holds SET state = %s, acted_by = %s, acted_ts = %s, note = %s WHERE id = %s",
+                    (state, who[:255], int(time.time()), why[:255], hid))
+        notify(cur, sender, "dlp_released" if approve else "dlp_rejected", subject=subject or "(no subject)",
+               rcpts=rcpts, rule=rule, reason=why or "An administrator did not approve it.", host=SITE["HOSTNAME"])
+    return {"ok": True, "state": state}
+
+
+def hold_show(hid):
+    conn = db_connect("emailpanel", autocommit=True)
+    with conn.cursor() as cur:
+        r = hold_row(cur, hid)
+    if not r or not QID_RE.match(r[1]):
+        out({"ok": False, "error": "no such held message"})
+    code, text, err = postfix("postcat", "-bh", "-q", r[1])
+    if code:
+        out({"ok": False, "error": "the mail server no longer has this message"})
+    out({"ok": True, "text": text[:60000], "truncated": len(text) > 60000})
 
 
 def run():
@@ -58,6 +138,21 @@ def run():
                          str(i.get("rcpts") or "")[:4000], str(i.get("subject") or "")[:255], json.dumps(matches)[:4000],
                          str(i.get("uid") or "")[:64], int(i.get("size") or 0)))
             cur.execute("UPDATE dlp_rules SET hits = hits + 1, last_hit = %s WHERE id = %s", (int(time.time()), int(i.get("rule_id") or 0)))
+            qid = str(i.get("qid") or "")
+            if i.get("mode") == "hold" and QID_RE.match(qid):
+                cur.execute("INSERT IGNORE INTO dlp_holds (ts, qid, uid, rule_id, rule_name, sender, rcpts, subject, size) "
+                            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                            (int(i.get("ts") or time.time()), qid, str(i.get("uid") or "")[:64], int(i.get("rule_id") or 0),
+                             str(i.get("rule_name") or "")[:120], str(i.get("sender") or "")[:255], str(i.get("rcpts") or "")[:4000],
+                             str(i.get("subject") or "")[:255], int(i.get("size") or 0)))
+                if cur.rowcount:    # once per message, however many rules matched
+                    cur.execute("INSERT INTO events (ts, kind, dedupe, severity, title, body) VALUES (%s, 'dlp', %s, 'medium', %s, %s)",
+                                (int(time.time()), ("dlp-hold:%s" % qid)[:190],
+                                 "Message waiting for approval (policy \"%s\")" % str(i.get("rule_name") or "")[:100],
+                                 "From %s to %s, subject \"%s\". Approve or refuse it: panel -> Data protection -> Held."
+                                 % (i.get("sender"), str(i.get("rcpts"))[:300], str(i.get("subject"))[:120])))
+                    notify(cur, str(i.get("sender") or "").lower(), "dlp_held", subject=str(i.get("subject") or "(no subject)"),
+                           rcpts=str(i.get("rcpts") or ""), rule=str(i.get("rule_name") or ""))
             if i.get("mode") == "block" and int(i.get("rule_id") or 0):   # not for every refused attachment
                 blocked += 1
                 cur.execute("INSERT INTO events (ts, kind, dedupe, severity, title, body) VALUES (%s, 'dlp', %s, 'medium', %s, %s)",
@@ -69,6 +164,16 @@ def run():
         r = cur.fetchone()
         keep = int(r[0]) if r and str(r[0]).isdigit() else 180
         cur.execute("DELETE FROM dlp_incidents WHERE ts < %s", (int(time.time()) - keep * 86400,))
+        cur.execute("SELECT v FROM settings WHERE k = 'dlp_hold_days'")
+        r = cur.fetchone()
+        days = int(r[0]) if r and str(r[0]).isdigit() and int(r[0]) > 0 else 3
+        cur.execute("SELECT id FROM dlp_holds WHERE state = 'held' AND ts < %s", (int(time.time()) - days * 86400,))
+        old = [x[0] for x in cur.fetchall()]
+    for hid in old:
+        try:
+            hold_act(hid, "gencore-dlp", False, "Nobody approved it within %d days." % days)
+        except SystemExit:
+            pass    # gone already: hold_act recorded it
     if n:
         print("dlp: %d incident(s), %d blocked" % (n, blocked))
     return 0
@@ -92,10 +197,10 @@ def test(sender, rcpt, b64):
         out({"ok": False, "error": (r.stderr or r.stdout).decode(errors="replace").strip()[:300] or "rspamc failed"})
     syms = res.get("symbols") or {}
     rules = []
-    for name in ("GENCORE_DLP_BLOCK", "GENCORE_DLP"):
+    for name in ("GENCORE_DLP_BLOCK", "GENCORE_DLP_HOLD", "GENCORE_DLP"):
         if name in syms:
             rules += syms[name].get("options") or []
-    out({"ok": True, "action": res.get("action"), "blocked": "GENCORE_DLP_BLOCK" in syms, "rules": rules,
+    out({"ok": True, "action": res.get("action"), "blocked": "GENCORE_DLP_BLOCK" in syms, "held": "GENCORE_DLP_HOLD" in syms, "rules": rules,
          "message": (res.get("messages") or {}).get("smtp_message", ""),
          "active": DOCKER or os.path.exists("/etc/rspamd/lua.local.d/gencore_dlp.lua")})
 
@@ -106,5 +211,9 @@ if __name__ == "__main__":
         sys.exit(run())
     if len(a) == 4 and a[0] == "test":
         test(a[1].lower(), a[2].lower(), a[3])
+    if len(a) == 2 and a[0] == "hold-show" and a[1].isdigit():
+        hold_show(int(a[1]))
+    if len(a) == 3 and a[0] in ("hold-release", "hold-reject") and a[1].isdigit():
+        out(hold_act(int(a[1]), a[2], a[0] == "hold-release"))
     print(__doc__, file=sys.stderr)
     sys.exit(2)

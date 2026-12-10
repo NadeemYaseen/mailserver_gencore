@@ -18,6 +18,15 @@ const NOTICE_TEMPLATES = [
     'quarantine' => ['Mail held as spam (daily)', '{count} message(s) held as spam',
         "The mail server refused these messages as spam and kept a copy for {days} days:\n\n{list}\n\nIf one of them is mail you expected, open {brand} (https://{host}/app-next/), then Settings > Quarantine, and choose Deliver to inbox. Otherwise there is nothing to do: they are removed automatically.\n",
         ['count', 'days', 'list', 'brand', 'host']],
+    'dlp_held' => ["Message held for approval", "Your message is waiting for approval",
+        "Your message \"{subject}\" to {rcpts} matched the mail policy \"{rule}\", so it is waiting for an administrator to approve it before it is sent.\n\nYou will get another note when it is sent or refused. Nothing else is needed from you.\n\n{brand}\n",
+        ['subject', 'rcpts', 'rule', 'brand', 'host']],
+    'dlp_released' => ["Held message approved", "Your message was approved and sent",
+        "Your message \"{subject}\" to {rcpts} was approved by an administrator and has been sent.\n\n{brand}\n",
+        ['subject', 'rcpts', 'rule', 'brand', 'host']],
+    'dlp_rejected' => ["Held message refused", "Your message was not sent",
+        "Your message \"{subject}\" to {rcpts} was held by the mail policy \"{rule}\" and has not been sent. {reason}\n\nIf it has to go out, talk to your administrator.\n\n{brand}\n",
+        ['subject', 'rcpts', 'rule', 'reason', 'brand', 'host']],
 ];
 const LOGO_MAX = 150 * 1024;
 

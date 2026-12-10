@@ -363,6 +363,39 @@ grep -q 'GENCORE_ATTACH_BLOCK.*invoice.exe' <<<"$r" || fail "attachment policy m
 r=$(att_mail setup.exe exe | "${DC[@]}" exec -T rspamd rspamc --user "$USER1" --from "$USER1" --rcpt x@outside.example --ip 172.30.0.20)
 grep -q GENCORE_ATTACH <<<"$r" && fail "attachment policy checked outgoing mail by default"
 echo "attachments ok"
+# hold for approval (C-04): a matching message waits in Postfix's hold queue until it is approved or refused
+sql_q "INSERT INTO emailpanel.dlp_rules (name, mode, direction, scope, external_only, match_any, detectors, created) VALUES
+  ('smoke hold', 'hold', 'out', '*', 1, 1, '[{\"t\":\"card\",\"n\":1}]', UNIX_TIMESTAMP())" >/dev/null
+sync_maps
+for _ in $(seq 30); do r=$(dscan "card 4111 1111 1111 1111"); grep -q GENCORE_DLP_HOLD <<<"$r" && break; sleep 5; done
+grep -q GENCORE_DLP_HOLD <<<"$r" || fail "DLP hold rule not active: $(grep -E 'Action|GENCORE' <<<"$r")"
+hold_send() { python3 - "$USER1" "$PASS" "$1" <<'EOF2'
+import smtplib, ssl, sys
+u1, pw, subj = sys.argv[1:]
+ctx = ssl.create_default_context(); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
+with smtplib.SMTP("127.0.0.1", 587, timeout=30) as s:
+    s.starttls(context=ctx); s.login(u1, pw)
+    s.sendmail(u1, ["bob@example.net"], "From: %s\r\nTo: bob@example.net\r\nSubject: %s\r\n\r\ncard 4111 1111 1111 1111\r\n" % (u1, subj))
+EOF2
+}
+dlprun() { "${DC[@]}" exec -T controller bash -c 'export GENCORE_DB_HOST=mariadb GENCORE_DB_USER=gencore_maint GENCORE_DB_PASSWORD=$DB_PASS_MAINT GENCORE_REDIS_HOST=redis; gencore-dlp run' >/dev/null; }
+hold_id() { sql_q "SELECT id FROM emailpanel.dlp_holds WHERE subject = '$1' AND state = 'held'"; }
+hold_send "hold one" || fail "submission of a message to hold"
+hold_send "hold two" || fail "submission of a message to hold"
+for _ in $(seq 30); do dlprun; [ -n "$(hold_id 'hold two')" ] && [ -n "$(hold_id 'hold one')" ] && break; sleep 2; done
+H1=$(hold_id 'hold one'); H2=$(hold_id 'hold two')
+[ -n "$H1" ] && [ -n "$H2" ] || fail "held messages not recorded: $(sql_q 'SELECT id, qid, subject, state FROM emailpanel.dlp_holds')"
+Q1=$(sql_q "SELECT qid FROM emailpanel.dlp_holds WHERE id = $H1")
+"${DC[@]}" exec -T postfix postqueue -j | grep "\"queue_id\": *\"$Q1\"" | grep -q '"queue_name": *"hold"' || fail "message $Q1 is not in Postfix's hold queue: $("${DC[@]}" exec -T postfix postqueue -j | head -c 600)"
+ctl dlp hold-show "$H1" | grep -q '4111' || fail "hold-show"
+ctl dlp hold-reject "$H1" smoke | grep -q '"state": *"rejected"' || fail "hold-reject: $(ctl dlp hold-reject "$H1" smoke)"
+"${DC[@]}" exec -T postfix postqueue -j | grep -q "\"queue_id\": *\"$Q1\"" && fail "refused message still queued"
+ctl dlp hold-release "$H2" smoke | grep -q '"state": *"released"' || fail "hold-release: $(ctl dlp hold-release "$H2" smoke)"
+Q2=$(sql_q "SELECT qid FROM emailpanel.dlp_holds WHERE id = $H2")
+"${DC[@]}" exec -T postfix postqueue -j | grep "\"queue_id\": *\"$Q2\"" | grep -q '"queue_name": *"hold"' && fail "approved message still on hold"
+"${DC[@]}" exec -T postfix postsuper -d "$Q2" >/dev/null 2>&1 || true    # it cannot reach example.net from CI
+sql_q "DELETE FROM emailpanel.dlp_rules" >/dev/null; sync_maps
+echo "dlp hold ok"
 # mailbox import (M-09): copy USER1's mail over IMAP into USER2 through the panel's job table and the controller
 sql_q "INSERT INTO emailpanel.import_jobs (mailbox, src_host, src_port, src_tls, src_verify, src_user, auth, secret, folders, error, created)
   VALUES ('$USER2', '$HOST', 993, 'imaps', 0, '$USER1', 'password', '$PASS', '', '', UNIX_TIMESTAMP())" >/dev/null
