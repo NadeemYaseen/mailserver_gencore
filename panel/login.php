@@ -53,9 +53,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $error = 'Too many failed attempts. Sign-in is locked for ' . ceil($left / 60) . ' minutes.';
         } else {
             $st = db()->prepare('SELECT username, password FROM admin WHERE username = ? AND active = 1'); $st->execute([$email]); $adm = $st->fetch();
-            if (!$adm) { $st = db()->prepare('SELECT username, password FROM mailbox WHERE username = ? AND isglobaladmin = 1 AND active = 1'); $st->execute([$email]); $adm = $st->fetch(); }
-            if ($adm && verify_password($pass, $adm['password'])) {
-                if (password_needs_upgrade($adm['password'])) {   // F-09: old hash scheme -> ARGON2ID
+            if (!$adm) { $st = db()->prepare('SELECT username, password, auth_source FROM mailbox WHERE username = ? AND isglobaladmin = 1 AND active = 1'); $st->execute([$email]); $adm = $st->fetch(); }
+            $okpw = $adm && (($adm['auth_source'] ?? '') === 'ldap' ? imap_password_ok($adm['username'], $pass) : verify_password($pass, $adm['password']));   // I-01
+            if ($okpw) {
+                if (($adm['auth_source'] ?? '') !== 'ldap' && password_needs_upgrade($adm['password'])) {   // F-09: old hash scheme -> ARGON2ID
                     foreach (['admin', 'mailbox'] as $t) db()->prepare("UPDATE `$t` SET password = ? WHERE username = ? AND password = ?")->execute([hash_password($pass), $adm['username'], $adm['password']]);
                 }
                 session_regenerate_id(true);

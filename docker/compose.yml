@@ -67,6 +67,7 @@ services:
     volumes:
       - vmail:/var/vmail
       - dovecot-sockets:/var/spool/postfix/private
+      - dovecot-conf:/etc/dovecot/gencore.d:ro                 # directory sign-in (I-01), written by the controller
       - webmail-data:/var/lib/zcom-mail
       - vapid:/var/lib/gencore/vapid
       - certs:/etc/gencore/tls:ro
@@ -156,6 +157,7 @@ services:
       - controller-key:/etc/gencore/keys
       - logs:/var/log
       - maps:/var/lib/gencore/maps
+      - dovecot-conf:/etc/dovecot/gencore.d                    # gencore-ldap writes Dovecot's directory passdb here
       - exports:/var/lib/gencore/exports                      # archive exports (C-08), written by gencore-archive
       - vmail:/var/vmail
       - guard-conf:/etc/fail2ban/jail.d
@@ -202,6 +204,7 @@ volumes:
   vmail: {}
   postfix-spool: {}
   dovecot-sockets: {}
+  dovecot-conf: {}
   rspamd: {}
   unbound: {}
   maps: {}

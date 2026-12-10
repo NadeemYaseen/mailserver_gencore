@@ -8,6 +8,7 @@ require_auth();
 
 $u = strtolower(trim((string)($_GET['u'] ?? $_POST['u'] ?? '')));
 $m = valid_email($u) ? mb_row($u) : null;
+$dir = $m && ($m['auth_source'] ?? '') === 'ldap';   // I-01: password checked by the directory
 if (!$m) { flash('danger', 'Mailbox not found.'); header('Location: domains.php'); exit; }
 $d = $m['domain'];
 $GLOBALS['P2_DOMAIN'] = $d;
@@ -34,6 +35,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             break;
         case 'edit':
             $pass = (string)($_POST['password'] ?? '');
+            if ($pass !== '' && $dir) { flash('danger', 'This mailbox signs in with the directory password; change it in the directory.'); break; }
             if ($pass !== '' && ($pp = password_problem($u, $pass)) !== '') { flash('danger', $pp); break; }
             $ok = update_mailbox($u, trim((string)($_POST['name'] ?? '')), $pass !== '' ? $pass : null, max(0, (int)($_POST['quota_mb'] ?? 0)), (int)!empty($_POST['active']));
             flash($ok ? 'success' : 'danger', $ok ? 'Saved.' . ($pass !== '' ? ' Password changed.' : '') : 'Could not save.');
@@ -60,7 +62,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             break;
         case 'signout-all':
             // 1. optional new password (devices keep reconnecting with a saved password otherwise)
-            $pass = (string)($_POST['password'] ?? '');
+            $pass = $dir ? '' : (string)($_POST['password'] ?? '');
             if ($pass !== '' && ($pp = password_problem($u, $pass)) !== '') { flash('danger', $pp); break; }
             $done = [];
             if ($pass !== '') {
@@ -75,6 +77,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $z = tool_exec(['zmail-signout', $u]); $n = (int)($z['count'] ?? 0); $done[] = !empty($z['ok']) ? $n . ' GenCore Mail sign-in(s) ended' : 'could not end GenCore Mail sign-ins (' . ($z['error'] ?? '?') . ')';
             audit('signout-all', $u, ['password_changed' => $pass !== '', 'zmail_signins' => $n], 'ok', 'Signed out everywhere: ' . implode(', ', $done));
             flash('success', 'Signed out everywhere: ' . implode(', ', $done) . '.' . ($pass === '' ? ' Devices with the saved password will sign in again by themselves.' : ' Give the new password to the user.'));
+            break;
+        case 'auth-source':   // I-01: local password <-> directory (LDAP / AD) password
+            require_global();
+            if (empty($_POST['to_dir'])) {
+                $pass = (string)($_POST['password'] ?? '');
+                if (($pp = password_problem($u, $pass)) !== '') { flash('danger', 'Set a local password to switch back: ' . $pp); break; }
+                db()->prepare("UPDATE mailbox SET auth_source = '', password = ?, passwordlastchange = NOW(), modified = NOW() WHERE username = ?")->execute([hash_password($pass), $u]);
+                audit('mailbox-auth-local', $u, [], 'ok', 'Mailbox signs in with a local password again');
+                flash('success', 'The mailbox now uses the local password you set. Give it to the user.');
+            } else {
+                db()->prepare("UPDATE mailbox SET auth_source = 'ldap', password = '', modified = NOW() WHERE username = ?")->execute([$u]);
+                tool_exec(['kick', $u]);
+                audit('mailbox-auth-directory', $u, [], 'ok', 'Mailbox signs in with the directory password');
+                flash('success', 'The mailbox now signs in with the directory password. Its local password was removed and open mail-app sessions ended.');
+            }
             break;
         case 'apppw-del':   // M-04: revoke one app password (the user manages them in GenCore Mail)
             $ap = db()->prepare('SELECT name FROM app_passwords WHERE id = ? AND username = ?'); $ap->execute([(int)($_POST['id'] ?? 0), $u]); $nm = $ap->fetchColumn();
@@ -139,6 +156,7 @@ layout_start($u, 'domain:' . $d, ['crumbs' => [['Domains', 'domains.php'], [$d, 
 <div class="strip">
   <?= pill($st[0], $st[1]) ?>
   <?= $m['allow_nets'] ? pill('IP locked', 'i') : '' ?>
+  <?= $dir ? pill('Directory sign-in', 'i') : '' ?>
   <span class="chip">Storage <?= fmt_size((int)$m['bytes']) ?><?= (int)$m['quota'] ? ' of ' . fmt_size((int)$m['quota'] * 1048576) : '' ?></span>
   <span class="chip">Last sign-in <?= h(ago2((int)$m['last_login'])) ?></span>
   <?php if ($li): ?><span class="chip"><?= h(strtoupper($li['proto'])) ?> · <?= h($li['loc'] ?: $li['ip']) ?></span><?php endif; ?>
@@ -161,7 +179,7 @@ layout_start($u, 'domain:' . $d, ['crumbs' => [['Domains', 'domains.php'], [$d, 
     <div class="fgrid">
       <div class="field"><label for="fn">Display name</label><input id="fn" name="name" value="<?= h($m['name']) ?>"></div>
       <div class="field"><label for="fq">Quota (MB)</label><input id="fq" name="quota_mb" type="number" min="0" value="<?= (int)$m['quota'] ?>"><small>0 = no limit</small></div>
-      <div class="field"><label for="fp">New password</label><div style="display:flex;gap:6px"><input id="fp" name="password" type="password" minlength="<?= pw_policy()['pw_min_length'] ?>" autocomplete="new-password" placeholder="leave empty to keep"><button class="btn" type="button" data-genpw="fp">Generate</button></div><small><?= h(pw_policy_text()) ?> Tell the user in person or by phone; devices must be updated.</small></div>
+      <?php if ($dir): ?><div class="field"><label>Password</label><p class="small">Checked by the organisation's directory (LDAP / Active Directory). Change it there.</p></div><?php else: ?><div class="field"><label for="fp">New password</label><div style="display:flex;gap:6px"><input id="fp" name="password" type="password" minlength="<?= pw_policy()['pw_min_length'] ?>" autocomplete="new-password" placeholder="leave empty to keep"><button class="btn" type="button" data-genpw="fp">Generate</button></div><small><?= h(pw_policy_text()) ?> Tell the user in person or by phone; devices must be updated.</small></div><?php endif; ?>
       <div class="field"><label>Status</label><label class="small" style="font-weight:400"><input type="checkbox" name="active" value="1" <?= (int)$m['active'] ? 'checked' : '' ?>> Mailbox enabled (can sign in and receive mail)</label></div>
     </div>
     <div class="actions"><button class="btn p" type="submit">Save</button></div>
@@ -356,10 +374,24 @@ layout_start($u, 'domain:' . $d, ['crumbs' => [['Domains', 'domains.php'], [$d, 
   <form class="card danger-zone" method="post" id="signout"><?= csrf_field() ?><input type="hidden" name="u" value="<?= h($u) ?>"><input type="hidden" name="tab" value="devices"><input type="hidden" name="action" value="signout-all">
     <h3>Sign out everywhere</h3>
     <p class="note">Ends every open session: mail apps (IMAP / POP3) and GenCore Mail. Apps that have the password saved sign straight back in, so to really lock someone out, set a new password at the same time.</p>
-    <div class="field"><label for="sp">New password (optional)</label><div style="display:flex;gap:6px"><input id="sp" name="password" type="password" minlength="<?= pw_policy()['pw_min_length'] ?>" autocomplete="new-password" placeholder="leave empty to keep the password"><button class="btn" type="button" data-genpw="sp">Generate</button></div>
-      <small>With a new password, every device stops working until the user enters it, and all app passwords are removed.</small></div>
+    <?php if (!$dir): ?><div class="field"><label for="sp">New password (optional)</label><div style="display:flex;gap:6px"><input id="sp" name="password" type="password" minlength="<?= pw_policy()['pw_min_length'] ?>" autocomplete="new-password" placeholder="leave empty to keep the password"><button class="btn" type="button" data-genpw="sp">Generate</button></div>
+      <small>With a new password, every device stops working until the user enters it, and all app passwords are removed.</small></div><?php endif; ?>
     <div class="actions"><button class="btn dfill" type="submit" data-confirm="Sign <?= h($u) ?> out of every device and GenCore Mail now?" data-confirm-label="Sign out everywhere">Sign out everywhere</button></div>
   </form>
+  <?php if (is_global_admin() && ($dir || ep_setting('ldap_on') === '1')): ?>
+  <form class="card mt-3" method="post"><?= csrf_field() ?><input type="hidden" name="u" value="<?= h($u) ?>"><input type="hidden" name="tab" value="devices"><input type="hidden" name="action" value="auth-source">
+    <h3>Password source</h3>
+    <?php if ($dir): ?>
+    <p class="note">This mailbox signs in with the person's directory password (LDAP / Active Directory). To give it a local password instead, set one here.</p>
+    <div class="field"><label for="lp">Local password</label><input id="lp" name="password" type="password" minlength="<?= pw_policy()['pw_min_length'] ?>" autocomplete="new-password" required></div>
+    <div class="actions"><button class="btn" type="submit">Use a local password</button></div>
+    <?php else: ?>
+    <p class="note">Let this mailbox sign in with the person's directory password. Its local password is removed; app passwords keep working.</p>
+    <input type="hidden" name="to_dir" value="1">
+    <div class="actions"><button class="btn" type="submit" data-confirm="Switch <?= h($u) ?> to the directory password? The local password stops working now.">Use the directory password</button></div>
+    <?php endif; ?>
+  </form>
+  <?php endif; ?>
 </div>
 
 <?php elseif ($tab === 'maillog'):

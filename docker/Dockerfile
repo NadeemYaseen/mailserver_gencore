@@ -34,7 +34,7 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=60s CMD postfix status >/
 # ── dovecot (+ push daemon and the one-minute task loop: both need doveadm and the Maildirs) ─────────────────
 FROM base AS dovecot
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      dovecot-core dovecot-imapd dovecot-pop3d dovecot-lmtpd dovecot-mysql dovecot-sieve dovecot-managesieved dovecot-flatcurve \
+      dovecot-core dovecot-imapd dovecot-pop3d dovecot-lmtpd dovecot-mysql dovecot-ldap dovecot-sieve dovecot-managesieved dovecot-flatcurve \
       python3-pymysql python3-cryptography python3-http-ece python3-py-vapid python3-pyinotify python3-imapclient \
       python3-icalendar python3-recurring-ical-events python3-vobject python3-nh3 python3-argon2 python3-fastapi \
       rsyslog procps \
@@ -133,7 +133,7 @@ COPY docker/images/init/entrypoint.sh /entrypoint.sh
 FROM docker:27-cli AS docker-cli
 FROM base AS controller
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      python3-pymysql python3-maxminddb cron logrotate mariadb-client mariadb-client-compat whois dnsutils procps zstd gnupg redis-tools rclone curl \
+      python3-pymysql python3-ldap3 python3-maxminddb cron logrotate mariadb-client mariadb-client-compat whois dnsutils procps zstd gnupg redis-tools rclone curl \
     && rm -rf /var/lib/apt/lists/* && rm -f /etc/cron.d/* /etc/cron.daily/*
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
 COPY config/sbin/ /usr/local/sbin/

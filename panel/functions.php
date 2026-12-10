@@ -191,6 +191,31 @@ function password_problem(string $email, string $pw, ?array $p = null): string {
     return '';
 }
 
+/**
+ * I-01: check a mailbox password the way mail apps do, by signing in to Dovecot (which asks the directory for
+ * directory mailboxes). SASL PLAIN, so any character in the password works. Local IMAPS; the certificate is for the
+ * public host name, so it is not checked on this loopback / internal connection.
+ */
+function imap_password_ok(string $user, string $pass): bool {
+    if ($pass === '' || strlen($pass) > 1024) return false;
+    $host = getenv('GENCORE_IMAP_HOST') ?: (getenv('GENCORE_SERVICE') ? 'dovecot' : '127.0.0.1');
+    $ctx = stream_context_create(['ssl' => ['verify_peer' => false, 'verify_peer_name' => false]]);
+    $fp = @stream_socket_client("ssl://$host:993", $errno, $err, 8, STREAM_CLIENT_CONNECT, $ctx);
+    if (!$fp) return false;
+    stream_set_timeout($fp, 15);
+    $ok = false;
+    if (str_starts_with((string)fgets($fp, 8192), '* OK')) {
+        fwrite($fp, 'a1 AUTHENTICATE PLAIN ' . base64_encode("\0$user\0$pass") . "\r\n");
+        while (($line = fgets($fp, 8192)) !== false) {
+            if (str_starts_with($line, 'a1 ')) { $ok = str_starts_with($line, 'a1 OK'); break; }
+            if (str_starts_with($line, '+')) { fwrite($fp, "*\r\n"); }
+        }
+        if ($ok) fwrite($fp, "a2 LOGOUT\r\n");
+    }
+    fclose($fp);
+    return $ok;
+}
+
 function hash_password(string $plain): string {
     return '{ARGON2ID}' . password_hash($plain, PASSWORD_ARGON2ID, ARGON2_OPTS);
 }
@@ -352,7 +377,7 @@ function update_mailbox(string $username, string $name, ?string $password, int $
     $quota_bytes = $quota_mb; // MB, see add_mailbox()
     if ($password) {
         $hashed = hash_password($password);
-        $stmt = db()->prepare("UPDATE mailbox SET name = ?, password = ?, quota = ?, active = ?, passwordlastchange = NOW(), modified = NOW() WHERE username = ?");
+        $stmt = db()->prepare("UPDATE mailbox SET name = ?, password = ?, quota = ?, active = ?, passwordlastchange = NOW(), modified = NOW() WHERE username = ? AND auth_source = ''");
         return $stmt->execute([$name, $hashed, $quota_bytes, $active, $username]);
     } else {
         $stmt = db()->prepare("UPDATE mailbox SET name = ?, quota = ?, active = ?, modified = NOW() WHERE username = ?");

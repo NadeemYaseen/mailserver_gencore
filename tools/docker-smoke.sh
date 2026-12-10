@@ -13,7 +13,7 @@ DC=(docker compose -p gencore-smoke)
 DOMAIN=gencore.test HOST=mail.gencore.test USER1=alice@gencore.test USER2=bob@gencore.test
 PASS=$(openssl rand -hex 12)
 fail() { echo "FAIL: $*" >&2; "${DC[@]}" ps -a >&2 || true; "${DC[@]}" logs --tail 80 >&2 || true; exit 1; }
-cleanup() { [ "${KEEP:-0}" = 1 ] || { "${DC[@]}" down -v --remove-orphans >/dev/null 2>&1 || true; rm -f .env backup.passphrase "${J:-/nonexistent}"; rm -rf "${BK:-/nonexistent}"; }; }
+cleanup() { [ "${KEEP:-0}" = 1 ] || { docker rm -f gencore-smoke-ldap >/dev/null 2>&1 || true; "${DC[@]}" down -v --remove-orphans >/dev/null 2>&1 || true; rm -f .env backup.passphrase "${J:-/nonexistent}"; rm -rf "${BK:-/nonexistent}"; }; }
 trap cleanup EXIT
 
 export GENCORE_PROJECT=gencore-smoke GENCORE_BACKUP_PASSPHRASE
@@ -605,15 +605,19 @@ sql_q "INSERT INTO vmail.maillists (address, domain, transport, accesspolicy, na
 LID=$(sql_q "SELECT id FROM vmail.maillists WHERE address = '$LADDR'")
 sql_q "INSERT INTO vmail.list_members (list_id, email, status, moderator, created, updated) VALUES
   ($LID, '$USER1', 'active', 1, UNIX_TIMESTAMP(), UNIX_TIMESTAMP()), ($LID, '$USER2', 'active', 0, UNIX_TIMESTAMP(), UNIX_TIMESTAMP())" >/dev/null
-python3 - "$USER1" "$PASS" "$LADDR" <<'EOF2' || fail "list post"
+# a local mailbox that is not a member posts too: it must be held for the moderator
+sql "INSERT INTO mailbox (username, password, name, language, mailboxformat, mailboxfolder, storagebasedirectory, storagenode, maildir, quota, domain, transport, created, modified, active)
+     VALUES ('stranger@$DOMAIN', '$HASH', 'stranger', 'en_US', 'maildir', 'Maildir', '/var/vmail', 'vmail1', '$DOMAIN/s/t/r/stranger/', 100, '$DOMAIN', 'lmtp:unix:private/dovecot-lmtp', NOW(), NOW(), 1)"
+sql "INSERT INTO forwardings (address, forwarding, domain, dest_domain, is_forwarding, active) VALUES ('stranger@$DOMAIN', 'stranger@$DOMAIN', '$DOMAIN', '$DOMAIN', 0, 1)"
+python3 - "$USER1" "$PASS" "$LADDR" "stranger@$DOMAIN" <<'EOF2' || fail "list post"
 import smtplib, ssl, sys
-u, pw, lst = sys.argv[1:]
+u, pw, lst, stranger = sys.argv[1:]
 ctx = ssl.create_default_context(); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
-with smtplib.SMTP("127.0.0.1", 587, timeout=30) as s:
-    s.starttls(context=ctx); s.login(u, pw)
-    s.sendmail(u, [lst], ("From: Alice <%s>\r\nTo: %s\r\nSubject: list post\r\nMessage-ID: <listpost@x.test>\r\n\r\nhello members\r\n" % (u, lst)).encode())
-with smtplib.SMTP("127.0.0.1", 25, timeout=30) as s:
-    s.sendmail("stranger@example.net", [lst], b"From: stranger@example.net\r\nTo: " + lst.encode() + b"\r\nSubject: from a stranger\r\nMessage-ID: <stranger@example.net>\r\n\r\nhi\r\n")
+for who, subj in ((u, "list post"), (stranger, "from a stranger")):
+    with smtplib.SMTP("127.0.0.1", 587, timeout=30) as s:
+        s.starttls(context=ctx); s.login(who, pw)
+        s.sendmail(who, [lst], ("From: %s <%s>\r\nTo: %s\r\nSubject: %s\r\n\r\nhello\r\n"
+                                % ("Alice" if who == u else "Stranger", who, lst, subj)).encode())
 EOF2
 for _ in $(seq 45); do
   h=$("${DC[@]}" exec -T dovecot doveadm fetch -u "$USER2" hdr mailbox INBOX subject "[Smoke] list post" 2>/dev/null || true)
@@ -632,6 +636,89 @@ URL=$(sed -n 's/^List-Unsubscribe: <\([^>]*\)>.*/\1/p' <<<"$h" | tr -d '\r')
 [ "$(curl -sk -o /dev/null -w '%{http_code}' --resolve "$HOST:443:127.0.0.1" -X POST -d 'List-Unsubscribe=One-Click' "$URL")" = 200 ] || fail "one-click unsubscribe"
 [ "$(sql_q "SELECT status FROM vmail.list_members WHERE list_id = $LID AND email = '$USER2'")" = unsubscribed ] || fail "one-click unsubscribe did not unsubscribe"
 echo "mailing lists ok"
+
+echo "== directory sign-in (I-01)"
+# a real OpenLDAP on the project network; the service password has a % to check Dovecot reads it literally
+LDPW='svc%Pass-1'; LBASE='dc=gencore,dc=test'
+docker run -d --name gencore-smoke-ldap --network gencore-smoke_gencore --network-alias ldap \
+  -e LDAP_ORGANISATION=Smoke -e LDAP_DOMAIN=gencore.test -e LDAP_ADMIN_PASSWORD="$LDPW" -e LDAP_TLS_VERIFY_CLIENT=never \
+  osixia/openldap:1.5.0 >/dev/null || fail "could not start the test directory"
+ldx() { docker exec -i gencore-smoke-ldap "$@"; }
+for _ in $(seq 40); do ldx ldapsearch -x -H ldap://localhost -b "$LBASE" -D "cn=admin,$LBASE" -w "$LDPW" -s base >/dev/null 2>&1 && break; sleep 2; done
+ldx ldapadd -x -H ldap://localhost -D "cn=admin,$LBASE" -w "$LDPW" >/dev/null <<EOF2 || fail "ldapadd"
+dn: ou=people,$LBASE
+objectClass: organizationalUnit
+ou: people
+
+dn: uid=dora,ou=people,$LBASE
+objectClass: inetOrgPerson
+uid: dora
+cn: Dora Directory
+sn: Directory
+displayName: Dora Directory
+mail: dora@$DOMAIN
+userPassword: Dora-pw-1
+
+dn: uid=eve,ou=people,$LBASE
+objectClass: inetOrgPerson
+uid: eve
+cn: Eve Leaver
+sn: Leaver
+mail: eve@$DOMAIN
+userPassword: Eve-pw-1
+
+dn: uid=zed,ou=people,$LBASE
+objectClass: inetOrgPerson
+uid: zed
+cn: Zed Elsewhere
+sn: Elsewhere
+mail: zed@elsewhere.example
+userPassword: Zed-pw-1
+EOF2
+for kv in "ldap_kind=openldap" "ldap_uri=ldap://ldap" "ldap_tls=starttls" "ldap_verify=0" "ldap_bind_dn=cn=admin,$LBASE" \
+          "ldap_bind_pw=$LDPW" "ldap_base=$LBASE" "ldap_sync=1" "ldap_create=1" "ldap_disable=1" "ldap_quota=100"; do
+  sql_q "INSERT INTO emailpanel.settings (k, v) VALUES ('${kv%%=*}', '${kv#*=}') ON DUPLICATE KEY UPDATE v = VALUES(v)" >/dev/null
+done
+ctl ldap test | grep -q '"found": *2' || fail "ldap test: $(ctl ldap test)"
+ctl ldap preview | grep -q '"create": *\[{"address": *"dora@' || fail "ldap preview: $(ctl ldap preview)"
+ctl ldap sync | grep -q '"create": *2' || fail "ldap sync: $(ctl ldap sync)"
+[ "$(sql_q "SELECT CONCAT(auth_source, ':', password, ':', name) FROM vmail.mailbox WHERE username = 'dora@$DOMAIN'")" = "ldap::Dora Directory" ] \
+  || fail "directory mailbox: $(sql_q "SELECT auth_source, name FROM vmail.mailbox WHERE username = 'dora@$DOMAIN'")"
+sql_q "INSERT INTO emailpanel.settings (k, v) VALUES ('ldap_on', '1') ON DUPLICATE KEY UPDATE v = '1'" >/dev/null
+ctl ldap apply | grep -q '"ok": *true' || fail "ldap apply: $(ctl ldap apply)"
+imap_ok() { python3 - "$1" "$2" <<'EOF2'
+import imaplib, ssl, sys
+ctx = ssl.create_default_context(); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
+try:
+    m = imaplib.IMAP4_SSL("127.0.0.1", 993, ssl_context=ctx); m.login(sys.argv[1], sys.argv[2]); m.logout()
+except imaplib.IMAP4.error:
+    sys.exit(1)
+EOF2
+}
+imap_ok "dora@$DOMAIN" 'Dora-pw-1' || fail "directory password refused over IMAP: $("${DC[@]}" logs --tail 15 dovecot 2>&1 | grep -i 'ldap\|auth' | tail -5)"
+imap_ok "dora@$DOMAIN" 'wrong-pw' && fail "wrong directory password accepted"
+imap_ok "$USER1" "$PASS" || fail "a local mailbox cannot sign in with directory sign-in on"
+imap_ok "zed@elsewhere.example" 'Zed-pw-1' && fail "a directory person without a mailbox signed in"
+wl=$("${DC[@]}" exec -T -e U="dora@$DOMAIN" -e P='Dora-pw-1' webmail python3 -c '
+import http.client, json, os
+def call(path, body, ck=""):
+    c = http.client.HTTPConnection("127.0.0.1", 8095, timeout=30)
+    c.request("POST", path, body=json.dumps(body), headers={"Content-Type": "application/json", "X-ZM": "1", "Cookie": ck})
+    r = c.getresponse(); r.read()
+    return r.status, "; ".join(v.split(";", 1)[0] for k, v in r.getheaders() if k.lower() == "set-cookie")
+st, ck = call("/app/api/login", {"email": os.environ["U"], "password": os.environ["P"], "remember": False})
+pw, _ = call("/app/api/password", {"email": os.environ["U"], "current": os.environ["P"], "new": "Another-pw-2345"}, ck)
+print(st, pw)')
+[ "$wl" = "200 400" ] || fail "webmail with a directory account (sign-in, password change refused): $wl"
+[ "$(sql_q "SELECT password FROM vmail.mailbox WHERE username = 'dora@$DOMAIN'")" = "" ] || fail "a directory password was stored"
+ldx ldapdelete -x -H ldap://localhost -D "cn=admin,$LBASE" -w "$LDPW" "uid=eve,ou=people,$LBASE" || fail "ldapdelete"
+ctl ldap sync | grep -q '"disable": *1' || fail "ldap sync after a leaver: $(ctl ldap sync)"
+[ "$(sql_q "SELECT active FROM vmail.mailbox WHERE username = 'eve@$DOMAIN'")" = 0 ] || fail "leaver not switched off"
+sql_q "UPDATE emailpanel.settings SET v = '0' WHERE k = 'ldap_on'" >/dev/null
+ctl ldap apply | grep -q '"ok": *true' || fail "ldap apply (off)"
+imap_ok "dora@$DOMAIN" 'Dora-pw-1' && fail "directory sign-in still works after switching it off"
+docker rm -f gencore-smoke-ldap >/dev/null
+echo "directory sign-in ok"
 
 echo "== guard"
 "${DC[@]}" exec -T guard fail2ban-client status | grep 'postfix, dovecot' >/dev/null || "${DC[@]}" exec -T guard fail2ban-client status | grep 'dovecot' >/dev/null || fail "fail2ban jails"

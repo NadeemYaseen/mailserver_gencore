@@ -168,6 +168,7 @@ passdb sql {
        WHERE mailbox.username='%{user | lower}' \
              AND mailbox.`enable%{protocol | lower}%{secured | lower}`=1 \
              AND mailbox.active=1 \
+             AND mailbox.auth_source='' \
              AND mailbox.domain=domain.domain \
              AND domain.active=1
 }
@@ -452,3 +453,7 @@ imapsieve_from Junk {
         path = /etc/dovecot/sieve-learn/report-ham.sieve
     }
 }
+# Directory sign-in (I-01): gencore-ldap writes gencore.d/ldap.conf (a `passdb ldap` that binds as the person) from
+# the panel's Directory sign-in page; empty while it is off. Mailboxes with auth_source 'ldap' have no local password
+# (the passdb sql above skips them); app passwords still work for them.
+!include_try /etc/dovecot/gencore.d/*.conf

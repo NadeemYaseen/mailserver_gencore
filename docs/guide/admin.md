@@ -92,6 +92,25 @@ disk space: plan about the size of all mailboxes again.
 **Alerts**: what to alert on (services down, disk, queue, blacklists, certificate expiry, brute force) and who gets
 the mail. *Watchdog* can also restart a failed service automatically.
 
+### Directory sign-in (LDAP / Active Directory)
+
+**Security → Directory sign-in** lets people sign in to mail (mail apps, GenCore Mail, phones) with their Windows or
+LDAP password. Enter the server (`ldap://dc1.clinic.local`, STARTTLS recommended), a read-only service account, the
+search base and, optionally, a group whose members get mail. **Test the connection** and **Preview a sync** change
+nothing; **Save and switch on** tests first and only then switches on.
+
+- GenCore never stores a directory password: Dovecot checks it by signing in to the directory as the person. Two-step
+  sign-in in GenCore Mail and app passwords keep working.
+- With *Sync every 15 minutes*, people whose email address is in one of your domains get a mailbox, names follow the
+  directory, and the mailbox of someone who leaves is **switched off, never deleted** (switched on again if they
+  return). A sync that would switch off more than half of the directory mailboxes stops and asks first; a directory
+  that returns nobody switches nothing off.
+- Mailboxes not in the directory (for example `postmaster@`) keep their own password. One mailbox can be moved either
+  way on its page (Devices tab → Password source).
+- Password changes happen in the directory: GenCore Mail says so instead of offering one, and the panel and API refuse
+  to set a password on a directory mailbox.
+- Active Directory: switched-off Windows accounts cannot sign in. OpenLDAP: the group option needs the memberOf overlay.
+
 ## Administration
 
 | Page | Use |

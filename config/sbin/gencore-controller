@@ -53,6 +53,7 @@ HELPERS = {   # helper -> (path, allowed first arguments, timeout)
     "spam": ("/usr/local/sbin/gencore-spam", {"stat"}, 60),
     "quarantine": ("/usr/local/sbin/gencore-quarantine", {"release", "delete", "show"}, 120),
     "lists": ("/usr/local/sbin/gencore-list", {"release", "reject", "invite"}, 300),
+    "ldap": ("/usr/local/sbin/gencore-ldap", {"test", "preview", "sync", "apply"}, 300),
 }
 
 _seen = {}   # nonce -> expiry

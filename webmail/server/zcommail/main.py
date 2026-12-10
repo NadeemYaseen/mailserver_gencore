@@ -504,12 +504,21 @@ def _hash_password(password):
     return "{ARGON2ID}" + _ARGON2.hash(password)
 
 
+def _directory_account(email):
+    """I-01: the password of this mailbox is checked against the organisation's directory (LDAP / AD)."""
+    try:
+        r = db.one("SELECT scheme FROM vmail.mailbox_pw_scheme WHERE username=%s", (email,))
+        return bool(r and r["scheme"] == "LDAP")
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _upgrade_hash(email, password, ip):
     """F-09: after a verified sign-in, replace an old {SSHA512} hash. Never blocks the sign-in.
     The webmail sees only the scheme name (view vmail.mailbox_pw_scheme), never the hash itself."""
     try:
         r = db.one("SELECT scheme FROM vmail.mailbox_pw_scheme WHERE username=%s", (email,))
-        if r and r["scheme"] != "{ARGON2ID":
+        if r and r["scheme"] not in ("{ARGON2ID", "LDAP"):   # I-01: a directory password is never stored here
             if db.run("UPDATE vmail.mailbox SET password=%s WHERE username=%s AND active=1", (_hash_password(password), email)) == 1:
                 auth.log("password-rehashed", email, ip, "from=%s}" % r["scheme"].lstrip("{"))
     except Exception:
@@ -536,6 +545,9 @@ def change_password(body: PasswordIn, request: Request, s=Depends(session)):
     email, ip = body.email.strip().lower(), client_ip(request)
     if email not in s.accounts:
         raise HTTPException(404, "That mailbox is not signed in here")
+    if _directory_account(email):
+        raise HTTPException(400, "This mailbox uses your organisation's sign-in. Change the password there "
+                                 "(for example with Ctrl+Alt+Del on a work computer, or the company password page).")
     problem = _password_problem(email, body.current, body.new)
     if problem:
         raise HTTPException(400, problem)

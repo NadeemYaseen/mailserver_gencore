@@ -38,6 +38,8 @@ GENCORE_PROJECT=$GENCORE_PROJECT
 * * * * * root gencore-watchdog run >>/proc/1/fd/1 2>&1
 */15 * * * * root gencore-quota-notify run >>/proc/1/fd/1 2>&1
 * * * * * root gencore-import worker >>/proc/1/fd/1 2>&1
+* * * * * root gencore-ldap sync --if-due >>/proc/1/fd/1 2>&1
+*/5 * * * * root gencore-ldap apply --if-changed >/dev/null 2>&1
 * * * * * root gencore-dlp run >>/proc/1/fd/1 2>&1
 40 3 * * * root gencore-retention run >>/proc/1/fd/1 2>&1
 * * * * * root gencore-webhooks run >>/proc/1/fd/1 2>&1

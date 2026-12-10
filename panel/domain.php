@@ -94,7 +94,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 flash('success', 'Storage quota ' . ($q ? "$q MB" : 'removed (no limit)') . ' on ' . $st->rowCount() . ' mailbox(es).'); break;
             case 'password':
                 $out = [];
-                $names = db()->prepare("SELECT username, name FROM mailbox WHERE domain = ? AND username IN ($in)"); $names->execute(array_merge([$d], $sel));
+                $names = db()->prepare("SELECT username, name FROM mailbox WHERE domain = ? AND auth_source = '' AND username IN ($in)");   // I-01: not directory mailboxes $names->execute(array_merge([$d], $sel));
                 foreach ($names->fetchAll() as $mb) {
                     $pw = gen_password();
                     db()->prepare('UPDATE mailbox SET password = ?, passwordlastchange = NOW(), modified = NOW() WHERE username = ? AND domain = ?')->execute([hash_password($pw), $mb['username'], $d]);

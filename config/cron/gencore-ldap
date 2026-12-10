@@ -1,0 +1,3 @@
+# GenCore directory sign-in (I-01): sync people from LDAP/AD when it is due (every 15 min, if switched on)
+* * * * * root /usr/local/sbin/gencore-ldap sync --if-due >>/var/log/gencore-ldap.log 2>&1
+*/5 * * * * root /usr/local/sbin/gencore-ldap apply --if-changed >/dev/null 2>&1

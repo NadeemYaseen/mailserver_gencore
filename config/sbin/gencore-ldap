@@ -1,0 +1,337 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""gencore-ldap: sign-in against the organisation's directory, LDAP or Active Directory (roadmap I-01).
+
+Dovecot checks the password of a directory mailbox (vmail.mailbox.auth_source = 'ldap') by binding to the directory
+as that person; the webmail signs in through Dovecot, so it follows. This helper:
+  test      connect and bind with the service account, count the people found        (JSON)
+  preview   what a sync would change, changing nothing                               (JSON)
+  sync      create mailboxes for people in the directory, update names, switch off mailboxes of people who left;
+            --if-due: only when sync is on and the last run is 15 minutes old (cron, every minute)
+  apply     write Dovecot's include file from the settings, check it with doveconf, reload Dovecot (JSON);
+            --if-changed: only when the file differs (cron: writes it again after a restore)
+Settings live in emailpanel.settings (ldap_*), written by the panel page Directory sign-in. Mailboxes are never
+deleted here: people who leave the directory are switched off, and switched on again if they come back.
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+from datetime import datetime
+
+sys.path.insert(0, "/usr/lib/python3/dist-packages")
+from gencore_site import db_connect  # noqa: E402
+
+DOCKER = os.path.exists("/run/gencore-project") and os.path.getsize("/run/gencore-project") > 0
+INCLUDE = os.environ.get("GENCORE_LDAP_INCLUDE", "/etc/dovecot/gencore.d/ldap.conf")
+MAIN_CONF = "/etc/dovecot/dovecot.conf"
+SYNC_EVERY = 15 * 60
+DEFAULTS = {
+    "ldap_on": "0", "ldap_kind": "ad", "ldap_uri": "", "ldap_tls": "starttls", "ldap_verify": "1", "ldap_bind_dn": "",
+    "ldap_bind_pw": "", "ldap_base": "", "ldap_mail_attr": "mail", "ldap_name_attr": "displayName", "ldap_group": "",
+    "ldap_extra": "", "ldap_sync": "0", "ldap_create": "1", "ldap_disable": "1", "ldap_adopt": "0", "ldap_quota": "1024",
+}
+PERSON = {"ad": "(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2))",
+          "openldap": "(objectClass=person)"}
+
+
+def out(obj, code=0):
+    print(json.dumps(obj))
+    sys.exit(code)
+
+
+def ep():
+    return db_connect("emailpanel", autocommit=True)
+
+
+def settings():
+    s = dict(DEFAULTS)
+    with ep() as c, c.cursor() as cur:
+        cur.execute("SELECT k, v FROM settings WHERE k LIKE 'ldap\\_%%'")
+        for k, v in cur.fetchall():
+            if k in s and v is not None:
+                s[k] = v
+    if s["ldap_kind"] not in PERSON:
+        s["ldap_kind"] = "ad"
+    if s["ldap_uri"].lower().startswith("ldaps://"):
+        s["ldap_tls"] = "ldaps"
+    return s
+
+
+def set_setting(k, v):
+    with ep() as c, c.cursor() as cur:
+        cur.execute("INSERT INTO settings (k, v) VALUES (%s, %s) ON DUPLICATE KEY UPDATE v = VALUES(v)", (k, v))
+
+
+def audit(action, target, details, message):
+    try:
+        with ep() as c, c.cursor() as cur:
+            cur.execute("INSERT INTO audit_log (admin, ip, page, action, target, details, result, message) "
+                        "VALUES ('directory sync', '', 'gencore-ldap', %s, %s, %s, 'ok', %s)",
+                        (action, target[:255], json.dumps(details)[:4000], message[:1000]))
+    except Exception:  # noqa: BLE001 - the audit log must never stop a sync
+        pass
+
+
+def esc_filter(v):
+    """RFC 4515 escaping for a value put into a filter."""
+    return "".join("\\%02x" % ord(ch) if ch in "\\*()\0" else ch for ch in v)
+
+
+def attr_ok(a):
+    return a.replace("-", "").replace(";", "").isalnum() and len(a) < 64
+
+
+def person_filter(s, mail_value):
+    """The filter for one person (mail_value already escaped, or '*' for everyone), with the group and extra parts."""
+    parts = PERSON[s["ldap_kind"]] + "(%s=%s)" % (s["ldap_mail_attr"], mail_value)
+    if s["ldap_group"].strip():
+        parts += "(memberOf=%s)" % esc_filter(s["ldap_group"].strip())
+    extra = s["ldap_extra"].strip()
+    if extra:
+        if not (extra.startswith("(") and extra.endswith(")") and extra.count("(") == extra.count(")")):
+            raise ValueError("The extra filter must be one filter in brackets, like (department=Clinic)")
+        parts += extra
+    return "(&%s)" % parts
+
+
+def check(s):
+    if not s["ldap_uri"].lower().startswith(("ldap://", "ldaps://")):
+        raise ValueError("The server address must start with ldap:// or ldaps://")
+    if any(c in s["ldap_uri"] for c in " \"'\n\r\\"):
+        raise ValueError("The server address has characters that are not allowed")
+    if not s["ldap_base"].strip():
+        raise ValueError("Enter the search base, for example DC=clinic,DC=local")
+    for a in ("ldap_mail_attr", "ldap_name_attr"):
+        if not attr_ok(s[a]):
+            raise ValueError("Attribute names may only use letters, digits and dashes")
+    for k in ("ldap_bind_dn", "ldap_bind_pw", "ldap_base", "ldap_group", "ldap_extra"):
+        if "\n" in s[k] or "\r" in s[k] or "\0" in s[k]:
+            raise ValueError("Line breaks are not allowed in the directory settings")
+
+
+def connect(s):
+    import ssl
+    import ldap3
+    check(s)
+    tls = ldap3.Tls(validate=ssl.CERT_REQUIRED if s["ldap_verify"] == "1" else ssl.CERT_NONE)
+    server = ldap3.Server(s["ldap_uri"], use_ssl=s["ldap_tls"] == "ldaps", tls=tls, connect_timeout=8, get_info=ldap3.NONE)
+    conn = ldap3.Connection(server, user=s["ldap_bind_dn"] or None, password=s["ldap_bind_pw"] or None,
+                            auto_bind=ldap3.AUTO_BIND_NONE, receive_timeout=20, raise_exceptions=False)
+    try:
+        conn.open()
+        if s["ldap_tls"] == "starttls" and not conn.start_tls():
+            raise RuntimeError("STARTTLS failed: %s" % (conn.result or {}).get("description", "the server refused it"))
+        if not conn.bind():
+            raise RuntimeError("The service account could not sign in: %s" % (conn.result or {}).get("description", "?"))
+    except ldap3.core.exceptions.LDAPException as e:
+        raise RuntimeError("Cannot reach the directory: %s" % e) from e
+    return conn
+
+
+def people(s):
+    """{address: name} of everyone the filter finds in hosted domains, plus the count of entries outside them."""
+    conn = connect(s)
+    with db_connect("vmail") as c, c.cursor() as cur:
+        cur.execute("SELECT domain FROM domain WHERE active = 1 AND backupmx = 0")
+        domains = {r[0].lower() for r in cur.fetchall()}
+    mail_a, name_a = s["ldap_mail_attr"], s["ldap_name_attr"]
+    found, outside = {}, 0
+    entries = conn.extend.standard.paged_search(s["ldap_base"], person_filter(s, "*"), attributes=[mail_a, name_a],
+                                                paged_size=500, generator=True)
+    for e in entries:
+        if e.get("type") != "searchResEntry":
+            continue
+        a = e.get("attributes", {})
+        mails = a.get(mail_a) or []
+        mails = [mails] if isinstance(mails, str) else mails
+        name = a.get(name_a) or ""
+        name = (name[0] if name else "") if isinstance(name, list) else str(name)
+        hit = next((m.strip().lower() for m in mails if m and m.strip().lower().rsplit("@", 1)[-1] in domains), None)
+        if hit:
+            found[hit] = name.strip()[:255]
+        else:
+            outside += 1
+    conn.unbind()
+    return found, outside
+
+
+def maildir_for(email):
+    local, domain = email.split("@", 1)
+    c = (list(local) + ["_", "_", "_"])[:3]
+    return "%s/%s/%s/%s/%s-%s/" % (domain, c[0], c[1], c[2], local, datetime.now().strftime("%Y.%m.%d.%H.%M.%S"))
+
+
+def plan(s):
+    found, outside = people(s)
+    with db_connect("vmail") as c, c.cursor() as cur:
+        cur.execute("SELECT username, name, auth_source, active FROM mailbox")
+        have = {r[0].lower(): {"name": r[1] or "", "src": r[2], "active": int(r[3])} for r in cur.fetchall()}
+    was_off = set(json.loads(get_raw("ldap_disabled") or "[]"))
+    p = {"create": [], "adopt": [], "rename": [], "disable": [], "enable": [], "local": [], "found": len(found),
+         "outside": outside}
+    for addr, name in sorted(found.items()):
+        m = have.get(addr)
+        if m is None:
+            if s["ldap_create"] == "1":
+                p["create"].append({"address": addr, "name": name})
+        elif m["src"] != "ldap":
+            (p["adopt"] if s["ldap_adopt"] == "1" else p["local"]).append(addr)
+        else:
+            if name and name != m["name"]:
+                p["rename"].append({"address": addr, "name": name})
+            if not m["active"] and addr in was_off:
+                p["enable"].append(addr)
+    if s["ldap_disable"] == "1":
+        p["disable"] = sorted(a for a, m in have.items() if m["src"] == "ldap" and m["active"] and a not in found)
+    return p
+
+
+def get_raw(k):
+    with ep() as c, c.cursor() as cur:
+        cur.execute("SELECT v FROM settings WHERE k = %s", (k,))
+        r = cur.fetchone()
+        return r[0] if r else None
+
+
+def run_sync(s, force=False):
+    p = plan(s)
+    ours = p["found"] + len(p["disable"])
+    if p["found"] == 0 and p["disable"]:
+        raise RuntimeError("The directory returned nobody, so no mailbox was switched off. Check the search base, "
+                           "the group and the filter.")
+    if not force and len(p["disable"]) > 5 and len(p["disable"]) * 2 > ours:
+        raise RuntimeError("This sync would switch off %d of %d directory mailboxes; nothing was changed. If that is "
+                           "right, run Sync now from the panel and confirm." % (len(p["disable"]), ours))
+    quota = max(0, int(s["ldap_quota"] or 0))
+    was_off = set(json.loads(get_raw("ldap_disabled") or "[]"))
+    with db_connect("vmail", autocommit=True) as c, c.cursor() as cur:
+        for m in p["create"]:
+            addr, dom = m["address"], m["address"].split("@", 1)[1]
+            cur.execute("INSERT INTO mailbox (username, password, auth_source, name, language, mailboxformat, mailboxfolder, "
+                        "storagebasedirectory, storagenode, maildir, quota, domain, transport, created, modified, active) "
+                        "VALUES (%s, '', 'ldap', %s, 'en_US', 'maildir', 'Maildir', '/var/vmail', 'vmail1', %s, %s, %s, "
+                        "'lmtp:unix:private/dovecot-lmtp', NOW(), NOW(), 1)",
+                        (addr, m["name"] or addr.split("@")[0], maildir_for(addr), quota, dom))
+            cur.execute("INSERT IGNORE INTO forwardings (address, forwarding, domain, dest_domain, is_forwarding, active) "
+                        "VALUES (%s, %s, %s, %s, 1, 1)", (addr, addr, dom, dom))
+            audit("mailbox-create", addr, {"from": "directory"}, "Mailbox created by the directory sync")
+        for addr in p["adopt"]:
+            cur.execute("UPDATE mailbox SET auth_source = 'ldap', password = '', modified = NOW() WHERE username = %s", (addr,))
+            audit("mailbox-directory", addr, {}, "Mailbox now signs in with the directory password")
+        for m in p["rename"]:
+            cur.execute("UPDATE mailbox SET name = %s, modified = NOW() WHERE username = %s", (m["name"], m["address"]))
+        for addr in p["disable"]:
+            cur.execute("UPDATE mailbox SET active = 0, modified = NOW() WHERE username = %s AND auth_source = 'ldap'", (addr,))
+            audit("mailbox-disable", addr, {"from": "directory"}, "Switched off: no longer in the directory")
+            was_off.add(addr)
+        for addr in p["enable"]:
+            cur.execute("UPDATE mailbox SET active = 1, modified = NOW() WHERE username = %s AND auth_source = 'ldap'", (addr,))
+            audit("mailbox-enable", addr, {"from": "directory"}, "Switched on again: back in the directory")
+            was_off.discard(addr)
+    set_setting("ldap_disabled", json.dumps(sorted(was_off)))
+    return {k: (len(v) if isinstance(v, list) else v) for k, v in p.items()}
+
+
+def dovecot(args, stdin=None):
+    cmd = ["gencore-in", "dovecot", *args] if DOCKER else list(args)
+    return subprocess.run(cmd, input=stdin, capture_output=True, timeout=60)
+
+
+def q(v):
+    """A Dovecot config string: quoted, with \\ and " escaped. "%{" would start a variable, so it is refused."""
+    if "%{" in v:
+        raise ValueError("The directory settings may not contain %{")
+    return '"%s"' % v.replace("\\", "\\\\").replace('"', '\\"')
+
+
+def render(s):
+    head = "# Written by gencore-ldap from the panel (Directory sign-in). Do not edit: the next save replaces it.\n"
+    if s["ldap_on"] != "1":
+        return head + "# directory sign-in is off\n"
+    check(s)
+    login = person_filter(s, "%{user}").replace("%{user}", "\x00")
+    login = q(login).replace("\x00", "%{user}")
+    lines = ["passdb ldap {",
+             "  ldap_uris = %s" % q(s["ldap_uri"]),
+             "  ldap_base = %s" % q(s["ldap_base"])]
+    if s["ldap_bind_dn"]:
+        lines += ["  ldap_auth_dn = %s" % q(s["ldap_bind_dn"]), "  ldap_auth_dn_password = %s" % q(s["ldap_bind_pw"])]
+    if s["ldap_tls"] == "starttls":
+        lines.append("  ldap_starttls = yes")
+    if s["ldap_verify"] != "1":
+        lines.append("  ssl_client_require_valid_cert = no")
+    lines += ["  bind = yes", "  filter = %s" % login, "}"]
+    return head + "\n".join(lines) + "\n"
+
+
+def apply(s, if_changed=False):
+    text = render(s)
+    d = os.path.dirname(INCLUDE)
+    old = None
+    if os.path.exists(INCLUDE):
+        with open(INCLUDE) as f:
+            old = f.read()
+    if if_changed and old == text:   # cron: puts the file back after a restore or a new volume
+        return {"ok": True, "on": s["ldap_on"] == "1", "changed": False}
+    os.makedirs(d, mode=0o755, exist_ok=True)
+    tmp = INCLUDE + ".new"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
+    os.replace(tmp, INCLUDE)
+    included = DOCKER or "gencore.d/" in open(MAIN_CONF).read()
+    if not included:
+        return {"ok": True, "on": s["ldap_on"] == "1", "included": False}
+    r = dovecot(["doveconf", "-n"])
+    if r.returncode:
+        if old is None:
+            os.unlink(INCLUDE)
+        else:
+            with open(INCLUDE, "w") as f:
+                f.write(old)
+        err = (r.stderr or r.stdout).decode(errors="replace").strip().splitlines()
+        return {"ok": False, "error": "Dovecot did not accept the settings, nothing changed: %s" % (err[-1] if err else "?")}
+    r = dovecot(["doveadm", "reload"])
+    if r.returncode:
+        return {"ok": False, "error": "Dovecot did not reload: %s" % r.stderr.decode(errors="replace").strip()[:300]}
+    return {"ok": True, "on": s["ldap_on"] == "1", "included": True}
+
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else ""
+    if cmd == "apply":
+        try:
+            out(apply(settings(), "--if-changed" in argv))
+        except (ValueError, OSError) as e:
+            out({"ok": False, "error": str(e)}, 1)
+    if cmd in ("test", "preview", "sync"):
+        s = settings()
+        if cmd == "sync" and "--if-due" in argv:
+            if s["ldap_on"] != "1" or s["ldap_sync"] != "1":
+                return 0
+            last = json.loads(get_raw("ldap_last_sync") or "{}")
+            if time.time() - last.get("ts", 0) < SYNC_EVERY - 30:
+                return 0
+        try:
+            if cmd == "test":
+                found, outside = people(s)
+                out({"ok": True, "found": len(found), "outside": outside, "sample": sorted(found)[:10]})
+            if cmd == "preview":
+                out({"ok": True, **plan(s)})
+            res = run_sync(s, force="--force" in argv)
+            set_setting("ldap_last_sync", json.dumps({"ts": int(time.time()), "ok": True, **res}))
+            out({"ok": True, **res})
+        except ImportError:
+            out({"ok": False, "error": "The python3-ldap3 package is not installed on this server"}, 1)
+        except (ValueError, RuntimeError) as e:
+            if cmd == "sync":
+                set_setting("ldap_last_sync", json.dumps({"ts": int(time.time()), "ok": False, "error": str(e)}))
+            out({"ok": False, "error": str(e)}, 1)
+    print(__doc__, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

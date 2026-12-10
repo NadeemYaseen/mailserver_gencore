@@ -93,6 +93,8 @@ if (preg_match('#^/v1/mailboxes/([^/]+@[^/]+)$#', $route, $mm)) {
         if (array_key_exists('password', $b)) {
             $pw = (string)$b['password'];
             if (($pp = password_problem($u, $pw)) !== '') api_err(422, $pp);
+            $src = db()->prepare('SELECT auth_source FROM mailbox WHERE username = ?'); $src->execute([$u]);
+            if ($src->fetchColumn() === 'ldap') api_err(409, 'this mailbox signs in with the directory password; change it in the directory');
             db()->prepare('UPDATE mailbox SET password = ?, passwordlastchange = NOW(), modified = NOW() WHERE username = ?')->execute([hash_password($pw), $u]);
             $done[] = 'password';
         }

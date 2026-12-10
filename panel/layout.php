@@ -141,6 +141,7 @@ function layout_start(string $title, string $active_page = '', array $opt = []):
           <?= $nav('dkim', 'dkim.php', 'lock', 'DKIM keys') ?>
           <?php if ($GA): ?><?= $nav('dlp', 'dlp.php', 'shield', 'Data protection') ?><?php endif; ?>
           <?php if ($GA): ?><?= $nav('archive', 'archive.php', 'archive', 'Mail archive') ?><?php endif; ?>
+          <?php if ($GA): ?><?= $nav('directory', 'directory.php', 'users', 'Directory sign-in') ?><?php endif; ?>
           <?= $nav('alerts', 'alerts.php', 'bell', 'Alerts', $hi ? (string)$hi : '', 'bg-red text-red-fg') ?>
           <?= $group('Administration') ?>
           <?= $nav('audit', 'audit.php', 'doc', 'Audit Log') ?>
