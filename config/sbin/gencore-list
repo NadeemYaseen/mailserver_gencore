@@ -1,0 +1,451 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""gencore-list: the GenCore mailing-list engine (roadmap I-04).
+
+Postfix hands every message for a list to this script (master.cf service `gencore-list`, a pipe as user
+gencore-list; the list's vmail.maillists.transport is 'gencore-list:<address>'):
+
+    gencore-list deliver LIST RECIPIENT SENDER        message on stdin
+
+RECIPIENT is the address the message was sent to: list@domain posts to the list; list+COMMAND@domain is a command:
+  subscribe            ask to join (lists that allow it): a confirmation link is mailed (double opt-in)
+  confirm-TOKEN        the reply to that confirmation
+  unsubscribe          leave (RFC 2369 mailto); the one-click HTTPS link is in the webmail (RFC 8058)
+  bounce-MEMBERID      a bounce of a copy sent to that member (VERP): 5 bounces within 30 days disable them
+  anything else        a short help text
+
+Each member gets an own copy, sent through Postfix (and so DKIM-signed by Rspamd) with List-* headers, a one-click
+unsubscribe link (List-Unsubscribe-Post), the envelope sender list+bounce-ID@domain and, by default, the From
+rewritten to the list ("Name via List" <list@domain>, Reply-To the author) so DMARC passes at the receivers.
+
+Admin actions (the panel through gencore-controller):
+    gencore-list release HELD_ID [ADMIN]      send a held post
+    gencore-list reject HELD_ID [ADMIN]       drop it (the author is told)
+    gencore-list invite MEMBER_ID             mail a pending member the confirmation link
+
+Settings (vmail.maillists.settings, JSON; every key has a default):
+  posting        members (default) | anyone | moderated | announce (only moderators)
+  from_rewrite   always (default) | never
+  reply_to       sender (default) | list
+  prefix         subject prefix, e.g. "[Staff]" (default none)
+  self_subscribe false (default) | true      archive  true (default) | false
+Exit codes: 0 done, 75 try again later (Postfix keeps the message), 77 refused (Postfix bounces it with our text).
+"""
+import email.header
+import email.utils
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import smtplib
+import sys
+import time
+import zlib
+
+sys.path.insert(0, "/usr/lib/python3/dist-packages")
+from gencore_site import SITE, db_connect  # noqa: E402
+
+EX_TEMPFAIL, EX_NOPERM = 75, 77
+CNF = os.environ.get("GENCORE_LIST_CNF", "/etc/gencore/list.cnf")
+RELAY = (os.environ.get("GENCORE_LIST_RELAY", "127.0.0.1"), int(os.environ.get("GENCORE_LIST_RELAY_PORT", "25")))
+BOUNCE_LIMIT, BOUNCE_WINDOW = 5, 30 * 86400
+MAX_SIZE = 25 * 1024 * 1024
+DEFAULTS = {"posting": "members", "from_rewrite": "always", "reply_to": "sender", "prefix": "", "self_subscribe": False,
+            "archive": True}
+DROP_HEADERS = {"return-path", "delivered-to", "x-original-to", "list-id", "list-post", "list-help", "list-subscribe",
+                "list-unsubscribe", "list-unsubscribe-post", "list-archive", "list-owner", "precedence", "x-loop",
+                "errors-to", "x-gencore-list"}
+EMAIL_RE = re.compile(r"^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$")
+
+
+def log(msg):
+    print("gencore-list: %s" % msg, file=sys.stderr)
+
+
+def db():
+    if os.path.exists(CNF):
+        import pymysql
+        return pymysql.connect(read_default_file=CNF, database="vmail", charset="utf8mb4", autocommit=True)
+    return db_connect("vmail", autocommit=True)
+
+
+def q(conn, sql, args=()):
+    with conn.cursor() as c:
+        c.execute(sql, args)
+        return c.fetchall()
+
+
+def one(conn, sql, args=()):
+    r = q(conn, sql, args)
+    return r[0] if r else None
+
+
+def run(conn, sql, args=()):
+    with conn.cursor() as c:
+        n = c.execute(sql, args)
+        return n, c.lastrowid
+
+
+# ── lists and members ────────────────────────────────────────────────
+
+class List:
+    def __init__(self, row):
+        self.id, self.address, self.name, self.secret, self.maxsize = row[0], row[1].lower(), row[2] or "", row[3], row[4]
+        try:
+            st = json.loads(row[5] or "{}")
+        except ValueError:
+            st = {}
+        self.s = dict(DEFAULTS, **{k: v for k, v in st.items() if k in DEFAULTS})
+        self.local, self.domain = self.address.split("@", 1)
+        self.label = self.name or self.local
+
+    def cmd(self, word):
+        return "%s+%s@%s" % (self.local, word, self.domain)
+
+
+def load_list(conn, address):
+    row = one(conn, "SELECT id, address, name, secret, maxmsgsize, settings FROM maillists WHERE address=%s AND active=1",
+              (address.lower(),))
+    if not row:
+        return None
+    lst = List(row)
+    if not lst.secret:                          # first use: the key for unsubscribe and confirmation links
+        lst.secret = secrets.token_hex(32)
+        run(conn, "UPDATE maillists SET secret=%s WHERE id=%s AND secret=''", (lst.secret, lst.id))
+        lst.secret = one(conn, "SELECT secret FROM maillists WHERE id=%s", (lst.id,))[0]
+    return lst
+
+
+def token(lst, mid, addr, kind="u"):
+    return hmac.new(lst.secret.encode(), ("%s:%d:%s" % (kind, mid, addr.lower())).encode(), hashlib.sha256).hexdigest()[:40]
+
+
+def member(conn, lst, addr):
+    return one(conn, "SELECT id, email, status, moderator FROM list_members WHERE list_id=%s AND email=%s", (lst.id, addr.lower()))
+
+
+def active_members(conn, lst):
+    return q(conn, "SELECT id, email, name FROM list_members WHERE list_id=%s AND status='active' ORDER BY id", (lst.id,))
+
+
+def moderators(conn, lst):
+    return [r[0] for r in q(conn, "SELECT email FROM list_members WHERE list_id=%s AND moderator=1 AND status='active'", (lst.id,))]
+
+
+# ── messages ─────────────────────────────────────────────────────────
+
+def split(raw):
+    """(header lines as [(name, text)], body bytes): the header block is kept byte for byte where untouched."""
+    m = re.search(rb"\r?\n\r?\n", raw)
+    head, body = (raw[:m.start()], raw[m.end():]) if m else (raw, b"")
+    nl = b"\r\n" if b"\r\n" in raw[:m.end() if m else len(raw)] else b"\n"
+    hdrs = []
+    for line in re.split(rb"\r?\n", head):
+        if line[:1] in (b" ", b"\t") and hdrs:
+            hdrs[-1] = (hdrs[-1][0], hdrs[-1][1] + nl + line)
+        elif b":" in line:
+            hdrs.append((line.split(b":", 1)[0].strip().decode("ascii", "replace").lower(), line))
+    return hdrs, body, nl
+
+
+def hval(hdrs, name):
+    for n, line in hdrs:
+        if n == name:
+            v = line.split(b":", 1)[1].strip().decode("utf-8", "replace")
+            return re.sub(r"\r?\n[ \t]+", " ", v)
+    return ""
+
+
+def decoded(v):
+    try:
+        return str(email.header.make_header(email.header.decode_header(v)))
+    except Exception:
+        return v
+
+
+def enc(text):
+    return email.header.Header(text, "utf-8").encode() if any(ord(ch) > 126 for ch in text) else text
+
+
+def build(lst, hdrs, body, nl, author, author_name):
+    """The post as sent to the members, without the per-recipient headers."""
+    out = []
+    subject = hval(hdrs, "subject")
+    prefix = (lst.s.get("prefix") or "").strip()
+    for n, line in hdrs:
+        if n in DROP_HEADERS or n.startswith("list-"):
+            continue
+        if n == "subject" and prefix and prefix.lower() not in decoded(subject).lower():
+            line = ("Subject: %s %s" % (prefix, enc(decoded(subject)) if subject else "")).encode()
+        elif n == "from" and lst.s["from_rewrite"] == "always":
+            out.append(("X-Original-From: %s" % hval(hdrs, "from")).encode())
+            disp = "%s via %s" % (author_name or author.split("@")[0], lst.label)
+            line = ("From: %s" % email.utils.formataddr((disp, lst.address), charset="utf-8")).encode()
+        elif n == "reply-to" and (lst.s["reply_to"] == "list" or lst.s["from_rewrite"] == "always"):
+            continue        # set below
+        out.append(line)
+    if not hval(hdrs, "subject") and prefix:
+        out.append(("Subject: %s" % prefix).encode())
+    if lst.s["reply_to"] == "list":
+        out.append(("Reply-To: <%s>" % lst.address).encode())
+    elif lst.s["from_rewrite"] == "always":
+        out.append(("Reply-To: %s" % (hval(hdrs, "reply-to") or email.utils.formataddr((author_name, author)))).encode())
+    return out, body
+
+
+def per_recipient(lst, mid, addr):
+    host = SITE["HOSTNAME"]
+    url = "https://%s/app/api/lists/u?m=%d&t=%s" % (host, mid, token(lst, mid, addr))
+    return [
+        ("List-Id: %s <%s.%s>" % (enc(lst.label), lst.local, lst.domain)).encode(),
+        ("List-Post: <mailto:%s>" % lst.address).encode(),
+        ("List-Unsubscribe: <%s>, <mailto:%s>" % (url, lst.cmd("unsubscribe"))).encode(),
+        b"List-Unsubscribe-Post: List-Unsubscribe=One-Click",
+        ("List-Subscribe: <mailto:%s>" % lst.cmd("subscribe")).encode(),
+        b"Precedence: list",
+        ("X-Loop: %s" % lst.address).encode(),
+    ]
+
+
+def send_post(conn, lst, raw, author, author_name, exclude=()):
+    hdrs, body, nl = split(raw)
+    common, body = build(lst, hdrs, body, nl, author, author_name)
+    rcpts = [m for m in active_members(conn, lst) if m[1].lower() != lst.address and m[1].lower() not in exclude]
+    sent = 0
+    with smtplib.SMTP(*RELAY, timeout=60) as s:
+        s.ehlo("localhost")
+        for mid, addr, _name in rcpts:
+            msg = nl.join(per_recipient(lst, mid, addr) + common) + nl + nl + body
+            try:
+                s.sendmail("%s+bounce-%d@%s" % (lst.local, mid, lst.domain), [addr], msg)
+                sent += 1
+            except smtplib.SMTPRecipientsRefused:
+                note_bounce(conn, lst, mid)
+    if lst.s["archive"]:
+        run(conn, "INSERT INTO list_archive (list_id, msgid, sender, subject, recipients, raw, created) VALUES (%s,%s,%s,%s,%s,%s,%s)",
+            (lst.id, hval(hdrs, "message-id")[:255], author[:255], decoded(hval(hdrs, "subject"))[:255], sent,
+             zlib.compress(raw, 6), int(time.time())))
+    return sent
+
+
+def notice(lst, to, subject, text):
+    """An automatic message from the list (null envelope sender, so it never loops)."""
+    msg = "\r\n".join([
+        "From: %s" % email.utils.formataddr(("%s (list)" % lst.label, lst.address), charset="utf-8"),
+        "To: <%s>" % to, "Subject: %s" % enc(subject), "Date: %s" % email.utils.formatdate(localtime=True),
+        "Message-ID: %s" % email.utils.make_msgid(domain=lst.domain), "Auto-Submitted: auto-replied",
+        "Precedence: list", "X-Loop: %s" % lst.address, "MIME-Version: 1.0", "Content-Type: text/plain; charset=utf-8",
+        "Content-Transfer-Encoding: 8bit", "", text.replace("\n", "\r\n"), ""]).encode()
+    try:
+        with smtplib.SMTP(*RELAY, timeout=60) as s:
+            s.ehlo("localhost")
+            s.sendmail("", [to], msg)
+    except Exception as e:
+        log("could not mail %s: %s" % (to, e))
+
+
+def note_bounce(conn, lst, mid):
+    row = one(conn, "SELECT bounces, last_bounce, email FROM list_members WHERE id=%s AND list_id=%s", (mid, lst.id))
+    if not row:
+        return
+    now = int(time.time())
+    n = 1 if now - row[1] > BOUNCE_WINDOW else row[0] + 1
+    status = "disabled" if n >= BOUNCE_LIMIT else None
+    run(conn, "UPDATE list_members SET bounces=%s, last_bounce=%s, updated=%s" + (", status='disabled'" if status else "")
+        + " WHERE id=%s", (n, now, now, mid))
+    if status:
+        log("%s disabled on %s after %d bounces" % (row[2], lst.address, n))
+
+
+def confirm_link(lst, mid, addr, tok):
+    return "https://%s/app/api/lists/confirm?m=%d&t=%s" % (SITE["HOSTNAME"], mid, tok)
+
+
+def send_invite(conn, lst, mid):
+    row = one(conn, "SELECT email, status, token FROM list_members WHERE id=%s AND list_id=%s", (mid, lst.id))
+    if not row or row[1] != "pending":
+        return False
+    tok = row[2] or secrets.token_hex(16)
+    run(conn, "UPDATE list_members SET token=%s, updated=%s WHERE id=%s", (tok, int(time.time()), mid))
+    notice(lst, row[0], "Confirm: join %s" % lst.label,
+           "Someone (hopefully you) asked to add %s to the mailing list %s <%s>.\n\n"
+           "To join, open this link:\n%s\n\nor reply to this message (the reply goes to %s).\n\n"
+           "If you did not ask for this, ignore this message: nothing happens." %
+           (row[0], lst.label, lst.address, confirm_link(lst, mid, row[0], tok), lst.cmd("confirm-" + tok)))
+    return True
+
+
+def hold(conn, lst, raw, author, subject, reason):
+    _n, hid = run(conn, "INSERT INTO list_held (list_id, sender, subject, reason, raw, created) VALUES (%s,%s,%s,%s,%s,%s)",
+                  (lst.id, author[:255], subject[:255], reason, zlib.compress(raw, 6), int(time.time())))
+    for mod in moderators(conn, lst):
+        notice(lst, mod, "Waiting for approval: %s" % (subject or "(no subject)"),
+               "A message to %s is waiting for approval (%s).\n\nFrom: %s\nSubject: %s\n\n"
+               "Approve or reject it in the admin panel: https://%s/admin/mlists.php?id=%d&tab=held\n" %
+               (lst.address, reason, author, subject, SITE["HOSTNAME"], lst.id))
+    return hid
+
+
+# ── deliver (Postfix pipe) ───────────────────────────────────────────
+
+def deliver(list_addr, rcpt, sender):
+    raw = sys.stdin.buffer.read(MAX_SIZE + 1)
+    if len(raw) > MAX_SIZE:
+        print("The message is too large for the list.", file=sys.stderr)
+        return EX_NOPERM
+    try:
+        conn = db()
+        lst = load_list(conn, list_addr)
+    except Exception as e:
+        log("database: %s" % e)
+        return EX_TEMPFAIL
+    if lst is None:
+        print("No such mailing list.", file=sys.stderr)
+        return EX_NOPERM
+    local = rcpt.lower().split("@", 1)[0]
+    ext = local.split("+", 1)[1] if "+" in local else ""
+    hdrs, _body, _nl = split(raw)
+    if hval(hdrs, "x-loop").lower() == lst.address:
+        log("loop dropped on %s" % lst.address)
+        return 0
+    frm = email.utils.parseaddr(hval(hdrs, "from"))
+    author = (frm[1] or sender or "").lower()
+    author_name = decoded(frm[0]) if frm[0] else ""
+    try:
+        if ext.startswith("bounce-"):
+            if ext[7:].isdigit():
+                note_bounce(conn, lst, int(ext[7:]))
+            return 0
+        auto = hval(hdrs, "auto-submitted").lower() not in ("", "no") or hval(hdrs, "precedence").lower() in ("bulk", "list", "junk")
+        if not sender or auto:          # bounces and auto-replies never reach the members or get answers
+            return 0
+        if ext:
+            return command(conn, lst, ext, sender.lower())
+        return post(conn, lst, raw, author, author_name, decoded(hval(hdrs, "subject")))
+    except smtplib.SMTPException as e:
+        log("sending: %s" % e)
+        return EX_TEMPFAIL
+    except Exception as e:
+        log("error: %s" % e)
+        return EX_TEMPFAIL
+
+
+def post(conn, lst, raw, author, author_name, subject):
+    if lst.maxsize and len(raw) > lst.maxsize:
+        print("The message is larger than this list accepts (%d KB)." % (lst.maxsize // 1024), file=sys.stderr)
+        return EX_NOPERM
+    m = member(conn, lst, author) if EMAIL_RE.match(author) else None
+    is_member, is_mod = bool(m and m[2] == "active"), bool(m and m[3] and m[2] == "active")
+    policy = lst.s["posting"]
+    mods = moderators(conn, lst)
+    if is_mod or policy == "anyone" or (policy == "members" and is_member):
+        n = send_post(conn, lst, raw, author, author_name)
+        log("%s: post from %s to %d members" % (lst.address, author, n))
+        return 0
+    if policy == "announce":
+        print("Only the moderators of %s may post to it." % lst.address, file=sys.stderr)
+        return EX_NOPERM
+    if not mods and policy == "members":
+        print("Only members of %s may post to it." % lst.address, file=sys.stderr)
+        return EX_NOPERM
+    reason = "moderated list" if policy == "moderated" else "not a member"
+    hold(conn, lst, raw, author, subject, reason)
+    notice(lst, author, "Your message to %s is waiting for approval" % lst.label,
+           "Your message \"%s\" to %s is waiting for a moderator (%s). You will hear back if it is rejected." %
+           (subject or "(no subject)", lst.address, reason))
+    return 0
+
+
+def command(conn, lst, ext, sender):
+    now = int(time.time())
+    if ext == "subscribe":
+        m = member(conn, lst, sender)
+        if m and m[2] == "active":
+            notice(lst, sender, "You are already on %s" % lst.label, "%s is already a member of %s." % (sender, lst.address))
+            return 0
+        if not lst.s["self_subscribe"]:
+            notice(lst, sender, "Joining %s" % lst.label,
+                   "%s does not take subscription requests by email. Ask the list's owner to add you." % lst.address)
+            return 0
+        if m:
+            run(conn, "UPDATE list_members SET status='pending', updated=%s WHERE id=%s AND status<>'active'", (now, m[0]))
+            mid = m[0]
+        else:
+            _n, mid = run(conn, "INSERT INTO list_members (list_id, email, status, source, created, updated) VALUES (%s,%s,'pending','self',%s,%s)",
+                          (lst.id, sender, now, now))
+        send_invite(conn, lst, mid)
+        return 0
+    if ext.startswith("confirm-"):
+        tok = ext[8:]
+        row = one(conn, "SELECT id, email FROM list_members WHERE list_id=%s AND status='pending' AND token=%s AND token<>''", (lst.id, tok))
+        if row:
+            run(conn, "UPDATE list_members SET status='active', token='', updated=%s WHERE id=%s", (now, row[0]))
+            notice(lst, row[1], "Welcome to %s" % lst.label,
+                   "You are now a member of %s. To post, write to %s.\nTo leave, write to %s." % (lst.label, lst.address, lst.cmd("unsubscribe")))
+        return 0
+    if ext == "unsubscribe":
+        m = member(conn, lst, sender)
+        if m and m[2] in ("active", "pending"):
+            run(conn, "UPDATE list_members SET status='unsubscribed', token='', updated=%s WHERE id=%s", (now, m[0]))
+            notice(lst, sender, "You left %s" % lst.label, "%s no longer gets mail from %s." % (sender, lst.address))
+        return 0
+    notice(lst, sender, "Help for %s" % lst.label,
+           "Mailing list %s\n\nTo post:  write to %s\nTo join:  write to %s\nTo leave: write to %s\n" %
+           (lst.label, lst.address, lst.cmd("subscribe"), lst.cmd("unsubscribe")))
+    return 0
+
+
+# ── admin actions ───────────────────────────────────────────────────
+
+def held_action(hid, approve, admin):
+    conn = db()
+    row = one(conn, "SELECT h.list_id, h.sender, h.subject, h.raw, h.status, m.address FROM list_held h "
+                    "JOIN maillists m ON m.id=h.list_id WHERE h.id=%s", (hid,))
+    if not row or row[4] != "held":
+        print(json.dumps({"ok": False, "error": "not waiting"}))
+        return 1
+    lst = load_list(conn, row[5])
+    if lst is None:
+        print(json.dumps({"ok": False, "error": "list is off"}))
+        return 1
+    if approve:
+        raw = zlib.decompress(row[3])
+        hdrs, _b, _n = split(raw)
+        frm = email.utils.parseaddr(hval(hdrs, "from"))
+        n = send_post(conn, lst, raw, row[1], decoded(frm[0]) if frm[0] else "")
+        run(conn, "UPDATE list_held SET status='sent', decided_by=%s WHERE id=%s", (admin[:255], hid))
+        print(json.dumps({"ok": True, "sent": n}))
+    else:
+        run(conn, "UPDATE list_held SET status='rejected', decided_by=%s WHERE id=%s", (admin[:255], hid))
+        notice(lst, row[1], "Your message to %s was not posted" % lst.label,
+               "A moderator of %s did not approve your message \"%s\"." % (lst.address, row[2] or "(no subject)"))
+        print(json.dumps({"ok": True}))
+    return 0
+
+
+DOCKER = os.path.exists("/run/gencore-project") and os.path.getsize("/run/gencore-project") > 0
+
+
+def main(argv):
+    if DOCKER and argv[:1] != ["deliver"]:      # the controller: admin actions run where Postfix is
+        import subprocess
+        return subprocess.run(["gencore-in", "postfix", "/usr/local/sbin/gencore-list", *argv]).returncode
+    if len(argv) >= 3 and argv[0] == "deliver":     # SENDER is missing for bounces (null sender)
+        return deliver(argv[1], argv[2], argv[3] if len(argv) > 3 else "")
+    if len(argv) >= 2 and argv[0] in ("release", "reject") and argv[1].isdigit():
+        return held_action(int(argv[1]), argv[0] == "release", argv[2] if len(argv) > 2 else "admin")
+    if len(argv) == 2 and argv[0] == "invite" and argv[1].isdigit():
+        conn = db()
+        row = one(conn, "SELECT m.address FROM list_members lm JOIN maillists m ON m.id=lm.list_id WHERE lm.id=%s", (int(argv[1]),))
+        lst = load_list(conn, row[0]) if row else None
+        ok = bool(lst) and send_invite(conn, lst, int(argv[1]))
+        print(json.dumps({"ok": ok}))
+        return 0 if ok else 1
+    print(__doc__, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

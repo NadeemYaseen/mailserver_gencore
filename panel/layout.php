@@ -149,7 +149,8 @@ function layout_start(string $title, string $active_page = '', array $opt = []):
           <?= $nav('reports', 'reports.php', 'chart', 'Weekly report') ?>
           <?= $nav('limits', 'limits.php', 'gauge', 'Sending limits') ?>
           <?= $nav('policies', 'policies.php', 'shield', 'Policies') ?>
-          <?php if (FEATURE_MAILLISTS): ?><?= $nav('lists', 'aliases.php', 'users', 'Mailing lists') ?><?php endif; ?>
+          <?= $nav('mlists', 'mlists.php', 'mail', 'Mailing lists') ?>
+          <?php if (FEATURE_MAILLISTS): ?><?= $nav('lists', 'aliases.php', 'users', 'Groups') ?><?php endif; ?>
           <?= $nav('aliasesv1', 'forwards.php', 'arrow', 'Aliases') ?>
           <?= $nav('shared', 'shared.php', 'users', 'Shared mailboxes') ?>
           <?php if ($GA): ?><?= $nav('resources', 'resources.php', 'calendar', 'Rooms & equipment') ?><?php endif; ?>

@@ -165,3 +165,6 @@ smtps     inet  n       -       y       -       -       smtpd
   -o smtpd_client_restrictions=permit_sasl_authenticated,reject
   -o smtpd_sender_restrictions=reject_sender_login_mismatch,permit_sasl_authenticated,reject
   -o smtpd_recipient_restrictions=permit_sasl_authenticated,reject
+# mailing lists (I-04): a list's transport is gencore-list:<list address>; ${recipient} keeps a +command
+gencore-list unix  -       n       n       -       10      pipe
+  flags=q user=gencore-list argv=/usr/local/sbin/gencore-list deliver ${nexthop} ${recipient} ${sender}

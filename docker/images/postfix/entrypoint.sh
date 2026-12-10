@@ -6,6 +6,11 @@ render postfix/main.cf /etc/postfix/main.cf 0644
 render postfix/master.cf /etc/postfix/master.cf 0644
 render postfix/mysql /etc/postfix/mysql
 chown root:postfix /etc/postfix/mysql/*.cf && chmod 0640 /etc/postfix/mysql/*.cf
+# mailing lists (I-04): the list engine's database login and site settings (host name for links)
+install -d -m 0755 /etc/gencore
+render gencore/list.cnf.example /etc/gencore/list.cnf 0640
+chgrp gencore-list /etc/gencore/list.cnf
+render gencore/site.conf.example /etc/gencore/site.conf 0644
 # logs: rsyslog writes /var/log/mail.log on the shared volume (same file and format as a single server) and stdout
 install -d /var/log /var/spool/rsyslog
 rsyslogd -n -iNONE -f /etc/rsyslog.conf &

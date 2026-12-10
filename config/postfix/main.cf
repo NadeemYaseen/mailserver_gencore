@@ -123,6 +123,8 @@ smtpd_tls_protocols = >=TLSv1.2
 smtputf8_enable = no
 strict_rfc821_envelopes = yes
 transport_maps = proxy:mysql:/etc/postfix/mysql/transport_maps_user.cf proxy:mysql:/etc/postfix/mysql/transport_maps_maillist.cf proxy:mysql:/etc/postfix/mysql/transport_maps_domain.cf
+# mailing lists (I-04): the gencore-list pipe handles one recipient (list address or list+command) per call
+gencore-list_destination_recipient_limit = 1
 virtual_alias_domains = 
 virtual_alias_maps = proxy:mysql:/etc/postfix/mysql/virtual_alias_maps.cf proxy:mysql:/etc/postfix/mysql/domain_alias_maps.cf proxy:mysql:/etc/postfix/mysql/catchall_maps.cf proxy:mysql:/etc/postfix/mysql/domain_alias_catchall_maps.cf
 virtual_gid_maps = static:2000

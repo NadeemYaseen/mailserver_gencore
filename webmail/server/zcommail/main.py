@@ -14,10 +14,10 @@ from typing import List, Optional
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
-from . import __version__, autoconfig, auth, twofa, calendars, compose, config, contacts, dav, db, events, icons, imap, mime, push, scheduled, sieve
+from . import __version__, autoconfig, auth, twofa, calendars, compose, config, contacts, dav, db, events, icons, imap, lists, mime, push, scheduled, sieve
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 API = "/app/api"
@@ -35,8 +35,9 @@ def client_ip(request: Request):
 async def guard(request: Request, call_next):
     # CSRF: every state-changing call must carry X-ZM (a custom header forces a CORS preflight, which we never allow),
     # on top of the SameSite=Strict cookie. Outlook's autodiscover POST is exempt: it uses no cookie and changes nothing.
+    # The mailing-list links (one-click unsubscribe, join confirmation) are exempt too: no cookie, a signed token per member.
     if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("x-zm") != "1" \
-            and request.url.path != API + "/autodiscover":
+            and request.url.path not in (API + "/autodiscover", API + "/lists/u", API + "/lists/confirm"):
         return JSONResponse({"detail": "Missing request header"}, status_code=403)
     resp = await call_next(request)
     resp.headers.setdefault("Cache-Control", "no-store")
@@ -992,6 +993,34 @@ def discard(body: DiscardIn, sa=Depends(account)):
     with imap.use(s, acct) as c:
         mail_errors(lambda: compose.discard_draft(c, body.draftUid))
     return {"ok": True}
+
+
+# ── mailing-list links (I-04): no sign-in, a signed token per member ──
+
+def _list_page(res):
+    code, body = res
+    return HTMLResponse(body, status_code=code, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
+                                                        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'"})
+
+
+@app.get(API + "/lists/u")
+def list_unsub_page(m: int = 0, t: str = ""):
+    return _list_page(lists.unsubscribe(m, t[:64], False))
+
+
+@app.post(API + "/lists/u")
+def list_unsub(m: int = 0, t: str = ""):
+    return _list_page(lists.unsubscribe(m, t[:64], True))
+
+
+@app.get(API + "/lists/confirm")
+def list_confirm_page(m: int = 0, t: str = ""):
+    return _list_page(lists.confirm(m, t[:64], False))
+
+
+@app.post(API + "/lists/confirm")
+def list_confirm(m: int = 0, t: str = ""):
+    return _list_page(lists.confirm(m, t[:64], True))
 
 
 # ── live updates ────────────────────────────────────────────────────

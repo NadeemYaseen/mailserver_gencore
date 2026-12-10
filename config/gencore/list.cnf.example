@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Database login of the mailing-list engine (I-04, /usr/local/sbin/gencore-list), as /etc/gencore/list.cnf
+# (root:gencore-list 0640). The vmail user: read access to vmail, write access to the list tables only.
+[client]
+host = __DB_HOST__
+user = vmail
+password = __DB_PASS_VMAIL__

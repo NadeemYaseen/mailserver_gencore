@@ -43,7 +43,15 @@ only these pages.
 | Security check | 2FA, password age, recent failed sign-ins |
 | Danger zone | delete: the mailbox is kept for 90 days, then purged unless a legal hold applies |
 
-**Aliases**: extra addresses that deliver to one or more mailboxes. **Mailing lists**: group addresses with members.
+**Aliases**: extra addresses that deliver to one or more mailboxes.
+
+**Mailing lists**: discussion lists and newsletters. Every member gets an own copy, signed with your DKIM key, with
+a one-click unsubscribe link (as Gmail and Yahoo require) and, by default, the sender shown as "Name via List" so
+DMARC passes everywhere; replies go to the author (or the whole list). Per list: who may post (members, anyone,
+every post moderated, or moderators only), a subject prefix, joining by email (`list+subscribe@`, confirmed by a
+link), the largest message and an archive. Posts that need approval wait under **Waiting**; moderators get an email
+for each. Adding members can send each a confirmation first (double opt-in, needed for people outside the
+organisation). After 5 bounces in 30 days a member is switched off.
 **Shared mailboxes**: one mailbox several people open in their own mail apps (rights per person).
 **Rooms & equipment**: bookable resources. Invite a room to a meeting and it accepts, or declines if it is already
 booked; the panel shows each room's calendar.

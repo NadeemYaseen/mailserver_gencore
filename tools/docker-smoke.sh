@@ -598,6 +598,41 @@ leases=$("${DC[@]}" exec -T redis redis-cli --scan --pattern "gencore:webmail:le
 rm -f "$LJ" "$LJ".ev*
 echo "live updates ok ($nw workers, one IMAP watcher for 4 windows)"
 
+echo "== mailing lists (I-04)"
+LADDR="smoke-list@$DOMAIN"
+sql_q "INSERT INTO vmail.maillists (address, domain, transport, accesspolicy, name, mlid, settings, created, modified, active)
+  VALUES ('$LADDR', '$DOMAIN', 'gencore-list:$LADDR', 'public', 'Smoke List', MD5(RAND()), '{\"posting\":\"members\",\"prefix\":\"[Smoke]\"}', NOW(), NOW(), 1)" >/dev/null
+LID=$(sql_q "SELECT id FROM vmail.maillists WHERE address = '$LADDR'")
+sql_q "INSERT INTO vmail.list_members (list_id, email, status, moderator, created, updated) VALUES
+  ($LID, '$USER1', 'active', 1, UNIX_TIMESTAMP(), UNIX_TIMESTAMP()), ($LID, '$USER2', 'active', 0, UNIX_TIMESTAMP(), UNIX_TIMESTAMP())" >/dev/null
+python3 - "$USER1" "$PASS" "$LADDR" <<'EOF2' || fail "list post"
+import smtplib, ssl, sys
+u, pw, lst = sys.argv[1:]
+ctx = ssl.create_default_context(); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
+with smtplib.SMTP("127.0.0.1", 587, timeout=30) as s:
+    s.starttls(context=ctx); s.login(u, pw)
+    s.sendmail(u, [lst], ("From: Alice <%s>\r\nTo: %s\r\nSubject: list post\r\nMessage-ID: <listpost@x.test>\r\n\r\nhello members\r\n" % (u, lst)).encode())
+with smtplib.SMTP("127.0.0.1", 25, timeout=30) as s:
+    s.sendmail("stranger@outside.example", [lst], b"From: stranger@outside.example\r\nTo: " + lst.encode() + b"\r\nSubject: from a stranger\r\nMessage-ID: <stranger@outside.example>\r\n\r\nhi\r\n")
+EOF2
+for _ in $(seq 45); do
+  h=$("${DC[@]}" exec -T dovecot doveadm fetch -u "$USER2" hdr mailbox INBOX subject "[Smoke] list post" 2>/dev/null || true)
+  [ -n "$h" ] && break; sleep 2
+done
+[ -n "$h" ] || fail "list post not delivered to $USER2: $("${DC[@]}" exec -T postfix postqueue -p | tail -5)"
+grep -q "^From: Alice via Smoke List <$LADDR>" <<<"$h" || fail "list From not rewritten: $(grep -i '^from:' <<<"$h")"
+grep -q '^List-Unsubscribe-Post: List-Unsubscribe=One-Click' <<<"$h" || fail "no one-click unsubscribe header"
+grep -q "^Return-Path: <smoke-list+bounce-" <<<"$h" || fail "list copy has no per-member bounce address"
+grep -q '^DKIM-Signature:' <<<"$h" || fail "list copy not DKIM-signed"
+for _ in $(seq 30); do HID=$(sql_q "SELECT id FROM vmail.list_held WHERE list_id = $LID AND status = 'held' LIMIT 1"); [ -n "$HID" ] && break; sleep 2; done
+[ -n "$HID" ] || fail "a stranger's post was not held for the moderator"
+ctl lists release "$HID" smoke | grep -q '"sent": *2' || fail "list release: $(ctl lists release "$HID" smoke)"
+URL=$(sed -n 's/^List-Unsubscribe: <\([^>]*\)>.*/\1/p' <<<"$h" | tr -d '\r')
+[[ "$URL" == "https://$HOST/app/api/lists/u?"* ]] || fail "unsubscribe link: $URL"
+[ "$(curl -sk -o /dev/null -w '%{http_code}' --resolve "$HOST:443:127.0.0.1" -X POST -d 'List-Unsubscribe=One-Click' "$URL")" = 200 ] || fail "one-click unsubscribe"
+[ "$(sql_q "SELECT status FROM vmail.list_members WHERE list_id = $LID AND email = '$USER2'")" = unsubscribed ] || fail "one-click unsubscribe did not unsubscribe"
+echo "mailing lists ok"
+
 echo "== guard"
 "${DC[@]}" exec -T guard fail2ban-client status | grep 'postfix, dovecot' >/dev/null || "${DC[@]}" exec -T guard fail2ban-client status | grep 'dovecot' >/dev/null || fail "fail2ban jails"
 "${DC[@]}" exec -T guard fail2ban-client set dovecot banip 203.0.113.9 >/dev/null
