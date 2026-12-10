@@ -90,6 +90,12 @@ layout_start('Dashboard', 'dashboard', ['crumbs' => [['Overview', null]],
   <a class="card kpi" href="fail2ban.php"><div class="l">Banned IPs</div><div class="v"><?= $bsum ?></div><div class="s"><?= h(implode(' · ', array_map(fn($j, $n) => "$j $n", array_keys(array_filter($banned)), array_filter($banned))) ?: 'none') ?></div></a>
 </div>
 
+<?php if (is_global_admin()): ?>
+<div class="card flowribbon" id="flowribbon" aria-live="polite"><h3>Live mail flow<span class="grow"></span><span class="note" id="flowribbon-state">loading…</span></h3>
+  <div class="fr-track" id="flowribbon-track"></div>
+  <div class="fr-legend note"><span class="fr-k in">received</span><span class="fr-k out">sent</span><span class="fr-k defer">retrying</span><span class="fr-k bounce">bounced</span><span class="fr-k refused">refused</span><span class="fr-k dlp">data protection</span></div>
+</div>
+<?php endif; ?>
 <div class="grid g-2">
   <?= p2_chart('flow', 'Mail flow', ['link' => '<a href="maillog.php" class="me-2">Open Mail Log</a>', 'height' => 280]) ?>
   <div class="card"><h3>Needs attention<span class="grow"></span><?= $att ? pill((string)count($att), 'w') : pill('All clear', 'ok') ?></h3>

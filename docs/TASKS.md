@@ -121,7 +121,7 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 | C-08 | Archive/journal store (hash chain), search, export | Dev | XL |
 | C-09 | Retention policies + legal hold | Dev | L |
 | C-10 | Medical dictionary + rule pack for azzmedical; 2-week monitor pilot | You + Dev | M |
-| C-11 | Wow: live mail-flow ribbon on the dashboard | Dev | M |
+| C-11 | ~~Wow: live mail-flow ribbon on the dashboard~~ ✅ dashboard card "Live mail flow" (global admins): the newest 40 events of the last 24 h (received, sent, retrying, bounced, refused at the door, data protection stops) as coloured cards that slide in; polls `api.php?a=flow` every 20 s (paused in hidden tabs), each card opens the message trace; respects reduced motion | Dev | M |
 
 ## v0.5: Identity & integrations (Aug–Sep 2027)
 | ID | Task | Who | Size |

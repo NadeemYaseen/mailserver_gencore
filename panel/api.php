@@ -14,6 +14,31 @@ if ($SCOPE !== null && ($_GET['a'] ?? '') === 'series') {
     if (!$ok0) { http_response_code(403); echo '{"error":"not allowed"}'; exit; }
 }
 $a = $_GET['a'] ?? '';
+if ($a === 'flow') {
+    // C-11 live mail-flow ribbon (dashboard): the newest events of the Mail Log index (refreshed every 2 minutes), plus
+    // data protection stops; global admins only (it names senders and recipients of every domain)
+    if ($SCOPE !== null) { http_response_code(403); echo '{"error":"not allowed"}'; exit; }
+    $since = max(time() - 86400, (int)($_GET['since'] ?? 0));
+    $pdo = ep_db(); $ev = [];
+    $st = $pdo->prepare("SELECT r.ts, r.status, r.relay, r.rcpt, q.sender, q.sasl, q.subject, q.root FROM mx_r r JOIN mx_q q ON q.qid = r.qid
+        WHERE r.ts > ? AND r.hop = 0 ORDER BY r.ts DESC LIMIT 40");
+    $st->execute([$since]);
+    foreach ($st->fetchAll() as $r) {
+        $k = $r['status'] === 'sent' ? ($r['relay'] === 'dovecot' || str_contains((string)$r['relay'], 'dovecot') ? 'in' : 'out') : ($r['status'] === 'deferred' ? 'defer' : 'bounce');
+        $ev[] = ['ts' => (int)$r['ts'], 'k' => $k, 'from' => $r['sasl'] ?: $r['sender'], 'to' => $r['rcpt'], 's' => mb_strimwidth((string)$r['subject'], 0, 60, '…'), 'q' => $r['root']];
+    }
+    $st = $pdo->prepare('SELECT ts, sender, rcpt, reason FROM mx_rej WHERE ts > ? ORDER BY ts DESC LIMIT 20');
+    $st->execute([$since]);
+    foreach ($st->fetchAll() as $r) $ev[] = ['ts' => (int)$r['ts'], 'k' => 'refused', 'from' => $r['sender'], 'to' => $r['rcpt'], 's' => mb_strimwidth((string)$r['reason'], 0, 60, '…'), 'q' => ''];
+    try {
+        $st = $pdo->prepare("SELECT ts, mode, sender, rcpts, rule_name FROM dlp_incidents WHERE ts > ? AND mode IN ('block', 'hold', 'junk') ORDER BY ts DESC LIMIT 10");
+        $st->execute([$since]);
+        foreach ($st->fetchAll() as $r) $ev[] = ['ts' => (int)$r['ts'], 'k' => 'dlp', 'from' => $r['sender'], 'to' => explode(',', (string)$r['rcpts'])[0], 's' => $r['rule_name'] . ' (' . $r['mode'] . ')', 'q' => ''];
+    } catch (PDOException $e) {}
+    usort($ev, fn($x, $y) => $y['ts'] <=> $x['ts']);
+    echo json_encode(['now' => time(), 'events' => array_slice($ev, 0, 40)]);
+    exit;
+}
 if ($a === 'search') {
     $q = trim((string)($_GET['q'] ?? ''));
     if (mb_strlen($q) < 2) { echo '{}'; exit; }

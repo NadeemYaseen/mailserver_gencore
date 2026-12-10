@@ -215,3 +215,34 @@
     });
   });
 })();
+
+// C-11 live mail-flow ribbon on the dashboard: polls api.php?a=flow every 20 s; new events slide in at the left
+(function () {
+  var box = document.getElementById('flowribbon'); if (!box) return;
+  var track = document.getElementById('flowribbon-track'), state = document.getElementById('flowribbon-state');
+  var seen = {}, first = true, LABEL = {in: 'received', out: 'sent', defer: 'retrying', bounce: 'bounced', refused: 'refused', dlp: 'data protection'};
+  function ago(ts, now) { var d = Math.max(0, now - ts); return d < 60 ? 'just now' : d < 3600 ? Math.floor(d / 60) + ' min ago' : Math.floor(d / 3600) + ' h ago'; }
+  function el(e, now) {
+    var a = document.createElement(e.q ? 'a' : 'div');
+    a.className = 'fr-ev ' + e.k + (first ? '' : ' new');
+    if (e.q) a.href = 'trace.php?q=' + encodeURIComponent(e.q);
+    var b = document.createElement('b'); b.textContent = (e.from || '<>') + ' → ' + (e.to || '');
+    var s = document.createElement('span'); s.textContent = (e.s || '(no subject)');
+    var t = document.createElement('span'); t.textContent = LABEL[e.k] + ' · ' + ago(e.ts, now); t.dataset.ts = e.ts;
+    a.title = LABEL[e.k] + ': ' + b.textContent;
+    a.appendChild(b); a.appendChild(s); a.appendChild(t); return a;
+  }
+  function poll() {
+    fetch('api.php?a=flow', {credentials: 'same-origin'}).then(function (r) { return r.json(); }).then(function (j) {
+      if (!j.events) throw new Error('no data');
+      var fresh = j.events.filter(function (e) { var k = e.ts + '|' + e.k + '|' + e.from + '|' + e.to; if (seen[k]) return false; seen[k] = 1; return true; });
+      for (var i = fresh.length - 1; i >= 0; i--) track.insertBefore(el(fresh[i], j.now), track.firstChild);
+      while (track.children.length > 40) track.removeChild(track.lastChild);
+      [].forEach.call(track.querySelectorAll('span[data-ts]'), function (t) { t.textContent = t.textContent.split(' · ')[0] + ' · ' + ago(+t.dataset.ts, j.now); });
+      state.textContent = track.children.length ? 'last 24 h · updates every 20 s' : 'no mail in the last 24 h';
+      if (fresh.length && !first) track.scrollLeft = 0;
+      first = false;
+    }).catch(function () { state.textContent = 'could not load'; });
+  }
+  poll(); setInterval(function () { if (!document.hidden) poll(); }, 20000);
+})();
