@@ -20,6 +20,15 @@ const DLP_DETECTORS = [
     'ext' => ['Attachment types', 'Attachments with these file endings, for example xlsx, csv, zip.'],
 ];
 const DLP_FOUND_LABELS = ['attach-type' => 'File type not allowed', 'attach-size' => 'Attachment too large', 'attach-encrypted' => 'Password-protected archive'];
+// C-10 medical pack: rules for a clinic, all in monitor mode (a two-week pilot shows what they catch before any blocks)
+const DLP_MEDICAL_PACK = [
+    ['Medical: patient records sent outside', 1, [['t' => 'words', 'n' => 2, 'w' => ['patient name', 'patient id', 'mrn', 'medical record', 'medical record number', 'date of birth', 'dob', 'admission', 'discharge summary', 'diagnosis', 'diagnosed with', 'history of present illness', 'treatment plan', 'clinical notes', 'case notes']]]],
+    ['Medical: lab and imaging results sent outside', 1, [['t' => 'words', 'n' => 2, 'w' => ['lab result', 'lab report', 'test result', 'hba1c', 'cbc', 'complete blood count', 'lipid profile', 'biopsy', 'histopathology', 'pathology report', 'radiology report', 'x-ray', 'mri', 'ct scan', 'ultrasound', 'hiv', 'hepatitis', 'pcr']]]],
+    ['Medical: prescriptions sent outside', 1, [['t' => 'words', 'n' => 2, 'w' => ['prescription', 'rx', 'dosage', 'mg twice daily', 'once daily', 'tablet', 'capsule', 'injection', 'refill', 'pharmacy']]]],
+    ['Medical: diagnosis codes (ICD-10) sent outside', 0, [['t' => 'words', 'n' => 1, 'w' => ['icd', 'icd-10', 'diagnosis', 'dx']], ['t' => 'regex', 'n' => 1, 're' => '\\b[A-TV-Z][0-9][0-9AB](\\.[0-9A-TV-Z]{1,4})?\\b']]],
+    ['Medical: identity numbers with patient words', 0, [['t' => 'cnic', 'n' => 1], ['t' => 'words', 'n' => 1, 'w' => ['patient', 'mrn', 'medical', 'clinic', 'hospital', 'diagnosis']]]],
+    ['Medical: spreadsheets and exports sent outside', 1, [['t' => 'ext', 'x' => ['xlsx', 'xls', 'csv', 'ods', 'mdb', 'accdb', 'sql', 'hl7', 'dcm']]]],
+];
 const DLP_STARTERS = [
     'cards' => ['Card numbers sent outside', 'monitor', [['t' => 'card', 'n' => 1]]],
     'cnic' => ['CNIC numbers sent outside', 'monitor', [['t' => 'cnic', 'n' => 1]]],
@@ -117,6 +126,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             audit('dlp-rule-save', $name, ['id' => $id, 'mode' => $row[2], 'enabled' => $row[1], 'detectors' => json_decode($row[7], true)], 'ok', 'DLP rule saved');
             flash('success', 'Saved. The mail server uses it within a minute.');
+        } elseif ($act === 'medical-pack') {
+            $have = array_flip(ep_db()->query('SELECT name FROM dlp_rules')->fetchAll(PDO::FETCH_COLUMN));
+            $st = ep_db()->prepare("INSERT INTO dlp_rules (name, mode, direction, scope, external_only, match_any, detectors, created_by, created, updated) VALUES (?, 'monitor', 'out', '*', 1, ?, ?, ?, UNIX_TIMESTAMP(), UNIX_TIMESTAMP())");
+            $n = 0;
+            foreach (DLP_MEDICAL_PACK as [$name, $any, $dets]) if (!isset($have[$name])) { $st->execute([$name, $any, json_encode($dets), current_user()]); $n++; }
+            audit('dlp-medical-pack', SITE_HOST, ['added' => $n], 'ok', 'Medical rule pack added');
+            flash('success', $n ? "Added $n medical rules in monitor mode. Run them for two weeks, look at the incidents, then remove the noisy words and switch the useful rules to Hold or Block." : 'The medical rules are already there.');
         } elseif ($act === 'starter' && isset(DLP_STARTERS[$_POST['k'] ?? ''])) {
             [$name, $mode, $dets] = DLP_STARTERS[$_POST['k']];
             ep_db()->prepare("INSERT INTO dlp_rules (name, mode, direction, scope, external_only, match_any, detectors, created_by, created, updated) VALUES (?, ?, 'out', '*', 1, 1, ?, ?, UNIX_TIMESTAMP(), UNIX_TIMESTAMP())")->execute([$name, $mode, json_encode($dets), current_user()]);
@@ -220,7 +236,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } catch (PDOException $e) {
         flash('danger', 'The data protection tables are missing: run the database migrations (0011).');
     }
-    if ($act !== 'test') { header('Location: dlp.php?tab=' . ($act === 'save' || $act === 'starter' || $act === 'toggle' || $act === 'delete' ? 'rules' : $tab)); exit; }
+    if ($act !== 'test') { header('Location: dlp.php?tab=' . ($act === 'save' || $act === 'starter' || $act === 'medical-pack' || $act === 'toggle' || $act === 'delete' ? 'rules' : $tab)); exit; }
 }
 
 // CSV export of incidents (C-05 reports)
@@ -294,7 +310,8 @@ layout_start('Data protection', 'dlp', ['crumbs' => [['Mail flow', null]],
 <?php else: ?>
 <div class="card mt-3"><h3>Rules<span class="grow"></span><a class="btn p btn-xs" href="dlp.php?edit=new">New rule</a></h3>
   <?php if (!$rules): ?>
-  <p class="small">No rules yet. Start with one of these; they only record what they find (monitor mode) until you switch them to block.</p>
+  <p class="small">No rules yet. Start with one of these; they only record what they find (monitor mode) until you switch them to hold or block.</p>
+  <form method="post" class="mb-2"><?= csrf_field() ?><input type="hidden" name="action" value="medical-pack"><button class="btn p btn-xs" type="submit">+ Medical pack (<?= count(DLP_MEDICAL_PACK) ?> rules for a clinic)</button> <span class="note">patient records, lab results, prescriptions, ICD-10 codes, CNIC with patient words, data exports</span></form>
   <div style="display:flex;gap:8px;flex-wrap:wrap"><?php foreach (DLP_STARTERS as $k => [$l]): ?><form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="starter"><input type="hidden" name="k" value="<?= h($k) ?>"><button class="btn btn-xs" type="submit">+ <?= h($l) ?></button></form><?php endforeach; ?></div>
   <?php else: ?>
   <div class="tablewrap"><table class="t"><thead><tr><th>Rule</th><th>Looks for</th><th>Action</th><th>Hits</th><th></th></tr></thead><tbody>
@@ -307,7 +324,7 @@ layout_start('Data protection', 'dlp', ['crumbs' => [['Mail flow', null]],
         <form method="post" style="display:inline"><?= csrf_field() ?><input type="hidden" name="action" value="toggle"><input type="hidden" name="id" value="<?= (int)$r['id'] ?>"><button class="btn btn-xs btn-ghost" type="submit"><?= $r['enabled'] ? 'Turn off' : 'Turn on' ?></button></form>
         <form method="post" style="display:inline"><?= csrf_field() ?><input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="<?= (int)$r['id'] ?>"><button class="btn btn-xs btn-danger-ghost" type="submit" data-confirm="Delete the rule &quot;<?= h($r['name']) ?>&quot;? Its incidents stay.">Delete</button></form></td></tr>
   <?php endforeach; ?></tbody></table></div>
-  <details class="mt-2"><summary class="small">Add a ready-made rule</summary><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px"><?php foreach (DLP_STARTERS as $k => [$l]): ?><form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="starter"><input type="hidden" name="k" value="<?= h($k) ?>"><button class="btn btn-xs" type="submit">+ <?= h($l) ?></button></form><?php endforeach; ?></div></details>
+  <details class="mt-2"><summary class="small">Add a ready-made rule</summary><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px"><form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="medical-pack"><button class="btn btn-xs" type="submit">+ Medical pack (<?= count(DLP_MEDICAL_PACK) ?> rules)</button></form><?php foreach (DLP_STARTERS as $k => [$l]): ?><form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="starter"><input type="hidden" name="k" value="<?= h($k) ?>"><button class="btn btn-xs" type="submit">+ <?= h($l) ?></button></form><?php endforeach; ?></div></details>
   <?php endif; ?></div>
 <?php endif; ?>
 
