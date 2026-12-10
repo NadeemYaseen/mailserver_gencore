@@ -64,4 +64,5 @@ Practise once a quarter, on a spare machine or a virtual machine, never on the l
    the mailbox count and sizes with the live server (panel → **All domains**).
 5. Write down how long it took and anything that went wrong. Delete the machine afterwards: it holds real mail.
 
-The CI pipeline runs the same steps (backup, wipe, restore, check) on every change.
+CI runs the same steps on every change (`tools/docker-smoke.sh`), and every week installs older releases, updates
+them to the current version and restores the old backup into it (`tools/upgrade-test.sh`).

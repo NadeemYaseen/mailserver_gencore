@@ -1,0 +1,61 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Upgrade matrix and restore drill (roadmap G-04): install an older version, add data, update to this commit, check
+# that everything survived, then restore the old version's backup into the new one (tools/upgrade-test.sh).
+# From: the two newest release tags, plus a pinned baseline commit (the v0.3 development line before the first tag).
+name: Upgrade
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths: [docker/**, config/sql/**, config/sbin/gencore-backup, gencore, tools/upgrade-test.sh, .github/workflows/upgrade.yml]
+  schedule:
+    - cron: '30 4 * * 1'
+  workflow_dispatch:
+    inputs:
+      from:
+        description: 'Only this version (tag or commit); empty = the matrix'
+        required: false
+permissions:
+  contents: read
+concurrency:
+  group: upgrade-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  BASELINE: 2e5fb34b3d0f921519b4c5bf64d8816d042b0a71
+jobs:
+  versions:
+    runs-on: ubuntu-latest
+    outputs:
+      from: ${{ steps.v.outputs.from }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: v
+        env:
+          ONLY: ${{ github.event.inputs.from }}
+        run: |
+          if [ -n "${ONLY:-}" ]; then list="$ONLY"
+          else
+            # tags older than this commit only (a tag push tests from the previous releases)
+            list=$(git tag -l 'v*' --sort=-v:refname --merged HEAD | grep -vx "$(git describe --tags --exact-match 2>/dev/null || echo none)" | head -2 || true)
+            list=$(printf '%s\n%s\n' "$list" "$BASELINE" | sed '/^$/d')
+          fi
+          echo "from=$(printf '%s\n' "$list" | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
+          printf 'testing upgrades from:\n%s\n' "$list"
+  upgrade:
+    needs: versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        from: ${{ fromJSON(needs.versions.outputs.from) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Upgrade from ${{ matrix.from }}, then restore its backup
+        env:
+          FROM: ${{ matrix.from }}
+        run: tools/upgrade-test.sh "$FROM"

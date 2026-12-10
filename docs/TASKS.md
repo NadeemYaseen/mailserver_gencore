@@ -153,7 +153,7 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 | G-01 | External pentest + fixes | You (vendor) + Dev | L |
 | G-02 | Load test: 2,000 mailboxes / 500 concurrent webmail | Dev | M |
 | G-03 | ~~Docs site (admin + user guides, install, upgrade)~~ ✅ `docs/guide/` (home, admin guide, user guide, upgrades/backups/restore drill, troubleshooting) + the existing install/scaling/API/architecture docs, built by MkDocs Material (`mkdocs.yml`, CI `.github/workflows/docs.yml`, `--strict`; site published to GitHub Pages when the repo variable `DOCS_PAGES=1`). Panel: **Help** button in the top bar; Branding → *Documentation link* points it at your own guide | Dev | L |
-| G-04 | Upgrade matrix 0.2 → 1.0, backup/restore drill | Dev | M |
+| G-04 | ~~Upgrade matrix 0.2 → 1.0, backup/restore drill~~ ✅ `tools/upgrade-test.sh FROM`: installs an older version (git worktree), adds mailboxes, mail and settings, backs up, `./gencore update`s to this commit (all services healthy, every migration recorded, data intact, mail flows), then wipes and restores the **old** backup into the new version. CI `.github/workflows/upgrade.yml`: matrix = the two newest release tags + a pinned baseline commit, on changes to docker/SQL/backup/CLI, on tags and weekly. Manual drill steps in `docs/guide/upgrade.md`. Extend the matrix up to 1.0 as tags appear | Dev | M |
 | G-05 | Public release, website, support process | You | M |
 
 ## Decisions waiting on you
