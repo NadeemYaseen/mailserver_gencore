@@ -139,7 +139,7 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 |---|---|---|---|
 | S-01 | Multi-worker webmail (shared session state, SSE fan-out) | Dev | L |
 | S-02 | Full-text search (Dovecot Flatcurve) | Dev | M |
-| S-03 | Message trace view | Dev | M |
+| S-03 | ~~Message trace view~~ ✅ panel `trace.php` (Mail Log → details → Full trace; global admins): sender, client, verdict, per-recipient results, DLP hold, and the raw Postfix/Dovecot/Rspamd log lines for the message's queue ids + Message-ID (`gencore-trace` via the controller; rotated and .gz logs, only files from the message's time on) | Dev | M |
 | S-04 | Lookalike-domain / BEC detection | Dev | M |
 | S-05 | S/MIME + secure-message portal (DLP "require encryption") | Dev | XL |
 | S-06 | Log viewers for every service | Dev | M |
