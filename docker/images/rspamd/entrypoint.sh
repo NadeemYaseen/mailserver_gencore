@@ -30,7 +30,7 @@ else
 fi
 # limits map: written by the cron container through the shared volume; an empty map means defaults only
 install -d /var/lib/gencore/maps
-for m in gencore_limits gencore_lists gencore_spam gencore_dlp gencore_mailtext; do   # limits; lists (M-02); spam (M-03); DLP + disclaimers (v0.4)
+for m in gencore_limits gencore_lists gencore_spam gencore_dlp gencore_mailtext gencore_attach; do   # limits; lists (M-02); spam (M-03); DLP, disclaimers, attachments (v0.4)
   touch "/var/lib/gencore/maps/$m.map"      # the plugins read them here (see their MAP)
   rm -f "/etc/rspamd/local.d/$m.map"        # old symlinks: not re-read after the file is replaced
 done

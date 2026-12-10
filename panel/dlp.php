@@ -19,6 +19,7 @@ const DLP_DETECTORS = [
     'regex' => ['Pattern', 'A regular expression (PCRE), for example MRN-[0-9]{6} for record numbers.'],
     'ext' => ['Attachment types', 'Attachments with these file endings, for example xlsx, csv, zip.'],
 ];
+const DLP_FOUND_LABELS = ['attach-type' => 'File type not allowed', 'attach-size' => 'Attachment too large', 'attach-encrypted' => 'Password-protected archive'];
 const DLP_STARTERS = [
     'cards' => ['Card numbers sent outside', 'monitor', [['t' => 'card', 'n' => 1]]],
     'cnic' => ['CNIC numbers sent outside', 'monitor', [['t' => 'cnic', 'n' => 1]]],
@@ -92,7 +93,7 @@ function dlp_form_detectors(array $p): array {
     return $dets;
 }
 
-$tab = in_array($_GET['tab'] ?? '', ['rules', 'incidents', 'test', 'text'], true) ? $_GET['tab'] : 'rules';
+$tab = in_array($_GET['tab'] ?? '', ['rules', 'incidents', 'test', 'text', 'attach'], true) ? $_GET['tab'] : 'rules';
 $test = null;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -142,6 +143,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             audit('dlp-mailtext', SITE_HOST, $vals, 'ok', 'Disclaimer and external tag saved');
             flash('success', 'Saved. The mail server uses it within a minute.');
             header('Location: dlp.php?tab=text'); exit;
+        } elseif ($act === 'attach') {
+            $exts = array_values(array_unique(array_filter(array_map(fn($v) => strtolower(ltrim(trim($v), '.')), preg_split('/[\s,;]+/', (string)($_POST['attach_block'] ?? ''))), fn($v) => preg_match('/^[a-z0-9]{1,15}$/', $v))));
+            $vals = ['attach_on' => !empty($_POST['attach_on']) ? '1' : '0', 'attach_dir' => ($_POST['attach_dir'] ?? '') === 'both' ? 'both' : 'in',
+                'attach_block' => implode(',', $exts), 'attach_max_mb' => (string)max(0, min(500, (int)($_POST['attach_max_mb'] ?? 0))),
+                'attach_enc' => !empty($_POST['attach_enc']) ? '1' : '0', 'attach_action' => ($_POST['attach_action'] ?? '') === 'junk' ? 'junk' : 'reject'];
+            foreach ($vals as $k => $v) ep_setting_set($k, $v);
+            audit('dlp-attach', SITE_HOST, $vals, 'ok', 'Attachment policy saved');
+            flash('success', 'Saved. The mail server uses it within a minute.');
+            header('Location: dlp.php?tab=attach'); exit;
         } elseif ($act === 'keep') {
             $d = max(7, min(3650, (int)($_POST['days'] ?? 180)));
             ep_setting_set('dlp_keep_days', (string)$d);
@@ -206,7 +216,7 @@ layout_start('Data protection', 'dlp', ['crumbs' => [['Mail flow', null]],
   <div class="card kpi"><div class="l">Not reviewed</div><div class="v"><?= (int)($stats['open'] ?? 0) ?></div><div class="s">last 7 days</div></div>
 </div>
 <div class="tabs mt-3" role="tablist">
-  <?php foreach (['rules' => 'Rules', 'incidents' => 'Incidents', 'test' => 'Test a message', 'text' => 'Disclaimer & tag'] as $k => $l): ?><a role="tab" class="tab<?= $tab === $k ? ' on' : '' ?>" href="dlp.php?tab=<?= $k ?>" <?= $tab === $k ? 'aria-selected="true"' : '' ?>><?= h($l) ?></a><?php endforeach; ?>
+  <?php foreach (['rules' => 'Rules', 'incidents' => 'Incidents', 'test' => 'Test a message', 'text' => 'Disclaimer & tag', 'attach' => 'Attachments'] as $k => $l): ?><a role="tab" class="tab<?= $tab === $k ? ' on' : '' ?>" href="dlp.php?tab=<?= $k ?>" <?= $tab === $k ? 'aria-selected="true"' : '' ?>><?= h($l) ?></a><?php endforeach; ?>
 </div>
 
 <?php if ($tab === 'rules'): ?>
@@ -268,9 +278,9 @@ layout_start('Data protection', 'dlp', ['crumbs' => [['Mail flow', null]],
   <div class="tablewrap"><table class="t"><thead><tr><th>When</th><th>Rule</th><th>From → to</th><th>Found</th><th></th></tr></thead><tbody>
   <?php foreach ($inc as $i): $ms = json_decode($i['matches'], true) ?: []; ?>
     <tr class="<?= $i['reviewed'] ? 'muted' : '' ?>"><td class="small"><?= h(date('d M H:i', (int)$i['ts'])) ?></td>
-      <td><?= h($i['rule_name']) ?><div><?= $i['mode'] === 'block' ? pill('blocked', 'b') : pill('recorded', 'i') ?></div></td>
+      <td><?= h($i['rule_name']) ?><div><?= $i['mode'] === 'block' ? pill('blocked', 'b') : ($i['mode'] === 'junk' ? pill('to Junk', 'w') : pill('recorded', 'i')) ?></div></td>
       <td class="small"><?= h($i['sender']) ?> → <?= h(mb_strimwidth($i['rcpts'], 0, 80, '…')) ?><div class="note"><?= h($i['subject']) ?></div></td>
-      <td class="small"><?php foreach ($ms as $m): ?><div><b><?= h(DLP_DETECTORS[$m['t'] ?? '']['0'] ?? ($m['t'] ?? '')) ?></b> ×<?= (int)($m['count'] ?? 0) ?> <span class="mono note"><?= h(implode(', ', (array)($m['sample'] ?? []))) ?></span></div><?php endforeach; ?></td>
+      <td class="small"><?php foreach ($ms as $m): ?><div><b><?= h(DLP_DETECTORS[$m['t'] ?? '']['0'] ?? DLP_FOUND_LABELS[$m['t'] ?? ''] ?? ($m['t'] ?? '')) ?></b> ×<?= (int)($m['count'] ?? 0) ?> <span class="mono note"><?= h(implode(', ', (array)($m['sample'] ?? []))) ?></span></div><?php endforeach; ?></td>
       <td class="actions-cell"><form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="reviewed"><input type="hidden" name="id" value="<?= (int)$i['id'] ?>"><?php if ($rf): ?><input type="hidden" name="rule" value="<?= $rf ?>"><?php endif; ?><button class="btn btn-xs btn-ghost" type="submit"><?= $i['reviewed'] ? 'Reopen' : 'Reviewed' ?></button></form></td></tr>
   <?php endforeach; ?>
   <?php if (!$inc): ?><tr><td colspan="5" class="text-muted">Nothing found yet.</td></tr><?php endif; ?></tbody></table></div>
@@ -288,6 +298,25 @@ layout_start('Data protection', 'dlp', ['crumbs' => [['Mail flow', null]],
   <label class="small"><input type="checkbox" name="external_tag_on" value="1" <?= ep_setting('external_tag_on', '0') === '1' ? 'checked' : '' ?>> Tag mail from outside</label>
   <div class="field mt-2" style="max-width:280px"><label for="et">Tag</label><input id="et" name="external_tag" maxlength="40" value="<?= h(ep_setting('external_tag', '[EXTERNAL]')) ?>"></div>
   <?php if (!is_file('/etc/rspamd/lua.local.d/gencore_mailtext.lua') && (string)getenv('GENCORE_SERVICE') === ''): ?><div class="alert alert-warning small mt-2">Not switched on in this server's spam filter yet (Rspamd plugin gencore_mailtext). The settings are saved and used once it is.</div><?php endif; ?>
+  <div class="actions"><button class="btn p" type="submit">Save</button></div>
+</form>
+
+<?php elseif ($tab === 'attach'): $ATT_DEF = 'exe, scr, com, pif, bat, cmd, vbs, vbe, js, jse, wsf, wsh, hta, msi, msp, cpl, jar, ps1, lnk, iso, img, vhd, vhdx, reg, scf, chm, application, gadget, inf, msc'; ?>
+<form class="card mt-3" method="post"><?= csrf_field() ?><input type="hidden" name="action" value="attach">
+  <h3>Attachment policy</h3>
+  <p class="small">Stops attachments that are often used to spread malware. A file type is recognised by its name, by what the file really is (a program renamed to .pdf is still caught), and inside zip, rar and 7z archives.</p>
+  <label class="small"><input type="checkbox" name="attach_on" value="1" <?= ep_setting('attach_on', '1') === '1' ? 'checked' : '' ?>> Use the attachment policy</label>
+  <div class="grid g-2e mt-2">
+    <div class="field"><label for="ad">Check</label><select id="ad" name="attach_dir"><option value="in">Mail from outside</option><option value="both" <?= ep_setting('attach_dir', 'in') === 'both' ? 'selected' : '' ?>>Mail from outside and mail our users send</option></select></div>
+    <div class="field"><label for="aa">When something is found</label><select id="aa" name="attach_action"><option value="reject">Refuse the message (the sender is told)</option><option value="junk" <?= ep_setting('attach_action', 'reject') === 'junk' ? 'selected' : '' ?>>Deliver it to the Junk folder</option></select></div>
+  </div>
+  <div class="field mt-2"><label for="ab">File types to stop</label><textarea id="ab" name="attach_block" rows="3" class="mono"><?= h(str_replace(',', ', ', ep_setting('attach_block', str_replace(' ', '', $ATT_DEF)))) ?></textarea><small class="note">File endings, separated by commas. Default: <?= h($ATT_DEF) ?>.</small></div>
+  <div class="grid g-2e mt-2">
+    <div class="field"><label for="am">Largest attachment (MB)</label><input id="am" name="attach_max_mb" type="number" min="0" max="500" value="<?= (int)ep_setting('attach_max_mb', '0') ?>"><small class="note">0 = no limit beyond the server's message size limit.</small></div>
+    <div class="field"><label>&nbsp;</label><label class="small"><input type="checkbox" name="attach_enc" value="1" <?= ep_setting('attach_enc', '0') === '1' ? 'checked' : '' ?>> Also stop password-protected archives (they cannot be checked for viruses)</label></div>
+  </div>
+  <p class="note">Each stopped message appears under Incidents as "Attachment policy".</p>
+  <?php if (!is_file('/etc/rspamd/lua.local.d/gencore_attach.lua') && (string)getenv('GENCORE_SERVICE') === ''): ?><div class="alert alert-warning small mt-2">Not switched on in this server's spam filter yet (Rspamd plugin gencore_attach). The settings are saved and used once it is.</div><?php endif; ?>
   <div class="actions"><button class="btn p" type="submit">Save</button></div>
 </form>
 

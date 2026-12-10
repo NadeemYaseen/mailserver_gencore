@@ -341,6 +341,26 @@ sys.exit("tagged mail not delivered")
 EOF2
 sql_q "UPDATE emailpanel.settings SET v = '0' WHERE k IN ('disclaimer_on', 'external_tag_on')" >/dev/null; sync_maps
 echo "mailtext ok"
+# attachment policy (C-07, on by default): a program from outside is refused, also inside a zip; outgoing is not checked
+att_mail() { python3 - "$1" "$2" <<'EOF2'
+import base64, io, sys, zipfile
+name, kind = sys.argv[1:]
+exe = b'MZ\x90\x00\x03\x00\x00\x00\x04\x00\x00\x00\xff\xff\x00\x00' + b'\x00' * 48 + b'PE\x00\x00' + b'A' * 400
+if kind == "zip":
+    z = io.BytesIO(); zf = zipfile.ZipFile(z, 'w'); zf.writestr('invoice.exe', exe); zf.close(); exe = z.getvalue()
+b = base64.encodebytes(exe).decode().replace('\n', '\r\n')
+sys.stdout.write('Subject: att\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary="X"\r\n\r\n--X\r\nContent-Type: text/plain\r\n\r\nsee attached\r\n'
+  '--X\r\nContent-Type: application/octet-stream; name="%s"\r\nContent-Disposition: attachment; filename="%s"\r\nContent-Transfer-Encoding: base64\r\n\r\n%s--X--\r\n' % (name, name, b))
+EOF2
+}
+sync_maps
+for _ in $(seq 30); do r=$(att_mail setup.exe exe | "${DC[@]}" exec -T rspamd rspamc --from z@outside.example --rcpt "$USER2" --ip 198.51.100.9); grep -q GENCORE_ATTACH_BLOCK <<<"$r" && break; sleep 5; done
+grep -q 'Action: reject' <<<"$r" && grep -q GENCORE_ATTACH_BLOCK <<<"$r" || fail "attachment policy did not refuse an .exe: $(grep -E 'Action|GENCORE' <<<"$r")"
+r=$(att_mail docs.zip zip | "${DC[@]}" exec -T rspamd rspamc --from z@outside.example --rcpt "$USER2" --ip 198.51.100.9)
+grep -q 'GENCORE_ATTACH_BLOCK.*invoice.exe' <<<"$r" || fail "attachment policy missed an .exe in a zip: $(grep -E 'Action|GENCORE' <<<"$r")"
+r=$(att_mail setup.exe exe | "${DC[@]}" exec -T rspamd rspamc --user "$USER1" --from "$USER1" --rcpt x@outside.example --ip 172.30.0.20)
+grep -q GENCORE_ATTACH <<<"$r" && fail "attachment policy checked outgoing mail by default"
+echo "attachments ok"
 # mailbox import (M-09): copy USER1's mail over IMAP into USER2 through the panel's job table and the controller
 sql_q "INSERT INTO emailpanel.import_jobs (mailbox, src_host, src_port, src_tls, src_verify, src_user, auth, secret, folders, error, created)
   VALUES ('$USER2', '$HOST', 993, 'imaps', 0, '$USER1', 'password', '$PASS', '', '', UNIX_TIMESTAMP())" >/dev/null

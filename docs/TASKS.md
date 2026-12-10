@@ -117,7 +117,7 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 | C-04 | Hold-for-approval queue + approver groups + audit | Dev | L |
 | C-05 | 🟡 Incidents list (filter by rule, reviewed/reopen, masked samples), 30-day CSV export (formula-safe), retention `dlp_keep_days` (180). Left: scheduled report email | Dev | M |
 | C-06 | ~~Disclaimers per domain + external-sender banner~~ ✅ Rspamd `gencore_mailtext.lua`: disclaimer (plain + HTML) on mail sent outside, added in a prefilter so DKIM covers it (verified R_DKIM_ALLOW; Content-Type changes sent through the milter reply); signed/encrypted mail untouched; subject tag + `X-GenCore-External` on mail from outside. Panel → Data protection → Disclaimer & tag. One disclaimer for all domains (per-domain later if asked). **Dev server:** plugin held | Dev | M |
-| C-07 | Attachment policy | Dev | M |
+| C-07 | ~~Attachment policy~~ ✅ Rspamd `gencore_attach.lua` (prefilter): blocked file types by name, by magic bytes (renamed programs) and inside archives; optional size limit and password-protected archives; mail from outside (default) or both; refuse (5.7.1 naming the file) or Junk; incidents as "Attachment policy". **On by default** with a list of 30 program/script types. Panel → Data protection → Attachments. **Dev server:** plugin held | Dev | M |
 | C-08 | Archive/journal store (hash chain), search, export | Dev | XL |
 | C-09 | Retention policies + legal hold | Dev | L |
 | C-10 | Medical dictionary + rule pack for azzmedical; 2-week monitor pilot | You + Dev | M |
