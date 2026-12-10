@@ -32,6 +32,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             audit('policy-mtasts', 'MTA-STS', ['mode' => $mode], 'ok', 'MTA-STS mode: ' . $mode);
             flash('success', $mode === $old ? 'No change.' : 'Saved. Now update the _mta-sts TXT record of each domain to the new id (shown below), so senders read the new policy.');
         } catch (PDOException $e) { flash('danger', 'The branding table is missing: run the database migrations.'); }
+    } elseif (in_array($_POST['action'] ?? '', ['tls-add', 'tls-del'], true) && is_global_admin()) {   // I-06
+        $d = strtolower(trim((string)($_POST['domain'] ?? '')));
+        if (!preg_match('/^(?=.{3,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/', $d)) {
+            flash('danger', 'Enter a domain name, for example partner-hospital.org.');
+        } elseif ($_POST['action'] === 'tls-del') {
+            db()->prepare('DELETE FROM tls_policy WHERE domain = ?')->execute([$d]);
+            audit('policy-tls-del', $d, [], 'ok', 'TLS rule removed');
+            flash('success', "Mail to $d is encrypted when possible again (the default).");
+        } else {
+            $pol = in_array($_POST['policy'] ?? '', ['encrypt', 'verify', 'secure', 'dane-only'], true) ? $_POST['policy'] : 'encrypt';
+            db()->prepare('REPLACE INTO tls_policy (domain, policy, note, created_by, created) VALUES (?, ?, ?, ?, UNIX_TIMESTAMP())')
+                ->execute([$d, $pol, mb_substr(trim((string)($_POST['note'] ?? '')), 0, 255), current_user()]);
+            audit('policy-tls-add', $d, ['policy' => $pol], 'ok', 'TLS rule saved');
+            flash('success', "Saved. Mail to $d now leaves only as the rule says; if their server cannot do it, the mail waits in the queue (and bounces after 5 days).");
+        }
     }
     header('Location: policies.php'); exit;
 }
@@ -88,5 +103,24 @@ layout_start('Policies', 'policies', ['crumbs' => [['Administration', null]], 's
   </tbody></table></div>
   <div class="actions"><button class="btn p" type="submit">Save</button></div>
 </form>
+<?php endif; ?>
+<?php if (is_global_admin()):
+    try { $tls = db()->query('SELECT * FROM tls_policy ORDER BY domain')->fetchAll(); } catch (PDOException $e) { $tls = null; }
+    $TLS_POL = ['encrypt' => 'Always encrypted', 'verify' => 'Encrypted, certificate checked (MX name)', 'secure' => 'Encrypted, certificate checked (domain name)', 'dane-only' => 'Only with DANE (DNSSEC)']; ?>
+<div class="card mt-3"><h3>Encrypted delivery to chosen domains</h3>
+  <p class="small">Mail to other servers is encrypted whenever they support it (and checked with DANE where they publish it). For partners you exchange patient data with, you can require it: if their server cannot do it, the message waits instead of leaving unencrypted.</p>
+  <?php if ($tls === null): ?><div class="alert alert-warning small">The table is missing: run the database migrations (0013).</div><?php else: ?>
+  <div class="tablewrap"><table class="t"><thead><tr><th>Domain</th><th>Rule</th><th>Note</th><th></th></tr></thead><tbody>
+  <?php foreach ($tls as $t): ?><tr><td><b><?= h($t['domain']) ?></b></td><td class="small"><?= h($TLS_POL[$t['policy']] ?? $t['policy']) ?></td><td class="small"><?= h($t['note']) ?><div class="note"><?= h($t['created_by']) ?>, <?= h(ago2((int)$t['created'])) ?></div></td>
+    <td class="actions-cell"><form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="tls-del"><input type="hidden" name="domain" value="<?= h($t['domain']) ?>"><button class="btn btn-xs btn-danger-ghost" type="submit" data-confirm="Remove the rule for <?= h($t['domain']) ?>?">Remove</button></form></td></tr><?php endforeach; ?>
+  <?php if (!$tls): ?><tr><td colspan="4" class="text-muted">No rules: every domain gets the default (encrypted when possible).</td></tr><?php endif; ?></tbody></table></div>
+  <form method="post" class="mt-2" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end"><?= csrf_field() ?><input type="hidden" name="action" value="tls-add">
+    <div class="field"><label for="tdm">Domain</label><input id="tdm" name="domain" required placeholder="partner-hospital.org"></div>
+    <div class="field"><label for="tpl">Rule</label><select id="tpl" name="policy"><?php foreach ($TLS_POL as $v => $l): ?><option value="<?= $v ?>"><?= h($l) ?></option><?php endforeach; ?></select></div>
+    <div class="field" style="flex:1;min-width:180px"><label for="tnt">Note</label><input id="tnt" name="note" maxlength="255" placeholder="lab results partner"></div>
+    <button class="btn p" type="submit">Add</button></form>
+  <?php if (!is_file('/etc/postfix/mysql/tls_policy.cf') && (string)getenv('GENCORE_SERVICE') === ''): ?><div class="alert alert-warning small mt-2">Not switched on in this server's Postfix yet (smtp_tls_policy_maps). The rules are saved and used once it is.</div><?php endif; ?>
+  <?php endif; ?>
+</div>
 <?php endif; ?>
 <?php layout_end(); ?>

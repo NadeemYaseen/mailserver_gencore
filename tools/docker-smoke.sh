@@ -240,6 +240,13 @@ ctl logs list | grep -q '"key":"mail"' || fail "log viewer: mail.log not listed:
 ctl logs tail mail 20 postfix | grep -q 'postfix' || fail "log viewer: tail"
 ctl logs tail ../../etc/shadow 5 | grep -q '"ok":false' || fail "log viewer read a file outside its list"
 echo "logs ok"
+# encrypted delivery to chosen domains (I-06): the Postfix TLS policy map answers from vmail.tls_policy
+sql_q "INSERT INTO vmail.tls_policy (domain, policy) VALUES ('partner.test', 'verify'), ('lab.test', 'encrypt')" >/dev/null
+[ "$("${DC[@]}" exec -T postfix postmap -q partner.test mysql:/etc/postfix/mysql/tls_policy.cf)" = "verify match=hostname:nexthop" ] || fail "TLS policy map (verify)"
+[ "$("${DC[@]}" exec -T postfix postmap -q lab.test mysql:/etc/postfix/mysql/tls_policy.cf)" = "encrypt" ] || fail "TLS policy map (encrypt)"
+"${DC[@]}" exec -T postfix postconf -h smtp_tls_policy_maps | grep -q tls_policy.cf || fail "smtp_tls_policy_maps not set"
+sql_q "DELETE FROM vmail.tls_policy" >/dev/null
+echo "tls policy ok"
 "${DC[@]}" exec -T rspamd grep -q '@\.' /var/lib/gencore/maps/gencore_limits.map || fail "rate-limit map not written"
 "${DC[@]}" exec -T controller systemctl is-active postfix dovecot nginx mariadb >/dev/null || fail "service states"
 # allow & block lists (M-02): panel table -> sync -> map -> Rspamd plugin gencore_lists

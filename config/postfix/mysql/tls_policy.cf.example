@@ -1,0 +1,5 @@
+hosts       = __DB_HOST__
+user        = vmail
+password    = __DB_PASS_VMAIL__
+dbname      = vmail
+query = SELECT CASE policy WHEN 'verify' THEN 'verify match=hostname:nexthop' WHEN 'secure' THEN 'secure match=nexthop:dot-nexthop' ELSE policy END FROM tls_policy WHERE domain='%s'

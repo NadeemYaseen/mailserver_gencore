@@ -131,7 +131,7 @@ Updated 2026-12-08. Phases and goals are in [ROADMAP.md](ROADMAP.md). Tick a box
 | I-03 | REST API with scoped keys + OpenAPI page; webhooks | Dev | L |
 | I-04 | Mailing lists on mlmmj: GUI, RFC 8058 one-click unsubscribe, DMARC-safe From rewrite, DKIM, double opt-in, members-only posting, moderation queue, bounces, archive | Dev | L |
 | I-05 | Resources (rooms) via Radicale scheduling | Dev | M |
-| I-06 | Per-user TLS enforcement | Dev | S |
+| I-06 | ~~Per-user TLS enforcement~~ ✅ per recipient domain: `vmail.tls_policy` (migration 0013) → Postfix `smtp_tls_policy_maps` (`mysql/tls_policy.cf`): always encrypted / verified (MX name or domain) / DANE only; panel → Policies → Encrypted delivery to chosen domains. Clients already need TLS (submission). **Dev server:** Postfix map held | Dev | S |
 | I-07 | Wow: Security Center attack map | Dev | M |
 
 ## v0.6: Scale & polish (Oct 2027)

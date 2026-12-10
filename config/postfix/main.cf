@@ -83,6 +83,8 @@ smtp_tls_CAfile = /etc/ssl/certs/ca-certificates.crt
 # opportunistic TLS ("may"). Needs a validating resolver (Docker: the unbound service); without one it acts as "may".
 smtp_dns_support_level = dnssec
 smtp_tls_security_level = dane
+# per-domain TLS rules for chosen partners (I-06, panel -> Policies -> Encrypted delivery): encrypt / verify / secure
+smtp_tls_policy_maps = proxy:mysql:/etc/postfix/mysql/tls_policy.cf
 # SMTP Client TLS session cache
 smtp_tls_session_cache_database = btree:${data_directory}/smtp_scache
 smtpd_relay_restrictions = permit_mynetworks permit_sasl_authenticated defer_unauth_destination
@@ -95,7 +97,7 @@ milter_default_action = accept
 milter_protocol = 6
 mydomain = __PRIMARY_DOMAIN__
 non_smtpd_milters = __MILTER__
-proxy_read_maps = $canonical_maps $lmtp_generic_maps $local_recipient_maps $mydestination $mynetworks $recipient_bcc_maps $recipient_canonical_maps $relay_domains $relay_recipient_maps $relocated_maps $sender_bcc_maps $sender_canonical_maps $smtp_generic_maps $smtpd_sender_login_maps $transport_maps $virtual_alias_domains $virtual_alias_maps $virtual_mailbox_domains $virtual_mailbox_maps $sender_dependent_relayhost_maps
+proxy_read_maps = $canonical_maps $lmtp_generic_maps $local_recipient_maps $mydestination $mynetworks $recipient_bcc_maps $recipient_canonical_maps $relay_domains $relay_recipient_maps $relocated_maps $sender_bcc_maps $sender_canonical_maps $smtp_generic_maps $smtpd_sender_login_maps $transport_maps $virtual_alias_domains $virtual_alias_maps $virtual_mailbox_domains $virtual_mailbox_maps $sender_dependent_relayhost_maps $smtp_tls_policy_maps
 recipient_bcc_maps = proxy:mysql:/etc/postfix/mysql/recipient_bcc_maps_user.cf proxy:mysql:/etc/postfix/mysql/recipient_bcc_maps_domain.cf
 relay_domains = $mydestination proxy:mysql:/etc/postfix/mysql/relay_domains.cf
 sender_bcc_maps = proxy:mysql:/etc/postfix/mysql/sender_bcc_maps_user.cf proxy:mysql:/etc/postfix/mysql/sender_bcc_maps_domain.cf
