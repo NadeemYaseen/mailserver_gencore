@@ -61,6 +61,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $r = controller_json('backup', ['offsite-start']);
         audit('backup-offsite-push', SITE_HOST, '', !empty($r['ok']) ? 'ok' : 'failed', 'Off-site copy started');
         flash(!empty($r['ok']) ? 'success' : 'danger', !empty($r['ok']) ? 'Copying the newest backup off-site. The result shows on this page.' : 'Could not start: ' . ($r['error'] ?? ''));
+    } elseif ($act === 'update') {   // D-08: the host runs ./gencore update (backup first, health check, rollback)
+        $r = controller_json('update', ['request', current_user()]);
+        audit('update-request', SITE_HOST, '', !empty($r['ok']) ? 'ok' : 'failed', !empty($r['ok']) ? 'Update requested' : (string)($r['error'] ?? ''));
+        flash(!empty($r['ok']) ? 'success' : 'danger', !empty($r['ok']) ? 'Update requested. It starts within a minute: a backup first, then the new version. The panel may be unavailable for a minute or two.' : 'Could not request the update: ' . ($r['error'] ?? 'unknown error'));
     } elseif ($act === 'schedule') {
         $auto = !empty($_POST['auto']) ? '1' : '0';
         $hour = max(0, min(23, (int)($_POST['hour'] ?? 3)));
@@ -83,6 +87,7 @@ $olast = json_decode(ep_setting('backup_offsite_last'), true) ?: null;
 $total = array_sum(array_column($archives, 'size'));
 $newest = $archives[0]['mtime'] ?? 0;
 $docker = getenv('GENCORE_SERVICE') !== false && getenv('GENCORE_SERVICE') !== '';
+$upd = $docker ? controller_json('update', ['status']) : [];
 
 if ($running) header('Refresh: 4');
 layout_start('Backups', 'backup', ['crumbs' => [['Administration', null]],
@@ -156,6 +161,20 @@ layout_start('Backups', 'backup', ['crumbs' => [['Administration', null]],
       s.addEventListener('change', upd); upd();
     })();
     </script>
+    <?php if ($docker && !empty($upd['ok'])): $lt = (string)($upd['latest']['tag'] ?? ''); $cur = (string)($upd['current'] ?? 'dev');
+        $newer = $lt !== '' && ltrim($lt, 'v') !== $cur && version_compare(ltrim($lt, 'v'), $cur, '>'); $last = $upd['last'] ?? null; $pend = $upd['pending'] ?? null;
+        if (($last['state'] ?? '') === 'running' || $pend) header('Refresh: 10'); ?>
+    <form class="card" method="post"><?= csrf_field() ?><input type="hidden" name="action" value="update">
+      <h3>Updates<span class="grow"></span><?= $newer ? pill($lt . ' available', 'i') : pill('version ' . $cur, 'ok') ?></h3>
+      <p class="small">This server runs GenCore <b><?= h($cur) ?></b><?= $lt !== '' ? ($newer ? '; <b>' . h($lt) . '</b> is out' . (!empty($upd['latest']['url']) ? ' (<a href="' . h($upd['latest']['url']) . '" target="_blank" rel="noopener">what is new</a>)' : '') . '.' : ', the newest release.') : '.' ?>
+        Updating makes a backup first, then switches to the new version and checks that everything starts; if not, it goes back to this version by itself.</p>
+      <?php if ($pend && time() - (int)($pend['ts'] ?? 0) > 180): ?><div class="alert alert-warning small">The update was asked for <?= h(ago2((int)$pend['ts'])) ?> but has not started. On the server, run <span class="mono">./gencore enable-updates</span> once (as root), or <span class="mono">./gencore update</span>.</div>
+      <?php elseif ($pend): ?><div class="alert alert-info small">Update requested by <?= h((string)($pend['by'] ?? '')) ?>; starting…</div><?php endif; ?>
+      <?php if ($last): ?><p class="note">Last update: <?= ($last['state'] ?? '') === 'running' ? '<b>running</b> (' . h(ago2((int)$last['ts'])) . ')' : (($last['state'] ?? '') === 'ok' ? 'finished ' . h(ago2((int)$last['ts'])) . ', now ' . h((string)($last['version'] ?? '')) : '<b>failed</b> ' . h(ago2((int)$last['ts']))) ?></p>
+        <?php if (($last['state'] ?? '') === 'failed'): ?><details><summary class="small">What happened</summary><pre class="mono" style="font-size:11.5px;white-space:pre-wrap"><?= h((string)($last['message'] ?? '')) ?></pre></details><?php endif; ?><?php endif; ?>
+      <div class="actions"><button class="btn <?= $newer ? 'p' : '' ?>" type="submit" <?= $pend || ($last['state'] ?? '') === 'running' ? 'disabled' : '' ?> data-confirm="Update GenCore now? Mail keeps arriving (other servers retry), but the panel and webmail are away for a minute or two.">Update now</button></div>
+    </form>
+    <?php endif; ?>
     <div class="card"><h3>Passphrase</h3>
       <p class="small">Every backup is encrypted (AES-256) with this server's passphrase<?= $docker ? ', in <span class="mono">docker/backup.passphrase</span>' : '' ?>. <b>Keep a copy somewhere else</b>, for example in a password manager: without it no backup can be opened, not even by us.</p></div>
     <div class="card"><h3>Restoring</h3>

@@ -304,6 +304,11 @@ for _ in $(seq 60); do st=$(sql_q "SELECT state FROM emailpanel.import_jobs ORDE
 [ -z "$(sql_q "SELECT secret FROM emailpanel.import_jobs ORDER BY id DESC LIMIT 1")" ] || fail "import password not wiped"
 [ "$(sql_q "SELECT copied > 0 FROM emailpanel.import_jobs ORDER BY id DESC LIMIT 1")" = 1 ] || fail "import copied nothing"
 echo "import ok"
+# updates from the panel (D-08): status answers, a request is left for the host job
+ctl update status | grep -q '"current"' || fail "update status: $(ctl update status)"
+ctl update request smoke | grep -q '"ok":true' || fail "update request: $(ctl update request smoke)"
+"${DC[@]}" exec -T controller test -s /var/lib/gencore/settings/update-request || fail "update request not written"
+"${DC[@]}" exec -T controller rm -f /var/lib/gencore/settings/update-request
 ctl backup offsite-set none | grep '"ok": *true' >/dev/null || fail "backup offsite-set none: $(ctl backup offsite-set none)"
 # quarantine (M-01): a message refused for its score is kept; panel preview; the user's release request delivers it
 sql_q "INSERT INTO emailpanel.spam_settings (owner, junk_score, reject_score) VALUES ('$USER2', 0.2, 0.5)" >/dev/null

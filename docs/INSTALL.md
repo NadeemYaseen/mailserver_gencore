@@ -51,6 +51,7 @@ For a private repository, `docker login ghcr.io` first.
 |---|---|
 | `./gencore status` / `logs [service]` | container states / follow logs |
 | `./gencore update` | `git pull`, rebuild, database migrations, health check; rolls back to the previous images if it fails |
+| `./gencore enable-updates` | lets panel → Backups → **Update now** start an update (a host cron job, `/etc/cron.d/gencore-update`; `install` does this): backup, then `update`, outcome shown in the panel |
 | `./gencore backup [--out DIR]` | one encrypted archive now (also made every night: panel → Backups, which also downloads and tests them) |
 | `./gencore restore FILE` | replaces everything with the backup (checks the archive and passphrase first) |
 | `./gencore dns` / `setup` | the DNS records / the setup wizard link |

@@ -5,6 +5,7 @@
 #   ./gencore install [--hostname mail.example.com] [--email you@example.com] [--domain example.com] [--yes]
 #   ./gencore up | down | status | logs [service]
 #   ./gencore update                   new images (git pull first if you use git), migrations, health check, rollback
+#   ./gencore enable-updates           let the admin panel start updates (a host cron job; install does this)
 #
 # Images are built here from this checkout, or pulled from a registry when GENCORE_IMAGE_PREFIX names one (set it for
 # install, e.g. GENCORE_IMAGE_PREFIX=ghcr.io/<owner>/gencore ./gencore install ...; released versions are signed).
@@ -113,6 +114,7 @@ cmd_install() {
 
   start_stack
   wait_ready || { "${DC[@]}" ps; die "the stack did not start; see ./gencore logs"; }
+  cmd_enable_updates || say "warning: the panel's Update button needs ./gencore enable-updates (as root)"
   say ""
   say "GenCore Mail is running. Finish the setup in your browser:"
   say ""
@@ -142,7 +144,7 @@ EOF
 cmd_update() {
   docker_mode || die "not installed here"
   local img svc ver; ver=$(envval GENCORE_VERSION)
-  local services=(init postfix dovecot rspamd dav webmail panel web controller guard)
+  local services=(init postfix dovecot rspamd olefy unbound dav webmail panel web controller guard)
   say "keeping the current images as :previous"
   for svc in "${services[@]}"; do
     img="$(envval GENCORE_IMAGE_PREFIX)/$svc:$ver"
@@ -165,6 +167,37 @@ cmd_update() {
   "${DC[@]}" up -d --no-build
   wait_ready 60 && die "rolled back; the update did not start (database migrations are kept: they only add)"
   die "rollback did not start either: ./gencore logs"
+}
+
+# ── updates from the admin panel (D-08) ──────────────────────────────────────────────────────────────────────────
+# The panel's "Update now" leaves a request in the settings volume; this host job (cron, every minute) takes it,
+# makes a backup, runs `update` and writes the outcome back for the panel. It runs on the host because an update
+# replaces every container, the controller included.
+cmd_enable_updates() {
+  [ "$(id -u)" = 0 ] || die "run as root (it writes /etc/cron.d/gencore-update)"
+  [ -d /etc/cron.d ] || die "no cron on this host (/etc/cron.d): install cron, or run ./gencore update yourself"
+  printf '# GenCore Mail: updates started from the admin panel (./gencore enable-updates)\n* * * * * root %q update-if-requested >>/var/log/gencore-update.log 2>&1\n' \
+    "$ROOT/gencore" > /etc/cron.d/gencore-update
+  chmod 0644 /etc/cron.d/gencore-update
+  say "the admin panel can now start updates (/etc/cron.d/gencore-update)"
+}
+
+update_status() {   # STATE MESSAGE: for the panel (Backups -> Updates)
+  printf '{"state": "%s", "ts": %d, "version": "%s", "message": %s}\n' "$1" "$(date +%s)" "$(version)" \
+    "$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1][-1500:]))' "$2" 2>/dev/null || echo '""')" \
+    | "${DC[@]}" exec -T controller sh -c 'cat > /var/lib/gencore/settings/update-status' || true
+}
+
+cmd_update_if_requested() {
+  docker_mode || exit 0
+  "${DC[@]}" exec -T controller test -s /var/lib/gencore/settings/update-request 2>/dev/null || exit 0
+  "${DC[@]}" exec -T controller rm -f /var/lib/gencore/settings/update-request
+  exec 9>/run/gencore-update.lock; flock -n 9 || exit 0
+  update_status running "backing up, then updating"
+  local out rc=0
+  out=$( { cmd_backup && cmd_update; } 2>&1 ) || rc=$?
+  printf '%s\n' "$out"
+  if [ $rc = 0 ]; then update_status ok "$out"; else update_status failed "$out"; fi
 }
 
 # ── backup ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -269,6 +302,8 @@ case "$cmd" in
   status) "${DC[@]}" ps "$@";;
   logs) "${DC[@]}" logs --tail 200 -f "$@";;
   update) cmd_update "$@";;
+  enable-updates) cmd_enable_updates;;
+  update-if-requested) cmd_update_if_requested;;
   dns) cmd_dns;;
   setup) say "https://$(envval MAIL_HOSTNAME)/admin/setup.php?code=$(envval SETUP_TOKEN)";;
   backup) cmd_backup "$@";;

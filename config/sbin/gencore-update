@@ -1,0 +1,40 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# gencore-update: the admin panel's side of updates (roadmap D-08), in the controller.
+#   gencore-update status        current version, newest release, the last update's outcome, a pending request (JSON)
+#   gencore-update request WHO   ask the host to update (./gencore update-if-requested, cron, every minute)
+# The update itself runs on the host (it replaces every container, this one included): see ./gencore.
+set -euo pipefail
+S=/var/lib/gencore/settings
+REQ=$S/update-request
+ST=$S/update-status
+CACHE=/var/lib/gencore/update-latest.json
+REPO=${GENCORE_UPDATE_REPO:-NadeemYaseen/mailserver_gencore}
+
+jstr() { python3 -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$1"; }
+current() { cat /usr/share/gencore/VERSION 2>/dev/null || echo dev; }
+
+latest() {   # newest published release, cached for 6 hours; "" when it cannot be checked
+  if [ ! -s "$CACHE" ] || [ $(( $(date +%s) - $(stat -c %Y "$CACHE") )) -gt 21600 ]; then
+    mkdir -p "$(dirname "$CACHE")"
+    curl -fsS -m 10 -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null \
+      | python3 -c 'import json,sys; d=json.load(sys.stdin); print(json.dumps({"tag": d.get("tag_name",""), "url": d.get("html_url",""), "published": d.get("published_at","")}))' \
+      > "$CACHE.tmp" 2>/dev/null && mv "$CACHE.tmp" "$CACHE" || { rm -f "$CACHE.tmp"; echo '{"tag": ""}' > "$CACHE"; }
+  fi
+  cat "$CACHE"
+}
+
+case "${1:-}" in
+  status)
+    printf '{"ok": true, "current": %s, "latest": %s, "last": %s, "pending": %s}\n' "$(jstr "$(current)")" "$(latest)" \
+      "$( [ -s "$ST" ] && cat "$ST" || echo null)" \
+      "$( [ -s "$REQ" ] && cat "$REQ" || echo null)";;
+  request)
+    [ -d "$S" ] || { echo '{"ok": false, "error": "updates from the panel need the Docker version"}'; exit 0; }
+    if [ -s "$REQ" ]; then echo '{"ok": false, "error": "an update is already waiting to start"}'; exit 0; fi
+    if [ -s "$ST" ] && grep -q '"state": "running"' "$ST"; then echo '{"ok": false, "error": "an update is running"}'; exit 0; fi
+    who=${2:-panel}; [[ "$who" =~ ^[A-Za-z0-9@._+-]{1,200}$ ]] || who=panel
+    printf '{"by": "%s", "ts": %d}\n' "$who" "$(date +%s)" > "$REQ.tmp" && mv "$REQ.tmp" "$REQ"
+    echo '{"ok": true}';;
+  *) sed -n '3,6p' "$0" >&2; exit 2;;
+esac
