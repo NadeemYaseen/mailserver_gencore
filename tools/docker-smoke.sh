@@ -613,7 +613,7 @@ with smtplib.SMTP("127.0.0.1", 587, timeout=30) as s:
     s.starttls(context=ctx); s.login(u, pw)
     s.sendmail(u, [lst], ("From: Alice <%s>\r\nTo: %s\r\nSubject: list post\r\nMessage-ID: <listpost@x.test>\r\n\r\nhello members\r\n" % (u, lst)).encode())
 with smtplib.SMTP("127.0.0.1", 25, timeout=30) as s:
-    s.sendmail("stranger@outside.example", [lst], b"From: stranger@outside.example\r\nTo: " + lst.encode() + b"\r\nSubject: from a stranger\r\nMessage-ID: <stranger@outside.example>\r\n\r\nhi\r\n")
+    s.sendmail("stranger@example.net", [lst], b"From: stranger@example.net\r\nTo: " + lst.encode() + b"\r\nSubject: from a stranger\r\nMessage-ID: <stranger@example.net>\r\n\r\nhi\r\n")
 EOF2
 for _ in $(seq 45); do
   h=$("${DC[@]}" exec -T dovecot doveadm fetch -u "$USER2" hdr mailbox INBOX subject "[Smoke] list post" 2>/dev/null || true)
