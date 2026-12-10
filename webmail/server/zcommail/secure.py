@@ -236,9 +236,10 @@ def reply(i, k, cookie, text):
     orig = _message(row, key)
     dom = row["sender"].rsplit("@", 1)[-1]
     m = EmailMessage(policy=email.policy.SMTP)
-    m["From"] = email.utils.formataddr(("%s (secure reply)" % row["recipient"], "noreply@" + dom))
+    # No address in the display name and no Reply-To to another domain: spam filters rightly score both as spoofing
+    # (FROM_NEQ_DISPLAY_NAME, SPOOF_REPLYTO) and the reply would land in Junk. The address is in the text instead.
+    m["From"] = email.utils.formataddr(("Secure reply from %s" % row["recipient"].replace("@", " at "), "noreply@" + dom))
     m["To"] = row["sender"]
-    m["Reply-To"] = row["recipient"]
     subj = mime.dh(orig.get("Subject") or "")
     m["Subject"] = subj if subj.lower().startswith("re:") else "Re: " + subj
     m["Date"] = email.utils.formatdate(localtime=True)
@@ -246,8 +247,9 @@ def reply(i, k, cookie, text):
     if row["msgid"]:
         m["In-Reply-To"] = row["msgid"]
         m["References"] = row["msgid"]
-    m.set_content("%s replied through the secure-message page:\n\n%s\n\n-- \nTo answer securely, write back with "
-                  "\"Send securely\" switched on.\n" % (row["recipient"], text))
+    m.set_content("%s replied through the secure-message page:\n\n%s\n\n-- \nTo answer, write to %s with "
+                  "\"Send securely\" switched on (replying to this message does not reach them).\n"
+                  % (row["recipient"], text, row["recipient"]))
     try:
         with smtplib.SMTP(config.RELAY_HOST, config.RELAY_PORT, timeout=60) as s:
             s.ehlo("localhost")
