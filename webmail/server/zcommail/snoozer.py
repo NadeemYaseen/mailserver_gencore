@@ -89,3 +89,9 @@ if __name__ == "__main__":
         shares.sync()
     except Exception as e:  # noqa: BLE001
         print("shares: %s" % e, file=sys.stderr)
+    # and answers invitations sent to rooms and equipment (resources.py, I-05)
+    try:
+        from . import resources
+        resources.run()
+    except Exception as e:  # noqa: BLE001
+        print("resources: %s" % e, file=sys.stderr)

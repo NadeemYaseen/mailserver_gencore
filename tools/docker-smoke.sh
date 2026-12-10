@@ -455,6 +455,39 @@ echo "api ok"
 # attack map (I-07): the helper answers through the controller (placing needs the DB-IP database, fetched in the background)
 ctl attackmap points 24 | grep -q '"ok":true' || fail "attack map: $(ctl attackmap points 24)"
 echo "attack map ok"
+# rooms (I-05): an invitation to a room is accepted and put in its calendar; an overlapping one is declined
+ROOM=room1@$DOMAIN
+sql "INSERT INTO mailbox (username, password, name, language, mailboxformat, mailboxfolder, storagebasedirectory, storagenode, maildir, quota, domain, transport, created, modified, active)
+     VALUES ('$ROOM', '$HASH', 'Room One', 'en_US', 'maildir', 'Maildir', '/var/vmail', 'vmail1', '$DOMAIN/r/o/o/room1/', 512, '$DOMAIN', 'lmtp:unix:private/dovecot-lmtp', NOW(), NOW(), 1);
+     INSERT INTO forwardings (address, forwarding, domain, dest_domain, is_forwarding, active) VALUES ('$ROOM', '$ROOM', '$DOMAIN', '$DOMAIN', 0, 1)"
+sql_q "INSERT INTO emailpanel.resources (email, name, secret, created) VALUES ('$ROOM', 'Room One', '$PASS', UNIX_TIMESTAMP())" >/dev/null
+invite() { python3 - "$USER1" "$PASS" "$ROOM" "$1" "$2" <<'EOF2'
+import datetime as dt, smtplib, ssl, sys, uuid
+from email.message import EmailMessage
+u, pw, room, hours, title = sys.argv[1:]
+s = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=1)).replace(hour=int(hours), minute=0, second=0, microsecond=0)
+f = lambda d: d.strftime("%Y%m%dT%H%M%SZ")
+ics = "\r\n".join(["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//smoke//EN", "METHOD:REQUEST", "BEGIN:VEVENT", "UID:" + str(uuid.uuid4()),
+    "DTSTAMP:" + f(dt.datetime.now(dt.timezone.utc)), "DTSTART:" + f(s), "DTEND:" + f(s + dt.timedelta(hours=1)), "SUMMARY:" + title,
+    "ORGANIZER:mailto:" + u, "ATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:" + room, "END:VEVENT", "END:VCALENDAR", ""])
+m = EmailMessage(); m["From"] = u; m["To"] = room; m["Subject"] = "Invitation: " + title
+m.set_content("meeting"); m.add_alternative(ics.encode(), maintype="text", subtype="calendar", params={"method": "REQUEST"})
+ctx = ssl.create_default_context(); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
+with smtplib.SMTP("127.0.0.1", 587, timeout=30) as c:
+    c.starttls(context=ctx); c.login(u, pw); c.sendmail(u, [room], m.as_bytes())
+EOF2
+}
+booked() { sql_q "SELECT state FROM emailpanel.resource_bookings WHERE summary = '$1'"; }
+agent() { "${DC[@]}" exec -T -w /opt/gencore/webmail dovecot python3 -c 'from zcommail import resources; resources.run()'; }
+invite 10 "smoke room A" || fail "rooms: invitation not sent"
+for _ in $(seq 20); do agent >/dev/null 2>&1; [ -n "$(booked 'smoke room A')" ] && break; sleep 2; done
+[ "$(booked 'smoke room A')" = accepted ] || fail "rooms: first booking not accepted ($(booked 'smoke room A'); $(sql_q "SELECT last_error FROM emailpanel.resources"))"
+invite 10 "smoke room B" || fail "rooms: second invitation not sent"
+for _ in $(seq 20); do agent >/dev/null 2>&1; [ -n "$(booked 'smoke room B')" ] && break; sleep 2; done
+[ "$(booked 'smoke room B')" = declined ] || fail "rooms: overlapping booking not declined ($(booked 'smoke room B'))"
+for _ in $(seq 15); do "${DC[@]}" exec -T dovecot doveadm search -u "$USER1" mailbox INBOX subject "Accepted: smoke room A" | grep -q . && break; sleep 2; done
+"${DC[@]}" exec -T dovecot doveadm search -u "$USER1" mailbox INBOX subject "Accepted: smoke room A" | grep -q . || fail "rooms: the organiser got no answer"
+echo "rooms ok"
 # updates from the panel (D-08): status answers, a request is left for the host job
 ctl update status | grep -q '"current"' || fail "update status: $(ctl update status)"
 ctl update request smoke | grep -q '"ok":true' || fail "update request: $(ctl update request smoke)"
