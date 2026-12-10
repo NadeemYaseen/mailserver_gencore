@@ -11,6 +11,7 @@ GRANT SELECT ON `vmail`.* TO 'vmail'@'__DB_CLIENT_HOST__';
 GRANT SELECT, INSERT, UPDATE, DELETE ON `vmail`.`list_members` TO 'vmail'@'__DB_CLIENT_HOST__';
 GRANT SELECT, INSERT, UPDATE, DELETE ON `vmail`.`list_held` TO 'vmail'@'__DB_CLIENT_HOST__';
 GRANT SELECT, INSERT, UPDATE, DELETE ON `vmail`.`list_archive` TO 'vmail'@'__DB_CLIENT_HOST__';
+GRANT UPDATE (`secret`) ON `vmail`.`maillists` TO 'vmail'@'__DB_CLIENT_HOST__';   -- a list's link-signing key, made at first use
 
 -- admin panel and Dovecot quota/last-login writes
 CREATE USER IF NOT EXISTS 'vmailadmin'@'__DB_CLIENT_HOST__';
