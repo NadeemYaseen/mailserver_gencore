@@ -1,0 +1,2 @@
+# GenCore webhooks (I-03): post new alert events to the webhooks set in the panel
+* * * * * root /usr/local/sbin/gencore-webhooks run >>/var/log/gencore-webhooks.log 2>&1

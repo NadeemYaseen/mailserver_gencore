@@ -73,6 +73,8 @@ for u in $USER1 $USER2; do
   l=${u%@*}
   sql "INSERT INTO mailbox (username, password, name, language, mailboxformat, mailboxfolder, storagebasedirectory, storagenode, maildir, quota, domain, transport, created, modified, active)
        VALUES ('$u', '$HASH', '$l', 'en_US', 'maildir', 'Maildir', '/var/vmail', 'vmail1', '$DOMAIN/${l:0:1}/${l:1:1}/${l:2:1}/$l/', 1024, '$DOMAIN', 'lmtp:unix:private/dovecot-lmtp', NOW(), NOW(), 1)"
+  # the self-forwarding row the panel writes for every mailbox (alias domains resolve through it)
+  sql "INSERT INTO forwardings (address, forwarding, domain, dest_domain, is_forwarding, active) VALUES ('$u', '$u', '$DOMAIN', '$DOMAIN', 0, 1)"
 done
 
 echo "== mail: submission, delivery, IMAP, DKIM"
@@ -431,6 +433,22 @@ printf 'From: smoke@example.net\r\nTo: %s\r\nSubject: fts\r\nMessage-ID: <fts%s@
 [ -n "$("${DC[@]}" exec -T dovecot doveadm search -u "$USER2" mailbox INBOX body "$W")" ] || fail "fts: word not found"
 "${DC[@]}" exec -T dovecot sh -c "find /var/vmail -type d -name 'fts-flatcurve*' | head -1" | grep -q flatcurve || fail "fts: no Flatcurve index on disk"
 echo "full-text search ok"
+# REST API (I-03): a scoped key lists mailboxes and creates one; a missing scope and a wrong key are refused
+AKS=$(head -c 300 /dev/urandom | tr -dc 'A-Za-z0-9' | head -c 40)
+sql_q "INSERT INTO emailpanel.api_keys (name, prefix, hash, scopes, created) VALUES ('smoke', 'smk00001', SHA2('$AKS', 256), '[\"mailboxes:read\",\"mailboxes:write\"]', UNIX_TIMESTAMP())" >/dev/null
+api() { "${DC[@]}" exec -T -e R="$1" -e M="$2" -e A="Bearer gck_smk00001_$3" -e B="${4:-}" panel php -r '
+  $_GET=["r"=>getenv("R")]; $_SERVER["REQUEST_METHOD"]=getenv("M"); $_SERVER["HTTP_AUTHORIZATION"]=getenv("A"); $_SERVER["REMOTE_ADDR"]="127.0.0.1";
+  stream_wrapper_unregister("php"); stream_wrapper_register("php", "SmokeIn"); class SmokeIn { public $context; private $d; private $p = 0;
+    function stream_open() { $this->d = (string)getenv("B"); return true; } function stream_read($n) { $r = substr($this->d, $this->p, $n); $this->p += strlen($r); return $r; }
+    function stream_eof() { return $this->p >= strlen($this->d); } function stream_stat() { return []; } }
+  include "/opt/www/email-admin/api-v1.php";'; }
+api /v1/mailboxes GET "$AKS" | grep -qF "\"$USER1\"" || fail "api: list mailboxes: $(api /v1/mailboxes GET "$AKS")"
+api /v1/mailboxes POST "$AKS" "{\"email\":\"apinew@$DOMAIN\",\"name\":\"Api New\",\"quota_mb\":100}" | grep -q '"password"' || fail "api: create mailbox"
+[ "$(sql_q "SELECT COUNT(*) FROM vmail.mailbox WHERE username = 'apinew@$DOMAIN'")" = 1 ] || fail "api: mailbox not in the database"
+api /v1/stats GET "$AKS" | grep -q 'lacks the scope' || fail "api: missing scope not refused"
+api /v1/domains GET wrongwrongwrongwrongwrongwrongwrongwrong | grep -q 'unknown or revoked' || fail "api: bad key not refused"
+sql_q "SELECT COUNT(*) FROM emailpanel.audit_log WHERE admin = 'api:smoke' AND action = 'api-mailbox-create'" | grep -qx 1 || fail "api: create not audited"
+echo "api ok"
 # updates from the panel (D-08): status answers, a request is left for the host job
 ctl update status | grep -q '"current"' || fail "update status: $(ctl update status)"
 ctl update request smoke | grep -q '"ok":true' || fail "update request: $(ctl update request smoke)"

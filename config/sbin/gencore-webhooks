@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""gencore-webhooks: post alert events to webhooks (roadmap I-03).
+
+  gencore-webhooks run          cron, every minute: new events (emailpanel.events) to every enabled webhook
+  gencore-webhooks test ID      post a test event to webhook ID now; prints {"ok", "status"}
+
+Each event is one POST with a JSON body {"id", "ts", "kind", "severity", "title", "body", "server"} and the header
+X-GenCore-Signature: sha256=<HMAC-SHA256 of the body with the webhook's secret>. A webhook only gets events of its
+kinds ('*' = all) at or above its minimum severity. On a failure the webhook stops at that event and tries again on
+the next run (so receivers must accept the same id twice); a new webhook starts with the events from its creation on.
+"""
+import hashlib
+import hmac
+import json
+import sys
+import time
+import urllib.error
+import urllib.request
+
+from gencore_site import db_connect, SITE
+
+SEV = {"info": 0, "low": 0, "medium": 1, "high": 2}
+
+
+def post(url, secret, payload):
+    body = json.dumps(payload, separators=(",", ":")).encode()
+    sig = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+    req = urllib.request.Request(url, data=body, method="POST", headers={
+        "Content-Type": "application/json", "User-Agent": "GenCore-Webhooks/1", "X-GenCore-Signature": "sha256=" + sig,
+        "X-GenCore-Event": str(payload.get("kind", ""))})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return 200 <= r.status < 300, "HTTP %d" % r.status
+    except urllib.error.HTTPError as e:
+        return False, "HTTP %d" % e.code
+    except Exception as e:   # noqa: BLE001
+        return False, str(e)[:100]
+
+
+def payload(row):
+    eid, ts, kind, sev, title, body = row
+    return {"id": int(eid), "ts": int(ts), "kind": kind, "severity": sev, "title": title, "body": body or "", "server": SITE["HOSTNAME"]}
+
+
+def run():
+    conn = db_connect("emailpanel", autocommit=True)
+    with conn.cursor() as cur:
+        cur.execute("SELECT id, url, kinds, min_severity, secret, last_event, created FROM webhooks WHERE enabled = 1")
+        hooks = cur.fetchall()
+        for hid, url, kinds, minsev, secret, last, created in hooks:
+            if not last:    # start with the events since the webhook was made
+                cur.execute("SELECT COALESCE(MAX(id), 0) FROM events WHERE ts < %s", (created,))
+                last = cur.fetchone()[0]
+            cur.execute("SELECT id, ts, kind, severity, title, body FROM events WHERE id > %s ORDER BY id LIMIT 50", (last,))
+            want = {k.strip() for k in kinds.split(",")} if kinds.strip() != "*" else None
+            status = None
+            for row in cur.fetchall():
+                if (want is None or row[2] in want) and SEV.get(row[3], 0) >= SEV.get(minsev, 1):
+                    ok, status = post(url, secret, payload(row))
+                    if not ok:
+                        break
+                last = row[0]
+            cur.execute("UPDATE webhooks SET last_event = %s" + (", last_status = %s, last_ts = %s" if status else "") + " WHERE id = %s",
+                        (last, status, int(time.time()), hid) if status else (last, hid))
+    return 0
+
+
+def test(hid):
+    conn = db_connect("emailpanel", autocommit=True)
+    with conn.cursor() as cur:
+        cur.execute("SELECT url, secret FROM webhooks WHERE id = %s", (hid,))
+        r = cur.fetchone()
+        if not r:
+            print(json.dumps({"ok": False, "error": "no such webhook"}))
+            return 0
+        ok, status = post(r[0], r[1], {"id": 0, "ts": int(time.time()), "kind": "test", "severity": "info",
+                                       "title": "GenCore test event", "body": "Sent from the admin panel.", "server": SITE["HOSTNAME"]})
+        cur.execute("UPDATE webhooks SET last_status = %s, last_ts = %s WHERE id = %s", ("test: " + status, int(time.time()), hid))
+    print(json.dumps({"ok": ok, "status": status}))
+    return 0
+
+
+if __name__ == "__main__":
+    a = sys.argv[1:]
+    if a == ["run"]:
+        sys.exit(run())
+    if len(a) == 2 and a[0] == "test" and a[1].isdigit():
+        sys.exit(test(int(a[1])))
+    print(__doc__, file=sys.stderr)
+    sys.exit(2)

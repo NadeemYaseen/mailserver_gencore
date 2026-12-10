@@ -44,6 +44,7 @@ HELPERS = {   # helper -> (path, allowed first arguments, timeout)
     "trace": ("/usr/local/sbin/gencore-trace", {"show"}, 60),
     "logs": ("/usr/local/sbin/gencore-logs", {"list", "tail"}, 60),
     "retention": ("/usr/local/sbin/gencore-retention", {"preview"}, 600),
+    "webhooks": ("/usr/local/sbin/gencore-webhooks", {"test"}, 30),
     "backup": ("/usr/local/sbin/gencore-backup", {"list", "verify", "delete", "start", "job", "offsite-set", "offsite-test", "offsite-start"}, 120),
     "setup": ("/usr/local/sbin/gencore-setup", {"status", "dkim", "admin-allow", "acme"}, 60),
     "dkim": ("/usr/local/sbin/gencore-dkim", {"list", "create", "activate", "delete"}, 120),

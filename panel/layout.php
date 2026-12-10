@@ -121,6 +121,7 @@ function layout_start(string $title, string $active_page = '', array $opt = []):
           <?= $group('Administration') ?>
           <?= $nav('audit', 'audit.php', 'doc', 'Audit Log') ?>
           <?php if ($GA): ?><?= $nav('logs', 'logs.php', 'doc', 'Logs') ?><?php endif; ?>
+          <?php if ($GA): ?><?= $nav('apikeys', 'apikeys.php', 'lock', 'API & webhooks') ?><?php endif; ?>
           <?= $nav('reports', 'reports.php', 'chart', 'Weekly report') ?>
           <?= $nav('limits', 'limits.php', 'gauge', 'Sending limits') ?>
           <?= $nav('policies', 'policies.php', 'shield', 'Policies') ?>

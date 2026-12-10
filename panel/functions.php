@@ -12,7 +12,7 @@ if (!defined('FEATURE_MAILLISTS')) define('FEATURE_MAILLISTS', false);
 
 // ─── Session & Auth ────────────────────────────────────────────────
 
-if (PHP_SAPI !== 'cli') {   // cron jobs (report-cli.php) run without a session
+if (PHP_SAPI !== 'cli' && !defined('GENCORE_API')) {   // cron jobs (report-cli.php) and the REST API (api-v1.php) run without a session
 ini_set('session.use_strict_mode', '1');
 ini_set('session.use_only_cookies', '1');
 ini_set('session.cookie_httponly', '1');
