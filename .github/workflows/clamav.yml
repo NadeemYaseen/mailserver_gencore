@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The whole smoke test with the optional virus scanner (COMPOSE_PROFILES=clamav, CLAMAV=yes): ClamAV must start,
+# download its signatures and make Rspamd reject the EICAR test file (roadmap D-02). Weekly, and when its parts change.
+name: ClamAV
+on:
+  schedule:
+    - cron: '0 5 * * 3'
+  push:
+    branches: [main]
+    paths: [docker/compose.yml, docker/images/rspamd/**, config/rspamd/antivirus.conf, .github/workflows/clamav.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: clamav-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - name: Stack smoke test with virus scanning
+        env: { SMOKE_CLAMAV: '1' }
+        run: tools/docker-smoke.sh

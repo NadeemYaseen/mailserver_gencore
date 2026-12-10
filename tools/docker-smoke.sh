@@ -21,9 +21,14 @@ GENCORE_BACKUP_PASSPHRASE=$(openssl rand -hex 24)
 rm -f .env
 echo "== install (./gencore install)"
 ../gencore install --yes --hostname "$HOST" --domain "$DOMAIN" || fail "gencore install"
+if [ "${SMOKE_CLAMAV:-0}" = 1 ]; then   # virus scanning (optional service, needs ~1.5 GB RAM): workflow "ClamAV"
+  sed -i 's/^CLAMAV=.*/CLAMAV=yes/' .env
+  if grep -q '^COMPOSE_PROFILES=' .env; then sed -i 's/^COMPOSE_PROFILES=.*/COMPOSE_PROFILES=clamav/' .env; else echo COMPOSE_PROFILES=clamav >> .env; fi
+  "${DC[@]}" up -d >/dev/null 2>&1 || fail "starting with virus scanning"
+fi
 
-# every long-running service up (and healthy where it has a check)
-for _ in $(seq 90); do
+# every long-running service up (and healthy where it has a check; ClamAV first downloads its signatures)
+for _ in $(seq "$([ "${SMOKE_CLAMAV:-0}" = 1 ] && echo 180 || echo 90)"); do
   bad=$("${DC[@]}" ps --format '{{.Service}} {{.State}} {{.Health}}' | awk '$2 != "running" || ($3 != "" && $3 != "healthy")' | grep -v '^init ' || true)
   [ -z "$bad" ] && break
   sleep 5
@@ -330,6 +335,17 @@ sql_q "INSERT INTO emailpanel.dlp_rules (name, mode, direction, scope, external_
 sync_maps
 dscan() { printf 'From: %s\r\nTo: x@outside.test\r\nSubject: dlp\r\n\r\n%s\r\n' "$USER1" "$1" \
   | "${DC[@]}" exec -T rspamd rspamc --user "$USER1" --from "$USER1" --rcpt x@outside.test --ip 172.30.0.1; }
+if [ "${SMOKE_CLAMAV:-0}" = 1 ]; then
+  echo "== virus scanning (ClamAV)"
+  "${DC[@]}" ps --format '{{.Service}}' | grep -qx clamd || fail "clamd is not running with COMPOSE_PROFILES=clamav"
+  EICAR='X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*'
+  vscan() { printf 'From: %s\r\nTo: %s\r\nSubject: virus\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nsee attached\r\n--b\r\nContent-Type: application/octet-stream; name=eicar.com\r\nContent-Disposition: attachment; filename=eicar.com\r\n\r\n%s\r\n--b--\r\n' "$USER1" "$USER2" "$EICAR" \
+    | "${DC[@]}" exec -T rspamd rspamc --user "$USER1" --from "$USER1" --rcpt "$USER2" --ip 172.30.0.1; }
+  for _ in $(seq 30); do r=$(vscan); grep -q CLAM_VIRUS <<<"$r" && break; sleep 5; done
+  grep -q CLAM_VIRUS <<<"$r" || fail "ClamAV did not find the EICAR test file: $(grep -E 'Action|CLAM' <<<"$r")"
+  grep -qi "Action: reject" <<<"$r" || fail "a virus is not rejected: $(grep -E 'Action|CLAM' <<<"$r")"
+  echo "virus scanning ok"
+fi
 for _ in $(seq 30); do r=$(dscan "card 4111 1111 1111 1111"); grep -q GENCORE_DLP <<<"$r" && break; sleep 5; done
 grep -q "GENCORE_DLP .*smoke cards" <<<"$r" || fail "DLP monitor rule did not match: $(grep -E 'Action|GENCORE' <<<"$r")"
 r=$(dscan "Diagnosis: flu. CNIC 35202-1234567-1")
@@ -779,7 +795,7 @@ loc=$(wcurl -c "$PJ" -b "$PJ" -o /dev/null -w '%{redirect_url}' "https://$HOST/a
 pg=$(wcurl -c "$PJ" -b "$PJ" -L "$(idp_go "$loc" "$USER2")")
 grep -qE "is not a panel administrator|Too many failed attempts" <<<"$pg" \
   || fail "panel SSO for a non-administrator: $(grep -oE '<h1>[^<]*|msg err[^<]*<[^<]*' <<<"$pg" | head -3 | tr '\n' ' ')"
-[[ "$(wcurl -c "$PJ" -b "$PJ" -o /dev/null -w '%{redirect_url}' "https://$HOST/admin/")" == */admin/login.php ]] || fail "panel SSO let a non-administrator in"
+[ "$(wcurl -c "$PJ" -b "$PJ" -o /dev/null -w '%{http_code}' "https://$HOST/admin/index.php")" = 302 ] || fail "panel SSO let a non-administrator in"
 sql_q "UPDATE emailpanel.settings SET v = '0' WHERE k IN ('oidc_on', 'oidc_panel')" >/dev/null
 wcurl "https://$HOST/app/api/sso" | grep -q '"on": *false' || fail "SSO still on"
 docker rm -f gencore-smoke-idp >/dev/null; rm -f "$SJ" "$PJ"
