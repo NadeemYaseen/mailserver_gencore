@@ -125,6 +125,7 @@ function layout_start(string $title, string $active_page = '', array $opt = []):
           <?php if (FEATURE_MAILLISTS): ?><?= $nav('lists', 'aliases.php', 'users', 'Mailing lists') ?><?php endif; ?>
           <?= $nav('aliasesv1', 'forwards.php', 'arrow', 'Aliases') ?>
           <?= $nav('shared', 'shared.php', 'users', 'Shared mailboxes') ?>
+          <?php if ($GA): ?><?= $nav('imports', 'imports.php', 'arrow', 'Migrations') ?><?php endif; ?>
           <?= $nav('domainadmin', 'domain-admin.php', 'cog', 'Domain settings') ?>
           <?php if (is_super_admin()): ?><?= $nav('admins', 'admins.php', 'lock', 'Panel admins') ?>
           <?= $nav('backup', 'backup.php', 'archive', 'Backups') ?>

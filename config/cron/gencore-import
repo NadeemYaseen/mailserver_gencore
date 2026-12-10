@@ -1,0 +1,2 @@
+# GenCore mailbox imports (M-09): runs anything left queued
+* * * * * root /usr/local/sbin/gencore-import worker >>/var/log/gencore-import.log 2>&1

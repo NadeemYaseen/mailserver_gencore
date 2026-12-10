@@ -295,6 +295,15 @@ curl -sk --resolve "mta-sts.$DOMAIN:443:127.0.0.1" "https://mta-sts.$DOMAIN/.wel
 [ "$("${DC[@]}" exec -T postfix postconf -h smtp_tls_security_level | tr -d '\r')" = dane ] || fail "postfix outbound TLS is not DANE"
 "${DC[@]}" exec -T postfix grep -q trust-ad /etc/resolv.conf || fail "postfix resolv.conf lacks trust-ad"
 echo "dns ok"
+# mailbox import (M-09): copy USER1's mail over IMAP into USER2 through the panel's job table and the controller
+sql_q "INSERT INTO emailpanel.import_jobs (mailbox, src_host, src_port, src_tls, src_verify, src_user, auth, secret, folders, error, created)
+  VALUES ('$USER2', '$HOST', 993, 'imaps', 0, '$USER1', 'password', '$PASS', '', '', UNIX_TIMESTAMP())" >/dev/null
+ctl import start | grep -q '"ok":true' || fail "import start: $(ctl import start)"
+for _ in $(seq 60); do st=$(sql_q "SELECT state FROM emailpanel.import_jobs ORDER BY id DESC LIMIT 1"); [ "$st" = done ] || [ "$st" = failed ] && break; sleep 2; done
+[ "$st" = done ] || fail "import job: $st $(sql_q "SELECT error FROM emailpanel.import_jobs ORDER BY id DESC LIMIT 1")"
+[ -z "$(sql_q "SELECT secret FROM emailpanel.import_jobs ORDER BY id DESC LIMIT 1")" ] || fail "import password not wiped"
+[ "$(sql_q "SELECT copied > 0 FROM emailpanel.import_jobs ORDER BY id DESC LIMIT 1")" = 1 ] || fail "import copied nothing"
+echo "import ok"
 ctl backup offsite-set none | grep '"ok": *true' >/dev/null || fail "backup offsite-set none: $(ctl backup offsite-set none)"
 # quarantine (M-01): a message refused for its score is kept; panel preview; the user's release request delivers it
 sql_q "INSERT INTO emailpanel.spam_settings (owner, junk_score, reject_score) VALUES ('$USER2', 0.2, 0.5)" >/dev/null
