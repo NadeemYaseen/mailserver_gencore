@@ -73,6 +73,16 @@ grep -q "^PRIMARY_DOMAIN=$DOMAIN$" .env || fail "refused set-domain still change
 p=$("${W[@]}" -L --data-urlencode "_csrf=$(csrf "$p")" -d step=access --data-urlencode $'nets=10.0.0.0/8\n172.16.0.0/12\n192.168.0.0/16\n127.0.0.1' "https://$HOST/admin/setup.php?s=access")
 grep 'DNS records for' >/dev/null <<<"$p" || fail "wizard: admin networks not saved"
 "${DC[@]}" exec -T web cat /etc/nginx/snippets/gencore-admin-allow.conf | grep 'from the setup wizard' >/dev/null || fail "wizard networks not applied in nginx"
+# locked out of the panel: change the list from the server's shell
+../gencore admin-allow add 198.51.100.7 >/dev/null || fail "admin-allow add"
+"${DC[@]}" exec -T web grep -q 'allow 198.51.100.7/32;' /etc/nginx/snippets/gencore-admin-allow.conf || fail "admin-allow add not applied in nginx"
+grep -q '^ADMIN_ALLOW=.*198.51.100.7' .env || fail "admin-allow did not update .env"
+../gencore admin-allow | grep -q '198.51.100.7' || fail "admin-allow list"
+! ../gencore admin-allow add not-an-ip >/dev/null 2>&1 || fail "admin-allow accepted a bad address"
+../gencore admin-allow remove 198.51.100.7 >/dev/null || fail "admin-allow remove"
+! "${DC[@]}" exec -T web grep -q '198.51.100.7' /etc/nginx/snippets/gencore-admin-allow.conf || fail "admin-allow remove not applied"
+"${DC[@]}" exec -T web grep -q 'allow 127.0.0.1/32;' /etc/nginx/snippets/gencore-admin-allow.conf || fail "admin-allow remove dropped other entries"
+echo "admin-allow ok"
 p=$("${W[@]}" -L "https://$HOST/admin/setup.php?s=https")
 grep 'self-signed' >/dev/null <<<"$p" || fail "wizard: certificate step"
 grep -q 'already has a valid certificate' <<<"$p" && fail "wizard calls the temporary certificate valid"

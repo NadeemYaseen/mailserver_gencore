@@ -5,6 +5,7 @@
 #   ./gencore install [--hostname mail.example.com] [--email you@example.com] [--domain example.com] [--yes]
 #   ./gencore set-domain [DOMAIN] [--hostname HOST | --keep-hostname] [--yes]   change the mail domain (before the
 #                                      first mailbox) and/or the server name (any time)
+#   ./gencore admin-allow [add|remove NET... | reset]   who may open the admin panel (when locked out of it)
 #   ./gencore uninstall [--yes] [--keep-backups]   remove GenCore from this server: containers, data, images, settings
 #   ./gencore up | down | status | logs [service]
 #   ./gencore update                   new images (git pull first if you use git), migrations, health check, rollback
@@ -42,7 +43,11 @@ rnd() { openssl rand -hex 16; }
 version() { cat "$ROOT/VERSION" 2>/dev/null || echo dev; }
 docker_mode() { command -v docker >/dev/null 2>&1 && [ -f "$ENV" ]; }
 registry() { [[ "$(envval GENCORE_IMAGE_PREFIX)" == */* ]]; }   # published images (D-09) instead of local builds
-start_stack() { if registry; then "${DC[@]}" pull --quiet && "${DC[@]}" up -d --no-build; else "${DC[@]}" up -d --build; fi; }
+up_d() {   # docker compose up -d, once more after an error (Docker can race when two containers fill a new shared volume)
+  "${DC[@]}" up -d "$@" && return 0
+  say "starting again (Docker reported an error; usually a one-off)"; sleep 5; "${DC[@]}" up -d "$@"
+}
+start_stack() { if registry; then "${DC[@]}" pull --quiet && up_d --no-build; else up_d --build; fi; }
 setenv() {   # setenv FILE KEY VALUE
   local v=$3; v=${v//\\/\\\\}; v=${v//#/\\#}; v=${v//&/\\&}
   if grep -q "^$2=" "$1"; then sed -i "s#^$2=.*#$2=$v#" "$1"; else echo "$2=$3" >> "$1"; fi
@@ -185,11 +190,53 @@ cmd_set_domain() {
   [[ "$(envval ADMIN_EMAIL)" != *"@$old" ]] || setenv "$ENV" ADMIN_EMAIL "postmaster@$domain"
   [[ "$(envval ACME_EMAIL)" != *"@$old" ]] || setenv "$ENV" ACME_EMAIL "postmaster@$domain"
   setenv "$ENV" MAIL_HOSTNAME "$host"
-  if registry; then "${DC[@]}" up -d --no-build; else "${DC[@]}" up -d; fi   # recreates what reads the changed settings
+  if registry; then up_d --no-build; else up_d; fi   # recreates what reads the changed settings
   wait_ready || { "${DC[@]}" ps; die "the stack did not come back; see ./gencore logs (old settings: $ENV.bak-*)"; }
   say "done. Point $host to this server in DNS, then open the setup wizard:"
   say "    https://$host/admin/setup.php?code=$(envval SETUP_TOKEN)"
   say "(until DNS points here, use https://<this server's IP>/admin/setup.php)"
+}
+
+# ── admin-allow: who may open /admin, from the server's shell (for when nobody can reach the panel any more) ─────────
+cmd_admin_allow() {
+  local act=${1:-list} cur a n out
+  local -a nets=() new=()
+  [ -f "$ENV" ] || die "not installed here (no $ENV)"
+  # the current list: the setup wizard's (settings volume) wins over ADMIN_ALLOW in .env, as in the web container
+  cur=$("${DC[@]}" exec -T controller cat /var/lib/gencore/settings/admin-allow 2>/dev/null | tr -d '\r' || true)
+  [ -n "$cur" ] || cur=$(envval ADMIN_ALLOW | tr ',' ' ')
+  [ -n "$cur" ] || cur="10.0.0.0/8 172.16.0.0/12 192.168.0.0/16"
+  read -ra nets <<<"$(echo $cur)"
+  case "$act" in
+    list|"")
+      say "May open https://$(envval MAIL_HOSTNAME)/admin:"; printf '  %s\n' "${nets[@]}"
+      # addresses refused at /admin lately (nginx answers 403): often the one you are locked out from
+      out=$("${DC[@]}" logs --no-log-prefix --since 72h web 2>/dev/null | sed 's/^\x1b\[[0-9;]*K//' \
+            | awk '$9 == 403 && $7 ~ /^\/admin/ {print $1}' | sort | uniq -c | sort -rn | head -5 || true)
+      if [ -n "$out" ]; then say "Refused at /admin in the last 3 days (count, address):"; say "$out"; fi
+      say "Add one:  ./gencore admin-allow add 203.0.113.7   (your address: open https://ifconfig.me on your computer)"
+      return 0;;
+    add) shift; [ $# -gt 0 ] || die "usage: ./gencore admin-allow add IP-or-NETWORK..."; new=("${nets[@]}" "$@");;
+    remove) shift; [ $# -gt 0 ] || die "usage: ./gencore admin-allow remove IP-or-NETWORK..."
+      for a in "${nets[@]}"; do
+        n=0; for x in "$@"; do [ "$a" = "$x" ] || [ "$a" = "$x/32" ] || [ "$a" = "$x/128" ] && n=1; done
+        [ $n = 1 ] || new+=("$a")
+      done
+      [ ${#new[@]} -lt ${#nets[@]} ] || die "not in the list: $*"
+      [ ${#new[@]} -gt 0 ] || die "that would leave nobody able to open the admin panel; add another address first";;
+    reset) new=(10.0.0.0/8 172.16.0.0/12 192.168.0.0/16);;
+    *) die "usage: ./gencore admin-allow [add NET... | remove NET... | reset]";;
+  esac
+  # the controller checks every entry, saves the list on the settings volume and reloads nginx
+  out=$("${DC[@]}" exec -T controller gencore-setup admin-allow "${new[@]}" 2>&1) || die "not changed: $out (is the stack running? ./gencore status)"
+  grep -q '"ok": true' <<<"$out" || die "not changed: $(sed -n 's/.*"error": "\([^"]*\)".*/\1/p' <<<"$out")"
+  cur=$("${DC[@]}" exec -T controller cat /var/lib/gencore/settings/admin-allow 2>/dev/null | tr -d '\r' | paste -sd' ' -)
+  setenv "$ENV" ADMIN_ALLOW "$cur"   # keep .env the same, so nothing older comes back
+  "${DC[@]}" exec -T mariadb sh -c 'MYSQL_PWD=$MARIADB_ROOT_PASSWORD mariadb -u root emailpanel' >/dev/null 2>&1 <<SQL || true
+INSERT INTO audit_log (ts, admin, ip, page, action, target, details, result, message)
+VALUES (NOW(), 'server shell', '127.0.0.1', 'gencore', 'admin-allow', '$act', '$(printf '%s ' "$cur" | tr -cd '0-9a-fA-F:./ ')', 'ok', 'Admin panel networks changed with ./gencore admin-allow');
+SQL
+  say "Saved and applied. May open /admin now:"; printf '  %s\n' $cur
 }
 
 # ── uninstall: remove whatever of this install is found, report what was not; never stops half-way ────────────────────
@@ -206,16 +253,19 @@ cmd_uninstall() {
   [ $yes = 1 ] || { read -rp "Type UNINSTALL to continue: " a; [ "$a" = UNINSTALL ] || { say "nothing removed"; exit 1; }; }
   note() { local list=$1; shift; eval "$list+=(\"\$*\")"; }
 
+  local dock=0 helper=""
   if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
     note missing "Docker (not installed or not running): containers, volumes, network and images not checked"
   else
-    local lbl="label=com.docker.compose.project=$PROJECT"
+    dock=1; local lbl="label=com.docker.compose.project=$PROJECT"
     # containers (and the images they run, to remove after them)
     mapfile -t x < <(docker ps -aq --filter "$lbl" 2>/dev/null || true)
     if [ ${#x[@]} -gt 0 ]; then
       mapfile -t imgs < <(docker inspect -f '{{.Config.Image}}' "${x[@]}" 2>/dev/null | sort -u || true)
+      helper=${imgs[0]:-}
       if docker rm -f "${x[@]}" >/dev/null 2>&1; then note removed "${#x[@]} containers"; else note failed "some containers (docker ps -a --filter $lbl)"; fi
     else note missing "containers"; fi
+    helper=${helper:-$(docker image ls --format '{{.Repository}}:{{.Tag}}' "$prefix/*" 2>/dev/null | head -1)}
     # data volumes: by Compose label, and by name (volumes made by an older restore had no label)
     mapfile -t x < <({ docker volume ls -q --filter "$lbl"; docker volume ls -q --filter "name=^${PROJECT}_"; } 2>/dev/null | sort -u || true)
     if [ ${#x[@]} -gt 0 ]; then
@@ -227,6 +277,21 @@ cmd_uninstall() {
     if [ ${#x[@]} -gt 0 ]; then
       docker network rm "${x[@]}" >/dev/null 2>&1 && note removed "network" || note failed "network (docker network ls --filter $lbl)"
     else note missing "network"; fi
+  fi
+
+  # files on the host
+  for a in "$ENV" "$D/backup.passphrase" "/etc/cron.d/gencore-update"; do
+    if [ -e "$a" ]; then rm -f "$a" && note removed "$a" || note failed "$a"; else note missing "$a"; fi
+  done
+  mapfile -t x < <(compgen -G "$ENV.bak-*" || true); [ ${#x[@]} -eq 0 ] || { rm -f "${x[@]}" && note removed "${#x[@]} old settings copies (.env.bak-*)" || note failed "$ENV.bak-*"; }
+  if [ $keep = 1 ]; then note kept "backups in $bdir"
+  elif [ -d "$bdir" ]; then
+    # files the backup service wrote as root: when we are not root, delete them through a container (images still here)
+    rm -rf "$bdir" 2>/dev/null || { [ -n "$helper" ] && docker run --rm --entrypoint rm -v "$(dirname "$bdir"):/p" "$helper" -rf "/p/$(basename "$bdir")" >/dev/null 2>&1; } || true
+    [ ! -e "$bdir" ] && note removed "backups ($bdir)" || note failed "backups ($bdir) (try with sudo)"
+  else note missing "backups folder $bdir"; fi
+
+  if [ $dock = 1 ]; then
     # images: the ones its containers ran plus every $prefix/* image; one still used by another container stays
     # (+ the fixed third-party images named in compose.yml: mariadb, redis, clamav, also when their service was off)
     mapfile -t x < <({ printf '%s\n' "${imgs[@]}"; sed -n 's/^ *image: *\([^$ ]*\) *$/\1/p' "$D/compose.yml" 2>/dev/null; docker image ls --format '{{.Repository}}:{{.Tag}}' 2>/dev/null | grep "^$prefix/" ; } | grep -v '^$' | grep -v ':<none>$' | sort -u || true)
@@ -241,15 +306,6 @@ cmd_uninstall() {
       [ $n = 0 ] || note removed "$n images"
     else note missing "images"; fi
   fi
-
-  # files on the host
-  for a in "$ENV" "$D/backup.passphrase" "/etc/cron.d/gencore-update"; do
-    if [ -e "$a" ]; then rm -f "$a" && note removed "$a" || note failed "$a"; else note missing "$a"; fi
-  done
-  mapfile -t x < <(compgen -G "$ENV.bak-*" || true); [ ${#x[@]} -eq 0 ] || { rm -f "${x[@]}" && note removed "${#x[@]} old settings copies (.env.bak-*)" || note failed "$ENV.bak-*"; }
-  if [ $keep = 1 ]; then note kept "backups in $bdir"
-  elif [ -d "$bdir" ]; then rm -rf "$bdir" && note removed "backups ($bdir)" || note failed "backups ($bdir)"
-  else note missing "backups folder $bdir"; fi
 
   say ""; say "Uninstall report:"
   for a in "${removed[@]}"; do say "  removed    $a"; done
@@ -291,9 +347,9 @@ cmd_update() {
   if [ -d "$ROOT/.git" ] && [ "${GENCORE_NO_PULL:-0}" != 1 ]; then git -C "$ROOT" pull --ff-only; fi
   if registry; then   # published images: move to the version of this checkout (a released tag)
     setenv "$ENV" GENCORE_VERSION "$(version)"
-    "${DC[@]}" pull --quiet && "${DC[@]}" up -d --no-build
+    "${DC[@]}" pull --quiet && up_d --no-build
   else
-    "${DC[@]}" build && "${DC[@]}" up -d      # init runs the database migrations before the services start
+    "${DC[@]}" build && up_d      # init runs the database migrations before the services start
   fi
   if wait_ready 60; then say "updated to $(version)"; return; fi
   say "health check failed: rolling back to the previous images" >&2
@@ -302,7 +358,7 @@ cmd_update() {
     img="$(envval GENCORE_IMAGE_PREFIX)/$svc"
     docker image inspect "$img:previous" >/dev/null 2>&1 && docker tag "$img:previous" "$img:$ver"
   done
-  "${DC[@]}" up -d --no-build
+  up_d --no-build
   wait_ready 60 && die "rolled back; the update did not start (database migrations are kept: they only add)"
   die "rollback did not start either: ./gencore logs"
 }
@@ -426,14 +482,14 @@ cmd_restore() {
   done
 
   say "databases"
-  "${DC[@]}" up -d mariadb
+  up_d mariadb
   local _; for _ in $(seq 60); do "${DC[@]}" exec -T mariadb healthcheck.sh --connect >/dev/null 2>&1 && break; sleep 2; done
   local d
   for d in "$stage"/db/*.sql; do
     "${DC[@]}" exec -T mariadb sh -c 'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" exec mariadb -u root' < "$d"
   done
   say "starting (init updates the schema and resets the database users from .env)"
-  "${DC[@]}" up -d
+  up_d
   wait_ready || die "the stack did not start after the restore: ./gencore logs"
   say "restore complete"
 }
@@ -451,8 +507,9 @@ case "$cmd" in
   dns) cmd_dns;;
   set-domain) cmd_set_domain "$@";;
   uninstall) cmd_uninstall "$@";;
+  admin-allow) cmd_admin_allow "$@";;
   setup) say "https://$(envval MAIL_HOSTNAME)/admin/setup.php?code=$(envval SETUP_TOKEN)";;
   backup) cmd_backup "$@";;
   restore) cmd_restore "$@";;
-  *) sed -n '3,21p' "$0"; exit 2;;
+  *) sed -n '3,22p' "$0"; exit 2;;
 esac

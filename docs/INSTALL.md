@@ -64,7 +64,22 @@ For a private repository, `docker login ghcr.io` first.
 | `./gencore restore FILE` | replaces everything with the backup (checks the archive and passphrase first) |
 | `./gencore dns` / `setup` | the DNS records / the setup wizard link |
 | `./gencore set-domain DOMAIN [--hostname HOST]` | change the mail domain (before the first mailbox) or the server name |
+| `./gencore admin-allow [add\|remove NET... \| reset]` | who may open the admin panel; use it when you are locked out (below) |
 | `./gencore uninstall [--keep-backups]` | remove everything, see below |
+
+## Locked out of the admin panel
+
+`/admin` only opens from the networks you chose in the setup wizard (or `ADMIN_ALLOW`). If your address changed or
+you forgot to add it, on the server:
+
+```sh
+./gencore admin-allow                       # the list, and addresses refused at /admin in the last 3 days
+./gencore admin-allow add 203.0.113.7       # add your address (find it at https://ifconfig.me) or a network
+./gencore admin-allow remove 198.51.100.0/24
+./gencore admin-allow reset                 # back to the private ranges only (10/8, 172.16/12, 192.168/16)
+```
+It applies at once (no restart), keeps `docker/.env` in step and records the change in the audit log. Removing the last
+entry is refused, so the panel cannot be locked for everyone.
 
 ## Uninstall or start again
 

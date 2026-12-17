@@ -97,6 +97,7 @@ Everyday commands:
 ./gencore backup          # an encrypted backup now (one is also made every night)
 ./gencore restore FILE    # restore a backup (also moves a non-Docker GenCore server onto Docker)
 ./gencore dns             # the DNS records this server needs
+./gencore admin-allow add IP   # let an address open the admin panel (when locked out)
 ./gencore uninstall       # remove everything (containers, data, images) to start again
 ```
 
