@@ -144,6 +144,7 @@ function layout_start(string $title, string $active_page = '', array $opt = []):
           <?php if ($GA): ?><?= $nav('directory', 'directory.php', 'users', 'Directory sign-in') ?><?php endif; ?>
           <?php if ($GA): ?><?= $nav('sso', 'sso.php', 'lock', 'Single sign-on') ?><?php endif; ?>
           <?php if ($GA): ?><?= $nav('secure', 'secure.php', 'lock', 'Secure messages') ?><?php endif; ?>
+          <?php if ($GA && is_super_admin()): ?><?= $nav('adminaccess', 'admin-access.php', 'shield', 'Admin access') ?><?php endif; ?>
           <?= $nav('alerts', 'alerts.php', 'bell', 'Alerts', $hi ? (string)$hi : '', 'bg-red text-red-fg') ?>
           <?= $group('Administration') ?>
           <?= $nav('audit', 'audit.php', 'doc', 'Audit Log') ?>

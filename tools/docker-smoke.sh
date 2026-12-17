@@ -84,6 +84,28 @@ grep -q '198.51.100.7' <<<"$out" || fail "admin-allow list: $out"
 ! "${DC[@]}" exec -T web grep -q '198.51.100.7' /etc/nginx/snippets/gencore-admin-allow.conf || fail "admin-allow remove not applied"
 "${DC[@]}" exec -T web grep -q 'allow 127.0.0.1/32;' /etc/nginx/snippets/gencore-admin-allow.conf || fail "admin-allow remove dropped other entries"
 echo "admin-allow ok"
+# the same list in the panel: Security -> Admin access (super admin), signed in with a session made here
+SID=$(openssl rand -hex 16)
+printf 'admin_user|s:%d:"%s";last_active|i:%d;' "${#ADMIN}" "$ADMIN" "$(date +%s)" \
+  | "${DC[@]}" exec -T panel sh -c "cat > /var/lib/php/sessions/sess_$SID && chown www-data /var/lib/php/sessions/sess_$SID"
+PA=(curl -sk --resolve "$HOST:443:127.0.0.1" -b "EPSESSID=$SID")
+p=$("${PA[@]}" "https://$HOST/admin/admin-access.php")
+grep -q 'Allowed addresses' <<<"$p" && grep -q '127.0.0.1/32' <<<"$p" || fail "panel Admin access page: $(head -c 300 <<<"$p")"
+grep -q 'admin-access.php' <<<"$p" || fail "Admin access is not in the menu"
+p=$("${PA[@]}" -L --data-urlencode "_csrf=$(csrf "$p")" -d action=save --data-urlencode "nets=203.0.113.9" "https://$HOST/admin/admin-access.php")
+grep -q 'locked out' <<<"$p" || fail "Admin access saved a list without the admin's own address"
+"${DC[@]}" exec -T web grep -q 'allow 203.0.113.9' /etc/nginx/snippets/gencore-admin-allow.conf && fail "the refused list was applied"
+p=$("${PA[@]}" -L --data-urlencode "_csrf=$(csrf "$p")" -d action=save --data-urlencode $'nets=10.0.0.0/8\n172.16.0.0/12\n192.168.0.0/16\n127.0.0.1\n203.0.113.9' "https://$HOST/admin/admin-access.php")
+grep -q 'Saved and applied' <<<"$p" || fail "Admin access: save failed"
+"${DC[@]}" exec -T web grep -q 'allow 203.0.113.9/32;' /etc/nginx/snippets/gencore-admin-allow.conf || fail "Admin access: not applied in nginx"
+p=$("${PA[@]}" -L --data-urlencode "_csrf=$(csrf "$p")" -d action=remove -d net=203.0.113.9/32 "https://$HOST/admin/admin-access.php")
+! "${DC[@]}" exec -T web grep -q '203.0.113.9' /etc/nginx/snippets/gencore-admin-allow.conf || fail "Admin access: remove not applied"
+p=$("${PA[@]}" -L --data-urlencode "_csrf=$(csrf "$p")" -d action=save --data-urlencode "nets=not-an-ip" "https://$HOST/admin/admin-access.php")
+grep -q 'Not an IP address' <<<"$p" || fail "Admin access accepted a bad address"
+[ "$("${DC[@]}" exec -T mariadb sh -c 'MYSQL_PWD=$MARIADB_ROOT_PASSWORD mariadb -u root -N -B emailpanel -e "SELECT COUNT(*) FROM audit_log WHERE action = \"admin-allow\""' | tr -d '\r')" -ge 2 ] || fail "Admin access changes are not in the audit log"
+out=$(../gencore dns) || fail "gencore dns"
+grep -q "dkim._domainkey.$DOMAIN.*v=DKIM1" <<<"$out" && grep -q "_dmarc.$DOMAIN" <<<"$out" || fail "gencore dns: $out"
+echo "panel admin access, dns ok"
 p=$("${W[@]}" -L "https://$HOST/admin/setup.php?s=https")
 grep 'self-signed' >/dev/null <<<"$p" || fail "wizard: certificate step"
 grep -q 'already has a valid certificate' <<<"$p" && fail "wizard calls the temporary certificate valid"

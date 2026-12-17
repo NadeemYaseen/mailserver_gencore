@@ -92,6 +92,16 @@ disk space: plan about the size of all mailboxes again.
 **Alerts**: what to alert on (services down, disk, queue, blacklists, certificate expiry, brute force) and who gets
 the mail. *Watchdog* can also restart a failed service automatically.
 
+### Admin access
+
+**Security → Admin access** (super admin) lists the addresses that may open the admin panel; everyone else gets
+"403 Forbidden" (the webmail and mail apps are not affected). Add your current address with one click, remove an entry,
+or edit the whole list (single IPs or networks such as `198.51.100.0/24`). Changes apply at once and are in the audit
+log. A list that leaves out the address you are using is refused unless you confirm, so you do not lock yourself out by
+accident. **Locked out anyway?** On the server, in the gencore-mail folder: `./gencore admin-allow add <your IP>`.
+
+To see the DNS records each domain needs: Domains → a domain → DNS (checked live), or `./gencore dns` on the server.
+
 ### Directory sign-in (LDAP / Active Directory)
 
 **Security → Directory sign-in** lets people sign in to mail (mail apps, GenCore Mail, phones) with their Windows or

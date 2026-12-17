@@ -13,7 +13,7 @@
 #
 # Images are built here from this checkout, or pulled from a registry when GENCORE_IMAGE_PREFIX names one (set it for
 # install, e.g. GENCORE_IMAGE_PREFIX=ghcr.io/<owner>/gencore ./gencore install ...; released versions are signed).
-#   ./gencore dns                      the DNS records to publish
+#   ./gencore dns [DOMAIN...]          the DNS records to publish (every mail domain, or the ones named)
 #   ./gencore setup                    the link to the setup wizard (with its one-time code)
 #   ./gencore backup  [--out DIR] [--passphrase-file FILE]
 #   ./gencore restore FILE [--passphrase-file FILE] [--yes]
@@ -317,21 +317,31 @@ cmd_uninstall() {
   say "Done. To install again: ./gencore install --domain yourdomain.org"
 }
 
-cmd_dns() {
-  local host dom ip dkim
-  host=$(envval MAIL_HOSTNAME); dom=$(envval PRIMARY_DOMAIN)
+cmd_dns() {   # ./gencore dns [DOMAIN...]: the records to publish, for every mail domain (or the ones named)
+  local host ip admin d dkim out
+  local -a doms=("$@")
+  host=$(envval MAIL_HOSTNAME); admin=$(envval ADMIN_EMAIL)
   ip=$(envval PUBLIC_IPS | cut -d, -f1); ip=${ip:-<this server\'s public IP>}
-  dkim=$("${DC[@]}" exec -T rspamd cat "/var/lib/rspamd/dkim/$dom.dkim.txt" 2>/dev/null | sed -n 's/.*IN TXT "\(.*\)"/\1/p' || true)
-  cat <<EOF
-DNS records for $dom:
-  $host.                 A     $ip
-  $dom.                  MX    10 $host.
-  $dom.                  TXT   "v=spf1 mx -all"
-  dkim._domainkey.$dom.  TXT   "${dkim:-(run again once the stack is up)}"
-  _dmarc.$dom.           TXT   "v=DMARC1; p=none; rua=mailto:postmaster@$dom"
-  Reverse DNS (PTR) of $ip -> $host  (ask your hosting provider)
-The setup wizard checks them and gets a Let's Encrypt certificate (./gencore setup prints its link).
-EOF
+  if [ ${#doms[@]} -eq 0 ]; then   # the domains in the database, else the ones from .env
+    mapfile -t doms < <(db_count "SELECT domain FROM vmail.domain WHERE active = 1 ORDER BY domain" | grep . || true)
+    [ ${#doms[@]} -gt 0 ] || read -ra doms <<<"$(envval MAIL_DOMAINS | tr ',' ' ')"
+  fi
+  rec() { printf '  %-38s %-5s %s\n' "$1" "$2" "$3"; }
+  say "Server: $host"
+  rec "$host." A "$ip"
+  say "  Reverse DNS (PTR) of $ip -> $host  (ask your hosting provider)"
+  for d in "${doms[@]}"; do
+    # the controller reads the key file in either format (one string, or BIND-style split strings)
+    out=$("${DC[@]}" exec -T controller gencore-setup dkim "$d" 2>/dev/null || true)
+    dkim=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("value",""))' "$out" 2>/dev/null || true)
+    say ""; say "Mail domain: $d"
+    rec "$d." MX "10 $host."
+    rec "$d." TXT '"v=spf1 mx -all"'
+    rec "dkim._domainkey.$d." TXT "\"${dkim:-(no DKIM key yet: is the stack running? ./gencore status)}\""
+    rec "_dmarc.$d." TXT "\"v=DMARC1; p=none; rua=mailto:${admin:-postmaster@$d}\""
+  done
+  say ""
+  say "The admin panel checks them live: Domains -> a domain -> DNS (and the setup wizard while setting up)."
 }
 
 # ── update ──────────────────────────────────────────────────────────────────────────────────────────────────────
