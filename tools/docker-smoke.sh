@@ -22,7 +22,8 @@ rm -f .env
 echo "== install (./gencore install)"
 ! ../gencore install --yes --hostname mail.example.com >/dev/null 2>&1 || fail "install accepted the example names"
 rm -f .env backup.passphrase
-../gencore install --yes --hostname "$HOST" --domain wrong.test || fail "gencore install"
+../gencore install --yes --domain wrong.test || fail "gencore install"   # --domain alone: the server is mail.wrong.test
+grep -q "^MAIL_HOSTNAME=mail.wrong.test$" .env && grep -q "^PRIMARY_DOMAIN=wrong.test$" .env || fail "install did not use the domain it was given"
 if [ "${SMOKE_CLAMAV:-0}" = 1 ]; then   # virus scanning (optional service, needs ~1.5 GB RAM): workflow "ClamAV"
   sed -i 's/^CLAMAV=.*/CLAMAV=yes/' .env
   if grep -q '^COMPOSE_PROFILES=' .env; then sed -i 's/^COMPOSE_PROFILES=.*/COMPOSE_PROFILES=clamav/' .env; else echo COMPOSE_PROFILES=clamav >> .env; fi
@@ -40,9 +41,11 @@ done
 echo "services ready"
 echo "== set-domain (the customer typed the wrong domain at install)"
 ../gencore set-domain "$DOMAIN" --yes || fail "gencore set-domain"
+grep -q "^MAIL_HOSTNAME=$HOST$" .env || fail "set-domain: the server name did not follow the domain"
 grep -q "^PRIMARY_DOMAIN=$DOMAIN$" .env && grep -q "^MAIL_DOMAINS=$DOMAIN$" .env && grep -q "^ADMIN_EMAIL=postmaster@$DOMAIN$" .env || fail "set-domain did not update .env"
 "${DC[@]}" exec -T panel grep -q "^PRIMARY_DOMAIN=$DOMAIN" /etc/gencore/site.conf || fail "set-domain: the panel still has the old domain"
 "${DC[@]}" exec -T rspamd test -s "/var/lib/rspamd/dkim/$DOMAIN.dkim.key" || fail "set-domain: no DKIM key for $DOMAIN"
+"${DC[@]}" exec -T web openssl x509 -in /etc/gencore/tls/fullchain.pem -noout -checkhost "$HOST" | grep -q 'does match' || fail "set-domain: the temporary certificate is still for the old name"
 echo "set-domain ok"
 
 echo "== setup wizard"
@@ -56,6 +59,8 @@ p=$("${W[@]}" -L -d "_csrf=$(csrf "$p")&step=code&code=wrong" "https://$HOST/adm
 grep 'not correct' >/dev/null <<<"$p" || fail "wizard accepted a wrong setup code"
 p=$("${W[@]}" -L -d "_csrf=$(csrf "$p")&step=code&code=$TOKEN" "https://$HOST/admin/setup.php")
 grep 'How do you want to start' >/dev/null <<<"$p" || fail "wizard: the setup code was refused"
+grep -q "Set up mail for $DOMAIN" <<<"$p" || fail "wizard does not show the mail domain given at install"
+! grep -q 'is not in your mail domain' <<<"$p" || fail "wizard warns although $HOST is in $DOMAIN"
 grep 'Restore from a GenCore backup' >/dev/null <<<"$p" || fail "wizard: no restore choice"
 ADMIN=admin@$DOMAIN APASS=$(openssl rand -hex 10)
 p=$("${W[@]}" -L "https://$HOST/admin/setup.php?s=admin")
@@ -70,6 +75,7 @@ grep 'DNS records for' >/dev/null <<<"$p" || fail "wizard: admin networks not sa
 "${DC[@]}" exec -T web cat /etc/nginx/snippets/gencore-admin-allow.conf | grep 'from the setup wizard' >/dev/null || fail "wizard networks not applied in nginx"
 p=$("${W[@]}" -L "https://$HOST/admin/setup.php?s=https")
 grep 'self-signed' >/dev/null <<<"$p" || fail "wizard: certificate step"
+grep -q 'already has a valid certificate' <<<"$p" && fail "wizard calls the temporary certificate valid"
 p=$("${W[@]}" -L "https://$HOST/admin/setup.php?s=finish")
 p=$("${W[@]}" -L -d "_csrf=$(csrf "$p")&step=finish" "https://$HOST/admin/setup.php")
 p=$("${W[@]}" -L -d "step=password&email=$ADMIN&password=$APASS" "https://$HOST/admin/login.php")

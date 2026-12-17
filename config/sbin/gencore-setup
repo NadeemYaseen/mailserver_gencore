@@ -27,14 +27,23 @@ case "${1:-}" in
     issuer=$(openssl x509 -in "$cert" -noout -issuer 2>/dev/null | sed 's/^issuer=//' || true)
     subject=$(openssl x509 -in "$cert" -noout -subject 2>/dev/null | sed 's/^subject=//' || true)
     end=$(openssl x509 -in "$cert" -noout -enddate 2>/dev/null | sed 's/^notAfter=//' || true)
+    h=$(sed -n 's/^HOSTNAME=//p' /etc/gencore/site.conf 2>/dev/null | tail -1)
+    covers=no; [ -n "$h" ] && openssl x509 -in "$cert" -noout -checkhost "$h" 2>/dev/null | grep -q 'does match' && covers=yes
+    trusted=no   # any public CA (Let's Encrypt, a bought certificate...), not only ours
+    for ca in /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt; do
+      [ -s "$ca" ] && openssl verify -CAfile "$ca" -untrusted "$cert" "$cert" >/dev/null 2>&1 && { trusted=yes; break; }
+    done
+    expired=no; openssl x509 -in "$cert" -noout -checkend 0 >/dev/null 2>&1 || expired=yes
     acme=no; [ -f "$SETTINGS/acme" ] && acme=yes
     allow=""; [ -f "$SETTINGS/admin-allow" ] && allow=$(tr '\n' ' ' < "$SETTINGS/admin-allow")
-    python3 - "$MODE" "$issuer" "$subject" "$end" "$acme" "$allow" <<'EOF'
+    python3 - "$MODE" "$issuer" "$subject" "$end" "$acme" "$allow" "$covers" "$trusted" "$expired" "$h" <<'EOF'
 import json, sys
-mode, issuer, subject, end, acme, allow = sys.argv[1:]
+mode, issuer, subject, end, acme, allow, covers, trusted, expired, host = sys.argv[1:]
 self_signed = bool(issuer) and issuer == subject
 print(json.dumps({"ok": True, "mode": mode, "cert": {"issuer": issuer, "subject": subject, "expires": end,
-                  "self_signed": self_signed, "letsencrypt": "Let's Encrypt" in issuer},
+                  "self_signed": self_signed, "letsencrypt": "Let's Encrypt" in issuer,
+                  "host": host, "covers_host": covers == "yes", "trusted": trusted == "yes",
+                  "valid": trusted == "yes" and covers == "yes" and expired == "no"},
                   "acme": acme == "yes", "admin_allow": allow.split()}))
 EOF
     ;;

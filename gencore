@@ -3,7 +3,8 @@
 # GenCore Mail command line (roadmap D-05, D-08b). Run from the repository folder.
 #
 #   ./gencore install [--hostname mail.example.com] [--email you@example.com] [--domain example.com] [--yes]
-#   ./gencore set-domain DOMAIN [--hostname HOST] [--yes]   change the mail domain (before the first mailbox exists)
+#   ./gencore set-domain [DOMAIN] [--hostname HOST | --keep-hostname] [--yes]   change the mail domain (before the
+#                                      first mailbox) and/or the server name (any time)
 #   ./gencore up | down | status | logs [service]
 #   ./gencore update                   new images (git pull first if you use git), migrations, health check, rollback
 #   ./gencore enable-updates           let the admin panel start updates (a host cron job; install does this)
@@ -97,7 +98,11 @@ cmd_install() {
   need openssl "apt install openssl"
   [ ! -f "$ENV" ] || die "already installed ($ENV exists). Use ./gencore update, or remove it to start over."
 
-  [ -n "$host" ] || { [ $yes = 1 ] && die "--hostname is required with --yes"; read -rp "Mail server name (e.g. mail.example.com): " host; }
+  domain=${domain,,}; host=${host,,}
+  if [ -z "$host" ] && [ -n "$domain" ]; then   # --domain alone: the server is mail.<domain>
+    host=mail.$domain; [ $yes = 1 ] || { read -rp "Mail server name [$host]: " a; host=${a:-$host}; host=${host,,}; }
+  fi
+  [ -n "$host" ] || { [ $yes = 1 ] && die "--hostname or --domain is required with --yes"; read -rp "Mail server name (e.g. mail.company.org): " host; host=${host,,}; }
   [[ "$host" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] || die "not a host name: $host"
   if [ -z "$domain" ]; then
     domain=${host#*.}
@@ -109,7 +114,12 @@ cmd_install() {
   [ -n "$email" ] || { [ $yes = 1 ] && email="postmaster@$domain" || read -rp "Admin email [postmaster@$domain]: " email; }
   email=${email:-postmaster@$domain}
   ! example_name "$host" "$domain" "$email" || die "replace the example names (example.com) with your own host name, domain and address"
-  say "host name: $host   mail domain: $domain   admin: $email"
+  say "server name: $host   mail domain: $domain   admin: $email"
+  if [[ "$host" != *".$domain" ]]; then
+    say "note: the server name $host is not in $domain. That works (its A record goes in the DNS of ${host#*.}),"
+    say "      but most people want mail.$domain. Install with --hostname mail.$domain for that."
+    [ $yes = 1 ] || { read -rp "Keep $host? [y/N] " a; [ "$a" = y ] || exit 1; }
+  fi
 
   # checks: memory, ports
   local mem; mem=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 0)
@@ -141,20 +151,31 @@ cmd_install() {
 
 # ── set-domain: fix the mail domain chosen at install, before the setup wizard creates the first mailbox ──────────────
 cmd_set_domain() {
-  local domain="" host="" yes=0 old n list a
+  local domain="" host="" keep=0 yes=0 old oldhost n list a
   while [ $# -gt 0 ]; do case "$1" in
-    --hostname) host=${2,,}; shift 2;; --yes|-y) yes=1; shift;; -*) die "unknown option $1";;
+    --hostname) host=${2,,}; shift 2;; --keep-hostname) keep=1; shift;; --yes|-y) yes=1; shift;; -*) die "unknown option $1";;
     *) [ -z "$domain" ] || die "one domain only"; domain=${1,,}; shift;; esac; done
   [ -f "$ENV" ] || die "not installed here (no $ENV)"
-  [ -n "$domain" ] || die "usage: ./gencore set-domain DOMAIN [--hostname HOST]"
+  old=$(envval PRIMARY_DOMAIN); oldhost=$(envval MAIL_HOSTNAME)
+  [ -n "$domain$host" ] || die "usage: ./gencore set-domain DOMAIN [--hostname HOST | --keep-hostname]"
+  domain=${domain:-$old}
   valid_domain "$domain" || die "not a domain name: $domain"
-  [ -z "$host" ] || [[ "$host" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] || die "not a host name: $host"
-  ! example_name "$domain" ${host:+"$host"} || die "use your own domain, not example.com"
-  old=$(envval PRIMARY_DOMAIN)
-  n=$(db_count "SELECT COUNT(*) FROM vmail.mailbox") || true
-  [[ "$n" =~ ^[0-9]+$ ]] || die "could not read the database: is the stack running? (./gencore up)"
-  [ "$n" = 0 ] || die "$n mailbox(es) exist already, so the domain can no longer be swapped. Add $domain in the admin panel (Domains → Add domain) instead."
-  say "mail domain: $old -> $domain${host:+   host name: $(envval MAIL_HOSTNAME) -> $host}"
+  # the server name follows the domain (mail.company.com -> mail.company.org) unless given or kept
+  if [ -z "$host" ]; then
+    host=$oldhost
+    if [ $keep = 0 ] && [ "$domain" != "$old" ] && [[ "$oldhost" == *".$old" ]]; then host=${oldhost%".$old"}.$domain; fi
+  fi
+  [[ "$host" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] || die "not a host name: $host"
+  ! example_name "$domain" "$host" || die "use your own domain, not example.com"
+  [ "$domain" != "$old" ] || [ "$host" != "$oldhost" ] || { say "nothing to change: $host, $domain"; return 0; }
+  if [ "$domain" != "$old" ]; then
+    n=$(db_count "SELECT COUNT(*) FROM vmail.mailbox") || true
+    [[ "$n" =~ ^[0-9]+$ ]] || die "could not read the database: is the stack running? (./gencore up)"
+    [ "$n" = 0 ] || die "$n mailbox(es) exist already, so the mail domain can no longer be swapped. Add $domain in the admin panel (Domains → Add domain) instead."
+  fi
+  say "mail domain:  $old -> $domain"
+  say "server name:  $oldhost -> $host"
+  [[ "$host" == *".$domain" ]] || say "note: $host is not in $domain (fine, but its A record goes in the DNS of ${host#*.}; --hostname mail.$domain changes that)"
   [ $yes = 1 ] || { read -rp "Change it and restart the services? [y/N] " a; [ "$a" = y ] || exit 1; }
   cp -p "$ENV" "$ENV.bak-$(date +%F-%H%M%S)"
   setenv "$ENV" PRIMARY_DOMAIN "$domain"
@@ -162,10 +183,12 @@ cmd_set_domain() {
   setenv "$ENV" MAIL_DOMAINS "$domain${list:+,$list}"
   [[ "$(envval ADMIN_EMAIL)" != *"@$old" ]] || setenv "$ENV" ADMIN_EMAIL "postmaster@$domain"
   [[ "$(envval ACME_EMAIL)" != *"@$old" ]] || setenv "$ENV" ACME_EMAIL "postmaster@$domain"
-  [ -z "$host" ] || setenv "$ENV" MAIL_HOSTNAME "$host"
+  setenv "$ENV" MAIL_HOSTNAME "$host"
   if registry; then "${DC[@]}" up -d --no-build; else "${DC[@]}" up -d; fi   # recreates what reads the changed settings
   wait_ready || { "${DC[@]}" ps; die "the stack did not come back; see ./gencore logs (old settings: $ENV.bak-*)"; }
-  say "done. Reload the setup wizard: https://$(envval MAIL_HOSTNAME)/admin/setup.php?code=$(envval SETUP_TOKEN)"
+  say "done. Point $host to this server in DNS, then open the setup wizard:"
+  say "    https://$host/admin/setup.php?code=$(envval SETUP_TOKEN)"
+  say "(until DNS points here, use https://<this server's IP>/admin/setup.php)"
 }
 
 cmd_dns() {
@@ -360,5 +383,5 @@ case "$cmd" in
   setup) say "https://$(envval MAIL_HOSTNAME)/admin/setup.php?code=$(envval SETUP_TOKEN)";;
   backup) cmd_backup "$@";;
   restore) cmd_restore "$@";;
-  *) sed -n '3,19p' "$0"; exit 2;;
+  *) sed -n '3,20p' "$0"; exit 2;;
 esac

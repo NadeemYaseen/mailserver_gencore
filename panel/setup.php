@@ -29,7 +29,9 @@ if (!$needed && !$granted && !$super) { header('Location: /admin/login.php'); ex
 $token = (string)(getenv('SETUP_TOKEN') ?: '');
 $docker = getenv('GENCORE_SERVICE') !== false && getenv('GENCORE_SERVICE') !== '';
 $who = $super ? current_user() : 'setup';
-$host = SITE_HOST; $dom = SITE_DOMAIN;
+$host = SITE_HOST; $dom = SITE_DOMAIN;   // both as given to ./gencore install (docker/.env), never assumed
+$hostApart = !str_ends_with($host, '.' . $dom);   // e.g. mail.provider.com serving company.org: allowed, but say so
+$hostZone = substr($host, strpos($host, '.') + 1);
 $step = (string)($_GET['s'] ?? '');
 $error = ''; $info = '';
 
@@ -218,7 +220,7 @@ $running = ($job['state'] ?? '') === 'running';
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<?php if ($running || ($step === 'https' && isset($_GET['wait']) && empty($st['cert']['letsencrypt']) && time() - (int)$_GET['wait'] < 600)): ?><meta http-equiv="refresh" content="<?= $running ? 3 : 10 ?>"><?php endif; ?>
+<?php if ($running || ($step === 'https' && isset($_GET['wait']) && empty($st['cert']['valid']) && time() - (int)$_GET['wait'] < 600)): ?><meta http-equiv="refresh" content="<?= $running ? 3 : 10 ?>"><?php endif; ?>
 <base href="/admin/">
 <title>Set up · GenCore</title>
 <script>(function(){var t=null;try{t=localStorage.getItem('ep-theme');}catch(e){}if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-bs-theme',t);})();</script>
@@ -229,7 +231,8 @@ $running = ($job['state'] ?? '') === 'running';
 <body class="auth">
 <aside class="brandside" aria-label="Setup progress">
   <div class="bs-logo"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M2.5 7l9.5 6 9.5-6"/></svg><span>GenCore Mail<small>Setup</small></span></div>
-  <h2 class="bs-h"><?= $step === 'restore' ? 'Restore your mail server' : 'Set up ' . h($host) ?></h2>
+  <h2 class="bs-h"><?= $step === 'restore' ? 'Restore your mail server' : 'Set up mail for ' . h($dom) ?></h2>
+  <?php if ($step !== 'restore'): ?><p class="bs-p">Server name <span class="mono"><?= h($host) ?></span></p><?php endif; ?>
   <?php if ($step === 'code' || $step === 'start' || $step === 'restore'): ?>
   <p class="bs-p">A few steps: an administrator, who may open the admin panel, the DNS records for <?= h($dom) ?>, and a certificate. Or bring everything back from a GenCore backup.</p>
   <?php else: ?>
@@ -246,6 +249,9 @@ $running = ($job['state'] ?? '') === 'running';
 <div class="authcard<?= in_array($step, ['dns', 'restore'], true) ? ' wide' : '' ?>">
   <?php if ($error): ?><div class="msg err" role="alert"><?= h($error) ?></div><?php endif; ?>
   <?php if (!$error && $info): ?><div class="msg inf" role="status"><?= h($info) ?></div><?php endif; ?>
+  <?php if ($hostApart && in_array($step, ['start', 'admin', 'dns'], true)): ?>
+  <div class="msg warn" role="note">The server name <b><?= h($host) ?></b> is not in your mail domain <b><?= h($dom) ?></b>. That works: its address (A) record goes in the DNS of <?= h($hostZone) ?>. To call the server <span class="mono">mail.<?= h($dom) ?></span> instead, run on the server, in the gencore-mail folder: <code>./gencore set-domain <?= h($dom) ?> --hostname mail.<?= h($dom) ?></code> and open the new address.</div>
+  <?php endif; ?>
 
 <?php if ($step === 'code'): ?>
   <h1>Welcome</h1>
@@ -315,6 +321,7 @@ $running = ($job['state'] ?? '') === 'running';
         <td><span class="wz-state <?= $state ?>" aria-label="<?= $state === 'ok' ? 'correct' : ($state === 'wait' ? 'ask your provider' : 'missing or wrong') ?>"></span><b><?= h($k) ?></b></td>
         <td><?php if ($k === 'PTR'): ?><span class="note">Reverse DNS of</span> <span class="mono"><?= h($name ?: 'your IP') ?></span> → <span class="mono"><?= h($content) ?></span>
             <?php else: ?><div class="wz-rec mono"><span><?= h($name) ?></span> <span><?= h($type) ?></span><?= $prio !== null ? ' <span>' . (int)$prio . '</span>' : '' ?> <span class="wz-val"><?= h($type === 'TXT' ? '"' . $content . '"' : $content . ($type === 'MX' ? '.' : '')) ?></span></div><?php endif; ?>
+            <?php if ($k === 'A' && $hostApart): ?><div class="note">In the DNS of <?= h($hostZone) ?>, not <?= h($dom) ?>.</div><?php endif; ?>
             <?php if ($why): ?><div class="note"><?= h($why) ?></div><?php endif; ?></td>
         <td class="mono wz-now"><?= h($now !== '' ? $now : '–') ?></td>
       </tr>
@@ -337,13 +344,23 @@ $running = ($job['state'] ?? '') === 'running';
     </form>
   </details>
 
-<?php elseif ($step === 'https'): $c = $st['cert'] ?? []; ?>
+<?php elseif ($step === 'https'): $c = $st['cert'] ?? [];
+    // the browser may show a lock from a proxy (Cloudflare...) while this server still has its temporary certificate
+    $proxied = !empty($_SERVER['HTTP_CF_CONNECTING_IP']) || !empty($_SERVER['HTTP_CF_RAY']); ?>
   <h1>HTTPS certificate</h1>
-  <?php if (!empty($c['letsencrypt'])): ?>
-  <div class="msg inf" role="status">A Let's Encrypt certificate is installed (valid until <?= h((string)$c['expires']) ?>). It renews by itself.</div>
+  <?php if (!empty($c['valid'])): ?>
+  <div class="msg inf" role="status">This server already has a valid certificate for <b><?= h($host) ?></b> from <?= h(preg_replace('/^.*\bO ?= ?([^,]+).*$/', '$1', (string)$c['issuer'])) ?>, valid until <?= h((string)$c['expires']) ?>.<?= !empty($c['letsencrypt']) ? ' It renews by itself.' : ' Renew it before then, or let GenCore get a free one from Let\'s Encrypt.' ?></div>
+  <?php if (empty($c['letsencrypt']) && empty($st['acme']) && ($st['mode'] ?? '') === 'docker'): ?>
+  <form method="post" action="setup.php?s=https"><?= csrf_field() ?><input type="hidden" name="step" value="acme"><button class="btn" type="submit">Use Let's Encrypt instead (renews by itself)</button></form>
+  <?php endif; ?>
   <?php elseif (!empty($st['acme'])): ?>
-  <div class="msg inf" role="status">Requesting a certificate from Let's Encrypt… This page checks again every 10 seconds. If it takes more than a few minutes, check that <?= h($host) ?> points to this server and port 80 is open.</div>
+  <div class="msg inf" role="status">Requesting a certificate for <?= h($host) ?> from Let's Encrypt… This page checks again every 10 seconds. If it takes more than a few minutes, check that <?= h($host) ?> points to this server (not to a proxy) and port 80 is open.</div>
   <?php else: ?>
+  <?php if (!empty($c['trusted']) && empty($c['covers_host'])): ?>
+  <div class="msg warn" role="alert">The installed certificate is not for <b><?= h($host) ?></b> (it is for <?= h((string)$c['subject']) ?>): mail apps will refuse it.</div>
+  <?php elseif ($proxied): ?>
+  <div class="msg warn" role="note">Your browser shows a secure connection because it goes through Cloudflare's proxy. Mail apps connect to this server directly, and this server still has a temporary certificate. In Cloudflare set <?= h($host) ?> to <b>DNS only</b> (grey cloud): mail cannot pass the proxy, and Let's Encrypt needs to reach this server.</div>
+  <?php endif; ?>
   <p class="lead">The server uses a temporary self-signed certificate: browsers and mail apps warn about it. Once <b><?= h($host) ?></b> points to this server (DNS step) and port 80 is reachable, get a free certificate from Let's Encrypt. Mail and the webmail switch to it automatically.</p>
   <?php if (($st['mode'] ?? '') === 'docker'): ?>
   <form method="post" action="setup.php?s=https"><?= csrf_field() ?><input type="hidden" name="step" value="acme"><button class="btn p go" type="submit">Get a certificate</button></form>

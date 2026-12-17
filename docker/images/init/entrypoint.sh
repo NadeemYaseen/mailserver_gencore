@@ -12,6 +12,11 @@ gencore-render --defaults "$DEFAULTS" /usr/share/gencore/sql/users.sql.template 
 $MARIADB < /tmp/users.sql && rm -f /tmp/users.sql
 log "database ready"
 
+# a temporary (self-signed) certificate for another name is replaced when the server name changes (set-domain)
+if [ -s "$TLS_CERT" ] && [ "$(openssl x509 -in "$TLS_CERT" -noout -issuer 2>/dev/null | sed 's/^issuer=//')" = "$(openssl x509 -in "$TLS_CERT" -noout -subject 2>/dev/null | sed 's/^subject=//')" ] \
+   && ! openssl x509 -in "$TLS_CERT" -noout -checkhost "$MAIL_HOSTNAME" 2>/dev/null | grep -q 'does match'; then
+  rm -f "$TLS_CERT" "$TLS_KEY"
+fi
 if [ ! -s "$TLS_CERT" ]; then
   install -d -m 0755 "$(dirname "$TLS_CERT")"
   openssl req -x509 -newkey rsa:2048 -nodes -days 90 -subj "/CN=$MAIL_HOSTNAME" -addext "subjectAltName=DNS:$MAIL_HOSTNAME" \
