@@ -1016,4 +1016,17 @@ n=$("${DC[@]}" exec -T dovecot doveadm -f flow mailbox status -u "$USER2" messag
 [ "$(docker volume inspect "${GENCORE_PROJECT}_vmail" --format '{{index .Labels "com.docker.compose.project"}}')" = "$GENCORE_PROJECT" ] \
   || fail "the restored mail volume does not belong to the Compose project (down -v would keep it)"
 echo "restore ok"
+if [ "${KEEP:-0}" != 1 ]; then
+  echo "== uninstall"
+  docker rm -f gencore-smoke-ldap gencore-smoke-idp >/dev/null 2>&1 || true
+  out=$(../gencore uninstall --yes 2>&1) || fail "uninstall: $out"
+  grep -q 'removed    .* containers' <<<"$out" && grep -q 'removed    .* data volumes' <<<"$out" && grep -q 'removed    .* images' <<<"$out" || fail "uninstall did not remove everything: $out"
+  [ -z "$(docker ps -aq --filter label=com.docker.compose.project=gencore-smoke)" ] || fail "uninstall left containers"
+  [ -z "$(docker volume ls -q --filter name=^gencore-smoke_)" ] || fail "uninstall left volumes"
+  [ -z "$(docker image ls -q 'gencore/*')" ] || fail "uninstall left GenCore images"
+  [ ! -e .env ] && [ ! -e backup.passphrase ] || fail "uninstall left the settings"
+  out=$(../gencore uninstall --yes 2>&1) || fail "a second uninstall failed: $out"
+  grep -q 'Nothing of GenCore was found' <<<"$out" || fail "a second uninstall did not report that nothing was left"
+  echo "uninstall ok"
+fi
 echo "ALL CHECKS PASSED"

@@ -63,6 +63,20 @@ For a private repository, `docker login ghcr.io` first.
 | `./gencore backup [--out DIR]` | one encrypted archive now (also made every night: panel → Backups, which also downloads and tests them) |
 | `./gencore restore FILE` | replaces everything with the backup (checks the archive and passphrase first) |
 | `./gencore dns` / `setup` | the DNS records / the setup wizard link |
+| `./gencore set-domain DOMAIN [--hostname HOST]` | change the mail domain (before the first mailbox) or the server name |
+| `./gencore uninstall [--keep-backups]` | remove everything, see below |
+
+## Uninstall or start again
+
+```sh
+./gencore uninstall                  # asks you to type UNINSTALL; --yes skips the question
+./gencore uninstall --keep-backups   # keep the backups folder
+```
+It removes GenCore's containers, data volumes (all mail, mailboxes, settings and keys), network and images, plus
+`docker/.env`, `docker/backup.passphrase`, the update job and the backups folder. Each part is removed if it is found
+and listed as "not found" if not, so it also cleans up a half-finished install; an image another container still uses
+is kept and listed. **Make a backup first** (`./gencore backup`, then copy the file and the passphrase elsewhere) if
+you may need anything. To start again: `./gencore install --domain yourdomain.org`.
 
 ## Moving a bare-metal GenCore server to Docker
 On the old server (as root, from a checkout of this repository): `./gencore backup --passphrase-file FILE`. It makes

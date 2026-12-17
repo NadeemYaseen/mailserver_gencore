@@ -5,6 +5,7 @@
 #   ./gencore install [--hostname mail.example.com] [--email you@example.com] [--domain example.com] [--yes]
 #   ./gencore set-domain [DOMAIN] [--hostname HOST | --keep-hostname] [--yes]   change the mail domain (before the
 #                                      first mailbox) and/or the server name (any time)
+#   ./gencore uninstall [--yes] [--keep-backups]   remove GenCore from this server: containers, data, images, settings
 #   ./gencore up | down | status | logs [service]
 #   ./gencore update                   new images (git pull first if you use git), migrations, health check, rollback
 #   ./gencore enable-updates           let the admin panel start updates (a host cron job; install does this)
@@ -189,6 +190,75 @@ cmd_set_domain() {
   say "done. Point $host to this server in DNS, then open the setup wizard:"
   say "    https://$host/admin/setup.php?code=$(envval SETUP_TOKEN)"
   say "(until DNS points here, use https://<this server's IP>/admin/setup.php)"
+}
+
+# ── uninstall: remove whatever of this install is found, report what was not; never stops half-way ────────────────────
+cmd_uninstall() {
+  local yes=0 keep=0 a x n bdir prefix
+  local -a removed=() missing=() failed=() kept=() imgs=()
+  while [ $# -gt 0 ]; do case "$1" in
+    --yes|-y) yes=1; shift;; --keep-backups) keep=1; shift;; *) die "unknown option $1";; esac; done
+  bdir=$(envval GENCORE_BACKUP_DIR); bdir=${bdir:-$ROOT/backups}; [[ "$bdir" = /* ]] || bdir=$D/$bdir
+  prefix=$(envval GENCORE_IMAGE_PREFIX); prefix=${prefix:-gencore}
+  say "This removes GenCore (project \"$PROJECT\") from this server: all mail, mailboxes, settings, keys and images."
+  [ $keep = 1 ] && say "Backups in $bdir are kept." || say "Backups in $bdir are deleted too (keep them with --keep-backups)."
+  say "Make a backup first if you may need anything: ./gencore backup, then copy the file and docker/backup.passphrase away."
+  [ $yes = 1 ] || { read -rp "Type UNINSTALL to continue: " a; [ "$a" = UNINSTALL ] || { say "nothing removed"; exit 1; }; }
+  note() { local list=$1; shift; eval "$list+=(\"\$*\")"; }
+
+  if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
+    note missing "Docker (not installed or not running): containers, volumes, network and images not checked"
+  else
+    local lbl="label=com.docker.compose.project=$PROJECT"
+    # containers (and the images they run, to remove after them)
+    mapfile -t x < <(docker ps -aq --filter "$lbl" 2>/dev/null || true)
+    if [ ${#x[@]} -gt 0 ]; then
+      mapfile -t imgs < <(docker inspect -f '{{.Config.Image}}' "${x[@]}" 2>/dev/null | sort -u || true)
+      if docker rm -f "${x[@]}" >/dev/null 2>&1; then note removed "${#x[@]} containers"; else note failed "some containers (docker ps -a --filter $lbl)"; fi
+    else note missing "containers"; fi
+    # data volumes: by Compose label, and by name (volumes made by an older restore had no label)
+    mapfile -t x < <({ docker volume ls -q --filter "$lbl"; docker volume ls -q --filter "name=^${PROJECT}_"; } 2>/dev/null | sort -u || true)
+    if [ ${#x[@]} -gt 0 ]; then
+      n=0; for a in "${x[@]}"; do docker volume rm "$a" >/dev/null 2>&1 && n=$((n+1)) || note failed "volume $a"; done
+      [ $n = 0 ] || note removed "$n data volumes (mail, databases, keys)"
+    else note missing "data volumes"; fi
+    # network
+    mapfile -t x < <(docker network ls -q --filter "$lbl" 2>/dev/null || true)
+    if [ ${#x[@]} -gt 0 ]; then
+      docker network rm "${x[@]}" >/dev/null 2>&1 && note removed "network" || note failed "network (docker network ls --filter $lbl)"
+    else note missing "network"; fi
+    # images: the ones its containers ran plus every $prefix/* image; one still used by another container stays
+    # (+ the fixed third-party images named in compose.yml: mariadb, redis, clamav, also when their service was off)
+    mapfile -t x < <({ printf '%s\n' "${imgs[@]}"; sed -n 's/^ *image: *\([^$ ]*\) *$/\1/p' "$D/compose.yml" 2>/dev/null; docker image ls --format '{{.Repository}}:{{.Tag}}' 2>/dev/null | grep "^$prefix/" ; } | grep -v '^$' | grep -v ':<none>$' | sort -u || true)
+    if [ ${#x[@]} -gt 0 ]; then
+      n=0
+      for a in "${x[@]}"; do
+        docker image inspect "$a" >/dev/null 2>&1 || continue
+        if docker image rm "$a" >/dev/null 2>&1; then n=$((n+1))
+        elif [ -n "$(docker ps -aq --filter "ancestor=$a" 2>/dev/null)" ]; then note kept "image $a (used by another container)"
+        else note failed "image $a"; fi
+      done
+      [ $n = 0 ] || note removed "$n images"
+    else note missing "images"; fi
+  fi
+
+  # files on the host
+  for a in "$ENV" "$D/backup.passphrase" "/etc/cron.d/gencore-update"; do
+    if [ -e "$a" ]; then rm -f "$a" && note removed "$a" || note failed "$a"; else note missing "$a"; fi
+  done
+  mapfile -t x < <(compgen -G "$ENV.bak-*" || true); [ ${#x[@]} -eq 0 ] || { rm -f "${x[@]}" && note removed "${#x[@]} old settings copies (.env.bak-*)" || note failed "$ENV.bak-*"; }
+  if [ $keep = 1 ]; then note kept "backups in $bdir"
+  elif [ -d "$bdir" ]; then rm -rf "$bdir" && note removed "backups ($bdir)" || note failed "backups ($bdir)"
+  else note missing "backups folder $bdir"; fi
+
+  say ""; say "Uninstall report:"
+  for a in "${removed[@]}"; do say "  removed    $a"; done
+  for a in "${kept[@]}"; do say "  kept       $a"; done
+  for a in "${missing[@]}"; do say "  not found  $a"; done
+  for a in "${failed[@]}"; do say "  FAILED     $a"; done
+  [ ${#removed[@]} -gt 0 ] || say "Nothing of GenCore was found to remove."
+  if [ ${#failed[@]} -gt 0 ]; then say "Some parts could not be removed (see FAILED); remove them by hand or run again."; return 1; fi
+  say "Done. To install again: ./gencore install --domain yourdomain.org"
 }
 
 cmd_dns() {
@@ -380,8 +450,9 @@ case "$cmd" in
   update-if-requested) cmd_update_if_requested;;
   dns) cmd_dns;;
   set-domain) cmd_set_domain "$@";;
+  uninstall) cmd_uninstall "$@";;
   setup) say "https://$(envval MAIL_HOSTNAME)/admin/setup.php?code=$(envval SETUP_TOKEN)";;
   backup) cmd_backup "$@";;
   restore) cmd_restore "$@";;
-  *) sed -n '3,20p' "$0"; exit 2;;
+  *) sed -n '3,21p' "$0"; exit 2;;
 esac
