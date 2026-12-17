@@ -3,6 +3,7 @@
 # GenCore Mail command line (roadmap D-05, D-08b). Run from the repository folder.
 #
 #   ./gencore install [--hostname mail.example.com] [--email you@example.com] [--domain example.com] [--yes]
+#   ./gencore set-domain DOMAIN [--hostname HOST] [--yes]   change the mail domain (before the first mailbox exists)
 #   ./gencore up | down | status | logs [service]
 #   ./gencore update                   new images (git pull first if you use git), migrations, health check, rollback
 #   ./gencore enable-updates           let the admin panel start updates (a host cron job; install does this)
@@ -69,6 +70,12 @@ passfile() {   # prints a passphrase file path (a temp copy when it comes from t
   die "no backup passphrase: use --passphrase-file or GENCORE_BACKUP_PASSPHRASE"
 }
 
+valid_domain() { [[ "$1" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*\.[a-z][a-z0-9-]*[a-z0-9]$ ]]; }
+example_name() { local x; for x in "$@"; do [[ "${x,,}" =~ (^|[.@])example\.(com|org|net)$ ]] && return 0; done; return 1; }
+db_count() {   # db_count "SQL": one number from the database (the stack must be running)
+  "${DC[@]}" exec -T mariadb sh -c 'MYSQL_PWD=$MARIADB_ROOT_PASSWORD mariadb -u root -N -B' <<<"$1" 2>/dev/null | tr -d '\r'
+}
+
 wait_ready() {   # every long-running service running (and healthy where it has a check)
   local _ bad
   for _ in $(seq "${1:-90}"); do
@@ -92,9 +99,17 @@ cmd_install() {
 
   [ -n "$host" ] || { [ $yes = 1 ] && die "--hostname is required with --yes"; read -rp "Mail server name (e.g. mail.example.com): " host; }
   [[ "$host" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] || die "not a host name: $host"
-  [ -n "$domain" ] || domain=${host#*.}
+  if [ -z "$domain" ]; then
+    domain=${host#*.}
+    # the host may sit in another domain than the mail (mail.provider.com for company.org): ask, never guess silently
+    [ $yes = 1 ] || { read -rp "Mail domain, the part after @ in addresses [$domain]: " a; domain=${a:-$domain}; }
+  fi
+  domain=${domain,,}
+  valid_domain "$domain" || die "not a domain name: $domain"
   [ -n "$email" ] || { [ $yes = 1 ] && email="postmaster@$domain" || read -rp "Admin email [postmaster@$domain]: " email; }
   email=${email:-postmaster@$domain}
+  ! example_name "$host" "$domain" "$email" || die "replace the example names (example.com) with your own host name, domain and address"
+  say "host name: $host   mail domain: $domain   admin: $email"
 
   # checks: memory, ports
   local mem; mem=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 0)
@@ -122,6 +137,35 @@ cmd_install() {
   say "    https://$host/admin/setup.php?code=$(envval SETUP_TOKEN)"
   say ""
   say "(until DNS points here, use https://<this server's IP>/admin/setup.php and accept the temporary certificate)"
+}
+
+# ── set-domain: fix the mail domain chosen at install, before the setup wizard creates the first mailbox ──────────────
+cmd_set_domain() {
+  local domain="" host="" yes=0 old n list a
+  while [ $# -gt 0 ]; do case "$1" in
+    --hostname) host=${2,,}; shift 2;; --yes|-y) yes=1; shift;; -*) die "unknown option $1";;
+    *) [ -z "$domain" ] || die "one domain only"; domain=${1,,}; shift;; esac; done
+  [ -f "$ENV" ] || die "not installed here (no $ENV)"
+  [ -n "$domain" ] || die "usage: ./gencore set-domain DOMAIN [--hostname HOST]"
+  valid_domain "$domain" || die "not a domain name: $domain"
+  [ -z "$host" ] || [[ "$host" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] || die "not a host name: $host"
+  ! example_name "$domain" ${host:+"$host"} || die "use your own domain, not example.com"
+  old=$(envval PRIMARY_DOMAIN)
+  n=$(db_count "SELECT COUNT(*) FROM vmail.mailbox") || true
+  [[ "$n" =~ ^[0-9]+$ ]] || die "could not read the database: is the stack running? (./gencore up)"
+  [ "$n" = 0 ] || die "$n mailbox(es) exist already, so the domain can no longer be swapped. Add $domain in the admin panel (Domains → Add domain) instead."
+  say "mail domain: $old -> $domain${host:+   host name: $(envval MAIL_HOSTNAME) -> $host}"
+  [ $yes = 1 ] || { read -rp "Change it and restart the services? [y/N] " a; [ "$a" = y ] || exit 1; }
+  cp -p "$ENV" "$ENV.bak-$(date +%F-%H%M%S)"
+  setenv "$ENV" PRIMARY_DOMAIN "$domain"
+  list=$(envval MAIL_DOMAINS | tr ',' ' ' | tr -s ' ' '\n' | grep -vxF -e "$old" -e "$domain" | paste -sd, - || true)
+  setenv "$ENV" MAIL_DOMAINS "$domain${list:+,$list}"
+  [[ "$(envval ADMIN_EMAIL)" != *"@$old" ]] || setenv "$ENV" ADMIN_EMAIL "postmaster@$domain"
+  [[ "$(envval ACME_EMAIL)" != *"@$old" ]] || setenv "$ENV" ACME_EMAIL "postmaster@$domain"
+  [ -z "$host" ] || setenv "$ENV" MAIL_HOSTNAME "$host"
+  if registry; then "${DC[@]}" up -d --no-build; else "${DC[@]}" up -d; fi   # recreates what reads the changed settings
+  wait_ready || { "${DC[@]}" ps; die "the stack did not come back; see ./gencore logs (old settings: $ENV.bak-*)"; }
+  say "done. Reload the setup wizard: https://$(envval MAIL_HOSTNAME)/admin/setup.php?code=$(envval SETUP_TOKEN)"
 }
 
 cmd_dns() {
@@ -312,8 +356,9 @@ case "$cmd" in
   enable-updates) cmd_enable_updates;;
   update-if-requested) cmd_update_if_requested;;
   dns) cmd_dns;;
+  set-domain) cmd_set_domain "$@";;
   setup) say "https://$(envval MAIL_HOSTNAME)/admin/setup.php?code=$(envval SETUP_TOKEN)";;
   backup) cmd_backup "$@";;
   restore) cmd_restore "$@";;
-  *) sed -n '3,18p' "$0"; exit 2;;
+  *) sed -n '3,19p' "$0"; exit 2;;
 esac

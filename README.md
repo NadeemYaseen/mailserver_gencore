@@ -73,10 +73,11 @@ scanning) and a host name such as `mail.example.com` whose DNS you control.
 
 ```sh
 git clone <repository-url> gencore-mail && cd gencore-mail
-./gencore install --hostname mail.example.com --email you@example.com
+./gencore install --hostname mail.example.com --domain example.com --email you@example.com
 ```
 
-The installer checks the machine, generates every password, builds and starts the stack, and prints a link to the
+Replace the example names with your own. `--domain` is the part after @ in your addresses; it may differ from the
+host name's domain (for example `--hostname mail.provider.com --domain company.org`). The installer checks the machine, generates every password, builds and starts the stack, and prints a link to the
 **setup wizard**. Open it, create the first administrator and publish the DNS records it shows. The certificate
 follows once DNS points to the server.
 

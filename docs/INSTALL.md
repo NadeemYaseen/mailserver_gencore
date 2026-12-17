@@ -10,8 +10,16 @@
 ## Install
 ```sh
 git clone <repository> gencore-mail && cd gencore-mail
-./gencore install --hostname mail.example.com --email you@example.com
+./gencore install --hostname mail.example.com --domain example.com --email you@example.com
 ```
+`--domain` is the mail domain, the part after @ in your addresses. Without it the installer asks, suggesting the host
+name's domain (`mail.company.org` suggests `company.org`). It may differ from the host name: a server called
+`mail.provider.com` can host `company.org`. Example names (`example.com`) are refused.
+
+**Wrong domain?** Until the wizard has created the first mailbox, change it with
+`./gencore set-domain company.org` (add `--hostname mail.company.org` to change the host name too). It restarts the
+services; then reload the wizard. Later, add more domains in the admin panel (Domains → Add domain).
+
 This checks the machine, writes `docker/.env` (random passwords) and `docker/backup.passphrase`, builds and starts the
 stack, and prints a link to the **setup wizard** with a one-time code (`./gencore setup` prints it again). **Copy
 `docker/backup.passphrase` somewhere safe:** backups cannot be opened without it.

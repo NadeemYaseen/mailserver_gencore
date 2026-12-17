@@ -20,7 +20,9 @@ export GENCORE_PROJECT=gencore-smoke GENCORE_BACKUP_PASSPHRASE
 GENCORE_BACKUP_PASSPHRASE=$(openssl rand -hex 24)
 rm -f .env
 echo "== install (./gencore install)"
-../gencore install --yes --hostname "$HOST" --domain "$DOMAIN" || fail "gencore install"
+! ../gencore install --yes --hostname mail.example.com >/dev/null 2>&1 || fail "install accepted the example names"
+rm -f .env backup.passphrase
+../gencore install --yes --hostname "$HOST" --domain wrong.test || fail "gencore install"
 if [ "${SMOKE_CLAMAV:-0}" = 1 ]; then   # virus scanning (optional service, needs ~1.5 GB RAM): workflow "ClamAV"
   sed -i 's/^CLAMAV=.*/CLAMAV=yes/' .env
   if grep -q '^COMPOSE_PROFILES=' .env; then sed -i 's/^COMPOSE_PROFILES=.*/COMPOSE_PROFILES=clamav/' .env; else echo COMPOSE_PROFILES=clamav >> .env; fi
@@ -36,6 +38,12 @@ done
 [ -z "$bad" ] || fail "services not ready: $bad"
 [ "$("${DC[@]}" ps -a --format '{{.Service}} {{.ExitCode}}' | awk '$1 == "init" {print $2}')" = 0 ] || fail "init did not finish"
 echo "services ready"
+echo "== set-domain (the customer typed the wrong domain at install)"
+../gencore set-domain "$DOMAIN" --yes || fail "gencore set-domain"
+grep -q "^PRIMARY_DOMAIN=$DOMAIN$" .env && grep -q "^MAIL_DOMAINS=$DOMAIN$" .env && grep -q "^ADMIN_EMAIL=postmaster@$DOMAIN$" .env || fail "set-domain did not update .env"
+"${DC[@]}" exec -T panel grep -q "^PRIMARY_DOMAIN=$DOMAIN" /etc/gencore/site.conf || fail "set-domain: the panel still has the old domain"
+"${DC[@]}" exec -T rspamd test -s "/var/lib/rspamd/dkim/$DOMAIN.dkim.key" || fail "set-domain: no DKIM key for $DOMAIN"
+echo "set-domain ok"
 
 echo "== setup wizard"
 J=$(mktemp); W=(curl -sk -b "$J" -c "$J" --resolve "$HOST:443:127.0.0.1")
@@ -51,8 +59,12 @@ grep 'How do you want to start' >/dev/null <<<"$p" || fail "wizard: the setup co
 grep 'Restore from a GenCore backup' >/dev/null <<<"$p" || fail "wizard: no restore choice"
 ADMIN=admin@$DOMAIN APASS=$(openssl rand -hex 10)
 p=$("${W[@]}" -L "https://$HOST/admin/setup.php?s=admin")
+p=$("${W[@]}" -L -d "_csrf=$(csrf "$p")&step=admin&email=admin@other.org&name=Admin&password=$APASS&password2=$APASS" "https://$HOST/admin/setup.php?s=admin")
+grep -q 'gencore set-domain other.org' <<<"$p" || fail "wizard: no set-domain hint for an address in another domain"
 p=$("${W[@]}" -L -d "_csrf=$(csrf "$p")&step=admin&email=$ADMIN&name=Admin&password=$APASS&password2=$APASS" "https://$HOST/admin/setup.php?s=admin")
 grep 'Who may open the admin panel' >/dev/null <<<"$p" || fail "wizard: administrator not created ($(grep -o 'msg err[^<]*<[^<]*' <<<"$p" | head -1))"
+! ../gencore set-domain other.org --yes >/dev/null 2>&1 || fail "set-domain changed the domain after mailboxes exist"
+grep -q "^PRIMARY_DOMAIN=$DOMAIN$" .env || fail "refused set-domain still changed .env"
 p=$("${W[@]}" -L --data-urlencode "_csrf=$(csrf "$p")" -d step=access --data-urlencode $'nets=10.0.0.0/8\n172.16.0.0/12\n192.168.0.0/16\n127.0.0.1' "https://$HOST/admin/setup.php?s=access")
 grep 'DNS records for' >/dev/null <<<"$p" || fail "wizard: admin networks not saved"
 "${DC[@]}" exec -T web cat /etc/nginx/snippets/gencore-admin-allow.conf | grep 'from the setup wizard' >/dev/null || fail "wizard networks not applied in nginx"

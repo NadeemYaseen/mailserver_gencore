@@ -69,7 +69,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $step !== 'code' && !$restoring) {
         $email = strtolower(trim((string)($_POST['email'] ?? '')));
         $name = trim((string)($_POST['name'] ?? ''));
         $p1 = (string)($_POST['password'] ?? ''); $p2 = (string)($_POST['password2'] ?? '');
-        if (!str_ends_with($email, '@' . $dom) || !filter_var($email, FILTER_VALIDATE_EMAIL)) $error = "Use an address at $dom.";
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) $error = 'That is not a valid email address.';
+        elseif (!str_ends_with($email, '@' . $dom)) {
+            $want = substr($email, strrpos($email, '@') + 1);
+            $error = "This server was installed for the mail domain $dom. To use $want instead, run this on the server in the gencore-mail folder, then reload this page: ./gencore set-domain $want";
+        }
         elseif (strlen($p1) < 12) $error = 'Use at least 12 characters for the administrator password.';
         elseif ($p1 !== $p2) $error = 'The two passwords are not the same.';
         else {
@@ -270,7 +274,7 @@ $running = ($job['state'] ?? '') === 'running';
   <p class="lead">A mailbox that can also sign in to the admin panel. At the first sign-in you link an authenticator app.</p>
   <form method="post" action="setup.php?s=admin" autocomplete="off"><?= csrf_field() ?><input type="hidden" name="step" value="admin">
     <div class="wz-form">
-      <div class="f"><label for="email">Email address</label><input type="email" id="email" name="email" required value="<?= h((string)($_POST['email'] ?? SITE_ADMIN)) ?>" autocomplete="username"><span class="note">The mail domain is <b><?= h($dom) ?></b> (set at install). Add more domains later in the panel.</span></div>
+      <div class="f"><label for="email">Email address</label><input type="email" id="email" name="email" required value="<?= h((string)($_POST['email'] ?? SITE_ADMIN)) ?>" autocomplete="username"><span class="note">The mail domain is <b><?= h($dom) ?></b> (set at install). Wrong domain? Run <code>./gencore set-domain yourdomain.org</code> on the server, then reload this page. Add more domains later in the panel.</span></div>
       <div class="f"><label for="name">Name</label><input type="text" id="name" name="name" value="<?= h((string)($_POST['name'] ?? '')) ?>" placeholder="Administrator" autocomplete="name"></div>
       <div class="f"><label for="password">Password <span class="note">12 characters or more</span></label><input type="password" id="password" name="password" required minlength="12" autocomplete="new-password"></div>
       <div class="f"><label for="password2">Password again</label><input type="password" id="password2" name="password2" required minlength="12" autocomplete="new-password"></div>
