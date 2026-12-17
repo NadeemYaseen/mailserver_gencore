@@ -117,14 +117,14 @@ grep -q "$DOMAIN Admin" <<<"$p" || fail "panel is not named after $DOMAIN"
 grep -q 'Powered by GenCore Mail' <<<"$p" || fail "super admin footer"
 p=$(curl -sk --resolve "$HOST:443:127.0.0.1" "https://$HOST/admin/login.php")
 grep -q "$DOMAIN Admin" <<<"$p" || fail "panel sign-in page is not named after $DOMAIN"
-! grep -qi 'gencore' <<<"$(sed 's/<[^>]*>//g' <<<"$p")" || fail "panel sign-in page shows our name: $(grep -oi '.\{30\}gencore.\{30\}' <<<"$p" | head -2)"
+! grep -qi 'gencore' <<<"$(sed 's/<[^>]*>//g' <<<"$p" | sed "s/$DOMAIN//g")" || fail "panel sign-in page shows our name: $(grep -oi '.\{30\}gencore.\{30\}' <<<"$p" | head -2)"
 b=$(curl -sk --resolve "$HOST:443:127.0.0.1" "https://$HOST/app/api/brand")
 python3 -c 'import json,sys; b=json.loads(sys.argv[1]); d=sys.argv[2]; sys.exit(0 if b["app"] == d + " Mail" and b["org"] == d else 1)' "$b" "$DOMAIN" || fail "webmail brand is not the domain: $b"
 for m in /app-next/manifest.webmanifest /app/manifest.json; do
   curl -sk --resolve "$HOST:443:127.0.0.1" "https://$HOST$m" | grep -q "\"name\": \"$DOMAIN Mail\"" || fail "installed-app name in $m"
 done
 p=$(curl -sk --resolve "$HOST:443:127.0.0.1" "https://$HOST/help")
-grep -q 'data-brand="host"' <<<"$p" && ! grep -qi 'azzmedical\|gencore' <<<"$p" || fail "help page has someone else's names"
+grep -q 'data-brand="host"' <<<"$p" && ! grep -qi 'azzmedical\|gencore' <<<"$(sed "s/$DOMAIN//g" <<<"$p")" || fail "help page has someone else's names"
 curl -sk --resolve "$HOST:443:127.0.0.1" -o /dev/null -w '%{http_code}' "https://$HOST/app/brand-pages.js" | grep -q 200 || fail "brand-pages.js missing"
 echo "health and branding ok"
 p=$("${W[@]}" -L "https://$HOST/admin/setup.php?s=https")
