@@ -5,6 +5,7 @@ import { api, ApiError, type Brand, type Me } from '../api';
 import { Icon } from '../icons';
 import { LANGS, lang, setLang, t } from '../i18n';
 import { cx } from '../util';
+import { appName, orgName } from '../brand';
 
 export function SignIn({ brand, onSignedIn }: { brand: Brand | null; onSignedIn: (m: Me) => void }) {
   const [email, setEmail] = useState('');
@@ -24,7 +25,7 @@ export function SignIn({ brand, onSignedIn }: { brand: Brand | null; onSignedIn:
     if (e) { setErr(e); q.delete('sso_error'); history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '')); }
   }, []);
   const domain = brand?.domains?.[0] || 'example.com';
-  const app = brand?.app || 'GenCore Mail';
+  const app = brand?.app || appName();
 
   const submit = async (e: Event) => {
     e.preventDefault();
@@ -92,7 +93,7 @@ export function SignIn({ brand, onSignedIn }: { brand: Brand | null; onSignedIn:
         </div>
       </main>
       <footer class="signin-foot muted">
-        {t('For {org} mailboxes', { org: brand?.org || 'GenCore' })}{brand?.support && <> {t("· Need help?")} <a href={'mailto:' + brand.support}>{brand.support}</a></>}
+        {t('For {org} mailboxes', { org: orgName(brand?.org) })}{brand?.support && <> {t("· Need help?")} <a href={'mailto:' + brand.support}>{brand.support}</a></>}
         <br /><span class="si-secure"><Icon name="shield" size={13} />{t('Secure connection to {host}', { host: location.hostname })}</span>
         <br /><span class="si-langs">{LANGS.map((l) => <button type="button" key={l.code} lang={l.code} class={cx('linkish', lang() === l.code && 'on')}
           aria-pressed={lang() === l.code} onClick={() => { setLang(l.code); location.reload(); }}>{l.name}</button>)}</span>

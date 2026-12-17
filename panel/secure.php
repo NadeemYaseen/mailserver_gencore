@@ -59,7 +59,7 @@ layout_start('Secure messages', 'secure', ['crumbs' => [['Security', null]],
 <?php if (!$engine): ?><div class="alert alert-warning">Postfix on this server does not pass messages to the portal yet: <code>header_checks</code>/<code>milter_header_checks</code> with <code>gencore_secure_checks</code> and the <code>gencore-secure</code> and <code>127.0.0.1:10027</code> services are missing (see the release notes). Until then "Send securely" stays off.</div><?php endif; ?>
 
 <div class="grid g-4">
-  <div class="card kpi"><div class="l">Status</div><div class="v"><?= $on ? 'On' : 'Off' ?></div><div class="s"><?= $on ? '"Send securely" in GenCore Mail and rules' : 'Not offered' ?></div></div>
+  <div class="card kpi"><div class="l">Status</div><div class="v"><?= $on ? 'On' : 'Off' ?></div><div class="s"><?= $on ? '"Send securely" in ' . brand_app() . ' and rules' : 'Not offered' ?></div></div>
   <div class="card kpi"><div class="l">Last 30 days</div><div class="v"><?= (int)$stats['month'] ?></div><div class="s">messages sent securely</div></div>
   <div class="card kpi"><div class="l">Opened</div><div class="v"><?= (int)$stats['n'] ? round(100 * (int)$stats['opened'] / (int)$stats['n']) . '%' : '—' ?></div><div class="s">of <?= (int)$stats['n'] ?> kept</div></div>
   <div class="card kpi"><div class="l">Kept for</div><div class="v"><?= $days ?> days</div><div class="s">then deleted</div></div>
@@ -68,7 +68,7 @@ layout_start('Secure messages', 'secure', ['crumbs' => [['Security', null]],
 <div class="grid g-2e mt-3">
 <form class="card" method="post"><?= csrf_field() ?><input type="hidden" name="action" value="settings">
   <h3>Settings</h3>
-  <label class="small"><input type="checkbox" name="on" value="1" <?= $on ? 'checked' : '' ?> <?= $engine ? '' : 'disabled' ?>> Offer "Send securely" in GenCore Mail</label>
+  <label class="small"><input type="checkbox" name="on" value="1" <?= $on ? 'checked' : '' ?> <?= $engine ? '' : 'disabled' ?>> Offer "Send securely" in <?= h(brand_app()) ?></label>
   <div class="field mt-2" style="max-width:240px"><label for="sd">Keep messages for (days)</label><input id="sd" name="days" type="number" min="1" max="365" value="<?= $days ?>"></div>
   <p class="note">A data protection rule can also send messages securely: Data protection → rule → "Send securely".</p>
   <div class="actions"><button class="btn p">Save</button></div>

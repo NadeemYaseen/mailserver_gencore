@@ -46,16 +46,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     ep_setting_set('oidc_on', $on); ep_setting_set('oidc_panel', $panel);
     audit('sso-settings', $pv, ['issuer' => $iss, 'client_id' => $p('client_id'), 'webmail' => $on, 'panel' => $panel, 'claim' => $p('claim')], 'ok', 'Single sign-on settings saved');
-    if (!isset($_SESSION['flash'])) flash('success', 'Saved.' . ($on === '1' ? ' GenCore Mail shows "' . oidc_label(oidc_settings()) . '" on its sign-in page.' : '') . ($panel === '1' ? ' The panel sign-in page shows it too.' : ''));
+    if (!isset($_SESSION['flash'])) flash('success', 'Saved.' . ($on === '1' ? ' ' . brand_app() . ' shows "' . oidc_label(oidc_settings()) . '" on its sign-in page.' : '') . ($panel === '1' ? ' The panel sign-in page shows it too.' : ''));
     header('Location: sso.php'); exit;
 }
 
 layout_start('Single sign-on', 'sso', ['crumbs' => [['Security', null]],
-    'sub' => 'People sign in to GenCore Mail, and administrators to this panel, with their Microsoft, Google or Keycloak account.']);
+    'sub' => 'People sign in to ' . brand_app() . ', and administrators to this panel, with their Microsoft, Google or Keycloak account.']);
 $host = SITE_HOST;
 ?>
 <div class="strip">
-  <?= $s['oidc_on'] === '1' ? pill('On for GenCore Mail', 'ok') : pill('Off for GenCore Mail', 'n') ?>
+  <?= $s['oidc_on'] === '1' ? pill('On for ' . brand_app(), 'ok') : pill('Off for ' . brand_app(), 'n') ?>
   <?= $s['oidc_panel'] === '1' ? pill('On for the panel', 'ok') : pill('Off for the panel', 'n') ?>
 </div>
 <?php if ($check): ?><div class="alert alert-<?= $check['ok'] ? 'success' : 'danger' ?> mt-3"><?= $check['ok'] ? 'The provider answered. Sign-in page: <span class="mono small">' . h($check['auth']) . '</span>' : h($check['error']) ?></div><?php endif; ?>
@@ -76,21 +76,21 @@ $host = SITE_HOST;
   </div>
   <div class="field mt-2"><label for="sd">Domain hint (optional)</label><input id="sd" name="domain_hint" value="<?= h($s['oidc_domain_hint']) ?>" placeholder="clinic.com"><small class="note">Skips the "which account?" step for this domain (Microsoft and Google).</small></div>
   <h3 class="mt-3">Use it for</h3>
-  <label class="small"><input type="checkbox" name="webmail" value="1" <?= $s['oidc_on'] === '1' ? 'checked' : '' ?>> GenCore Mail: a button on the sign-in page (the password still works)</label>
+  <label class="small"><input type="checkbox" name="webmail" value="1" <?= $s['oidc_on'] === '1' ? 'checked' : '' ?>> <?= h(brand_app()) ?>: a button on the sign-in page (the password still works)</label>
   <label class="small mt-1"><input type="checkbox" name="panel" value="1" <?= $s['oidc_panel'] === '1' ? 'checked' : '' ?>> This panel: a button on the sign-in page; the panel's own second step still follows</label>
   <div class="actions"><button class="btn" name="action" value="check">Save and check the provider</button><button class="btn p" name="action" value="save">Save</button></div>
 </form>
 <div>
-  <div class="card"><h3>Register GenCore with the provider</h3>
+  <div class="card"><h3>Register this mail server with the provider</h3>
     <p class="small">Create an app (Microsoft: <b>App registrations</b>, type Web; Google: <b>OAuth client</b>, Web application; Keycloak: a confidential OpenID Connect client) with these redirect addresses:</p>
-    <div class="field"><label>GenCore Mail</label><input class="mono" readonly value="https://<?= h($host) ?>/app/api/sso/callback" onclick="this.select()"></div>
+    <div class="field"><label><?= h(brand_app()) ?></label><input class="mono" readonly value="https://<?= h($host) ?>/app/api/sso/callback" onclick="this.select()"></div>
     <div class="field mt-2"><label>Panel</label><input class="mono" readonly value="https://<?= h($host) ?>/admin/sso-login.php" onclick="this.select()"></div>
     <p class="note mt-2">Scopes: <span class="mono">openid email profile</span>. Then copy its client ID and a client secret here.</p></div>
   <div class="card mt-3"><h3>How it works</h3>
     <ul class="small">
-      <li>The address the provider returns must be an existing, active mailbox (GenCore Mail) or panel administrator (panel). Nothing is created.</li>
-      <li>The provider's own two-step sign-in applies. In the panel, its authenticator code or passkey is still asked; in GenCore Mail, two-step sign-in is left to the provider.</li>
-      <li>GenCore Mail gets no password: it makes a secret for that one sign-in, which ends with it. Mail apps on phones and computers keep using the mailbox password or an app password.</li>
+      <li>The address the provider returns must be an existing, active mailbox (<?= h(brand_app()) ?>) or panel administrator (panel). Nothing is created.</li>
+      <li>The provider's own two-step sign-in applies. In the panel, its authenticator code or passkey is still asked; in <?= h(brand_app()) ?>, two-step sign-in is left to the provider.</li>
+      <li><?= h(brand_app()) ?> gets no password: it makes a secret for that one sign-in, which ends with it. Mail apps on phones and computers keep using the mailbox password or an app password.</li>
       <li>Only the panel's administrators can change these settings; every change is in the audit log.</li>
     </ul></div>
 </div>

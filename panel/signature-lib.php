@@ -117,7 +117,7 @@ function sig_store(string $email, string $html, ?string $login = null): void {
         $st->execute([$row]);
         $raw = $st->fetchColumn();
         $data = $raw !== false ? json_decode((string)$raw, true) : [];
-        if (!is_array($data)) throw new RuntimeException('GenCore Mail settings for ' . $email . ' are not readable');
+        if (!is_array($data)) throw new RuntimeException(brand_app() . ' settings for ' . $email . ' are not readable');
         $old = is_array($data['signatures'][$email] ?? null) ? $data['signatures'][$email] : [];
         if (!isset($data['signatures']) || !is_array($data['signatures'])) $data['signatures'] = [];
         $data['signatures'][$email] = ['html' => $html, 'onNew' => $old['onNew'] ?? true, 'onReply' => $old['onReply'] ?? true];
@@ -142,10 +142,10 @@ function profile_apply(string $email, string $domain, array $p, bool $writeSig):
     if (!$writeSig || !$t) return 'Details saved.';
     try {
         sig_store($email, sig_build($t, $p, $email));
-        return 'Details and GenCore Mail signature saved.';
+        return 'Details and ' . brand_app() . ' signature saved.';
     } catch (Throwable $e) {
         error_log('email-panel signature: ' . $e->getMessage());
-        return 'Details saved, but the GenCore Mail signature could not be written.';
+        return 'Details saved, but the ' . brand_app() . ' signature could not be written.';
     }
 }
 

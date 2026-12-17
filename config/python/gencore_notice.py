@@ -14,7 +14,7 @@ import os
 import subprocess
 import tempfile
 
-from gencore_site import SITE
+from gencore_site import SITE, brand_names
 
 DOCKER = os.path.exists("/run/gencore-project") and os.path.getsize("/run/gencore-project") > 0
 
@@ -61,14 +61,15 @@ def settings(cur, *keys):
 
 def branding(cur):
     try:
-        cur.execute("SELECT k, v FROM branding WHERE k IN ('app_name', 'system_from')")
+        cur.execute("SELECT k, v FROM branding WHERE k IN ('app_name', 'org_name', 'system_from')")
         return dict(cur.fetchall())
     except Exception:  # noqa: BLE001  (migration 0008 not applied yet)
         return {}
 
 
 def brand(cur):
-    return (branding(cur).get("app_name") or "").strip() or "GenCore Mail"
+    b = branding(cur)
+    return brand_names(b.get("app_name") or "", b.get("org_name") or "")[0]
 
 
 def sender(cur):

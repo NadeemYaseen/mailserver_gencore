@@ -61,7 +61,7 @@ function p2_head(string $title): void { ?>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
 <base href="/admin/">
-<title><?= h($title) ?> · GenCore Admin</title>
+<title><?= h($title) ?> · <?= h(brand_admin()) ?></title>
 <script>(function(){var t=null;try{t=localStorage.getItem('ep-theme');}catch(e){}if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-bs-theme',t);})();</script>
 <link rel="stylesheet" href="vendor/tabler/css/tabler.min.css?v=1.7.4">
 <link rel="stylesheet" href="style.css?v=<?= filemtime(__DIR__ . '/style.css') ?>">
@@ -119,7 +119,7 @@ function layout_start(string $title, string $active_page = '', array $opt = []):
     <div class="container-fluid">
       <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#sidebar-menu" aria-controls="sidebar-menu" aria-expanded="false" aria-label="Toggle navigation"><span class="navbar-toggler-icon"></span></button>
       <div class="navbar-brand navbar-brand-autodark">
-        <a href="dashboard.php" class="brand-link"><span class="brand-mark"><?= p2_icon('mail', 20) ?></span><span><b>GenCore Admin</b><small><?= h(PANEL_BRAND) ?></small></span></a>
+        <a href="dashboard.php" class="brand-link"><span class="brand-mark"><?= p2_icon('mail', 20) ?></span><span><b><?= h(brand_admin()) ?></b><small><?= h(SITE_HOST) ?></small></span></a>
       </div>
       <div class="collapse navbar-collapse" id="sidebar-menu">
         <ul class="navbar-nav pt-lg-2">
@@ -227,7 +227,7 @@ function layout_end(): void {
       </div>
     </div>
     <footer class="footer footer-transparent d-print-none">
-      <div class="container-xl text-secondary small">GenCore Admin · <?= h(PANEL_BRAND) ?> · <?= h(SITE_HOST) ?></div>
+      <div class="container-xl text-secondary small"><?= h(brand_admin()) ?> · <?= h(SITE_HOST) ?><?php if (is_super_admin()): ?> · Powered by GenCore Mail <?= h(trim((string)@file_get_contents('/opt/www/email-admin/VERSION')) ?: (getenv('GENCORE_VERSION') ?: '')) ?><?php endif; ?></div>
     </footer>
   </div>
 </div>

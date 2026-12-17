@@ -60,7 +60,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             flash('success', 'Watchdog settings saved.');
         }
     } elseif ($act === 'test') {
-        alert_event('test', 'info', 'Test alert from the GenCore Admin', 'If you can read this, alerts reach you. Sent by ' . current_user() . ' from ' . client_ip() . '.', 'test:' . time());
+        alert_event('test', 'info', 'Test alert from the ' . brand_admin(), 'If you can read this, alerts reach you. Sent by ' . current_user() . ' from ' . client_ip() . '.', 'test:' . time());
         $r = tool_exec(['alerts-run']);
         flash(!empty($r['ok']) ? 'success' : 'danger', !empty($r['ok']) ? 'Test alert sent: ' . ($r['message'] ?? '') : 'Could not run the alert job: ' . ($r['error'] ?? ''));
     }

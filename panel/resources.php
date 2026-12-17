@@ -114,7 +114,7 @@ layout_start('Rooms & equipment', 'resources', ['crumbs' => [['Mail', null]],
   <div class="actions"><button class="btn p" type="submit">Add</button></div>
 </form>
 <div class="card mt-3"><h3>How people book</h3>
-  <p class="small">Invite the room's address to the meeting, in GenCore Mail, Outlook, Apple Calendar or any other calendar app. Within a minute the organiser gets <b>Accepted</b> (the room's calendar now shows the meeting) or <b>Declined</b> with the reason. Cancelling the meeting frees the room. Each room uses one mailbox of 512 MB; nobody signs in to it.</p>
+  <p class="small">Invite the room's address to the meeting, in <?= h(brand_app()) ?>, Outlook, Apple Calendar or any other calendar app. Within a minute the organiser gets <b>Accepted</b> (the room's calendar now shows the meeting) or <b>Declined</b> with the reason. Cancelling the meeting frees the room. Each room uses one mailbox of 512 MB; nobody signs in to it.</p>
 </div>
 <?php endif; ?>
 <?php layout_end(); ?>

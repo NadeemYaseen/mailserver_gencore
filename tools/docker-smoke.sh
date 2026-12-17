@@ -61,7 +61,7 @@ p=$("${W[@]}" -L -d "_csrf=$(csrf "$p")&step=code&code=$TOKEN" "https://$HOST/ad
 grep 'How do you want to start' >/dev/null <<<"$p" || fail "wizard: the setup code was refused"
 grep -q "Set up mail for $DOMAIN" <<<"$p" || fail "wizard does not show the mail domain given at install"
 ! grep -q 'is not in your mail domain' <<<"$p" || fail "wizard warns although $HOST is in $DOMAIN"
-grep 'Restore from a GenCore backup' >/dev/null <<<"$p" || fail "wizard: no restore choice"
+grep 'Restore from a backup' >/dev/null <<<"$p" || fail "wizard: no restore choice"
 ADMIN=admin@$DOMAIN APASS=$(openssl rand -hex 10)
 p=$("${W[@]}" -L "https://$HOST/admin/setup.php?s=admin")
 p=$("${W[@]}" -L -d "_csrf=$(csrf "$p")&step=admin&email=admin@other.org&name=Admin&password=$APASS&password2=$APASS" "https://$HOST/admin/setup.php?s=admin")
@@ -106,6 +106,27 @@ grep -q 'Not an IP address' <<<"$p" || fail "Admin access accepted a bad address
 out=$(../gencore dns) || fail "gencore dns"
 grep -q "dkim._domainkey.$DOMAIN.*v=DKIM1" <<<"$out" && grep -q "_dmarc.$DOMAIN" <<<"$out" || fail "gencore dns: $out"
 echo "panel admin access, dns ok"
+echo "== dashboard health and branding (the customer's name, not ours)"
+"${DC[@]}" exec -T controller email-panel-indexer >/dev/null 2>&1 || fail "email-panel-indexer failed in the controller"
+hv=$("${DC[@]}" exec -T mariadb sh -c 'MYSQL_PWD=$MARIADB_ROOT_PASSWORD mariadb -u root -N -B emailpanel -e "SELECT v FROM metrics WHERE k = \"health\""' | tr -d '\r')
+python3 -c 'import json,sys; s=json.loads(sys.argv[1])["services"]; sys.exit(0 if len(s) >= 8 and all(v == "active" for v in s.values()) else 1)' "$hv" \
+  || fail "dashboard health: services not all reported active: $hv"
+p=$("${PA[@]}" "https://$HOST/admin/dashboard.php")
+grep -q '<span class="chip"><span class="dot ">' <<<"$p" || fail "dashboard shows no service chips"
+grep -q "$DOMAIN Admin" <<<"$p" || fail "panel is not named after $DOMAIN"
+grep -q 'Powered by GenCore Mail' <<<"$p" || fail "super admin footer"
+p=$(curl -sk --resolve "$HOST:443:127.0.0.1" "https://$HOST/admin/login.php")
+grep -q "$DOMAIN Admin" <<<"$p" || fail "panel sign-in page is not named after $DOMAIN"
+! grep -qi 'gencore' <<<"$(sed 's/<[^>]*>//g' <<<"$p")" || fail "panel sign-in page shows our name: $(grep -oi '.\{30\}gencore.\{30\}' <<<"$p" | head -2)"
+b=$(curl -sk --resolve "$HOST:443:127.0.0.1" "https://$HOST/app/api/brand")
+python3 -c 'import json,sys; b=json.loads(sys.argv[1]); d=sys.argv[2]; sys.exit(0 if b["app"] == d + " Mail" and b["org"] == d else 1)' "$b" "$DOMAIN" || fail "webmail brand is not the domain: $b"
+for m in /app-next/manifest.webmanifest /app/manifest.json; do
+  curl -sk --resolve "$HOST:443:127.0.0.1" "https://$HOST$m" | grep -q "\"name\": \"$DOMAIN Mail\"" || fail "installed-app name in $m"
+done
+p=$(curl -sk --resolve "$HOST:443:127.0.0.1" "https://$HOST/help")
+grep -q 'data-brand="host"' <<<"$p" && ! grep -qi 'azzmedical\|gencore' <<<"$p" || fail "help page has someone else's names"
+curl -sk --resolve "$HOST:443:127.0.0.1" -o /dev/null -w '%{http_code}' "https://$HOST/app/brand-pages.js" | grep -q 200 || fail "brand-pages.js missing"
+echo "health and branding ok"
 p=$("${W[@]}" -L "https://$HOST/admin/setup.php?s=https")
 grep 'self-signed' >/dev/null <<<"$p" || fail "wizard: certificate step"
 grep -q 'already has a valid certificate' <<<"$p" && fail "wizard calls the temporary certificate valid"

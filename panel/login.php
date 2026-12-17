@@ -139,7 +139,7 @@ $ok_all = $svc && !array_filter($svc, fn($s) => $s !== 'active');
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
 <base href="/admin/">
-<title>Sign in · GenCore Admin</title>
+<title>Sign in · <?= h(brand_admin()) ?></title>
 <script>(function(){var t=null;try{t=localStorage.getItem('ep-theme');}catch(e){}if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-bs-theme',t);})();</script>
 <link rel="stylesheet" href="vendor/tabler/css/tabler.min.css?v=1.7.4">
 <link rel="stylesheet" href="style.css?v=<?= filemtime(__DIR__ . '/style.css') ?>">
@@ -147,8 +147,8 @@ $ok_all = $svc && !array_filter($svc, fn($s) => $s !== 'active');
 </head>
 <body class="auth">
 <aside class="brandside" aria-label="About this system">
-  <div class="bs-logo"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M2.5 7l9.5 6 9.5-6"/></svg><span>GenCore Admin<small><?= h(PANEL_BRAND) ?></small></span></div>
-  <h2 class="bs-h">Mail administration for GenCore</h2>
+  <div class="bs-logo"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M2.5 7l9.5 6 9.5-6"/></svg><span><?= h(brand_admin()) ?><small><?= h(SITE_HOST) ?></small></span></div>
+  <h2 class="bs-h">Mail administration for <?= h(brand_org()) ?></h2>
   <p class="bs-p">Domains, mailboxes, delivery logs and security for <?= h(SITE_HOST) ?>.</p>
   <ul class="bs-list">
     <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2l8 4v6c0 5-3.5 9-8 10-4.5-1-8-5-8-10V6z"/></svg><span><b>Two-step sign-in</b>Password, then a passkey or a code from your authenticator app.</span></li>
@@ -233,7 +233,7 @@ $ok_all = $svc && !array_filter($svc, fn($s) => $s !== 'active');
   <a href="/admin" class="btn p go">I saved them, continue</a>
 <?php endif; ?>
 
-  <div class="meta"><span><?= h(date('D d M Y, H:i T')) ?></span><span>GenCore Admin · help: <?= h(SITE_ADMIN) ?></span></div>
+  <div class="meta"><span><?= h(date('D d M Y, H:i T')) ?></span><span><?= h(brand_admin()) ?> · help: <?= h(SITE_ADMIN) ?></span></div>
 </div>
 </main>
 <script>

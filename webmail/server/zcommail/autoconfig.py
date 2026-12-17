@@ -20,6 +20,17 @@ HOST = SITE["HOSTNAME"]
 EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,63}$")
 
 
+
+def _brand():
+    """(app name, organisation) from the branding, for the names mail apps show for this account."""
+    try:
+        from .main import brand   # late: main imports this module
+        b = brand()
+        return b["app"], b["org"]
+    except Exception:  # noqa: BLE001  (used outside the web app)
+        from gencore_site import brand_names
+        return brand_names()
+
 def _email(value: str) -> str:
     value = (value or "").strip()
     return value if EMAIL_RE.match(value) else ""
@@ -37,8 +48,8 @@ def autoconfig_xml(email: str) -> str:
     return f"""<clientConfig version="1.1">
   <emailProvider id="{escape(dom)}">
     <domain>{escape(dom)}</domain>
-    <displayName>GenCore Mail</displayName>
-    <displayShortName>GenCore</displayShortName>
+    <displayName>{escape(_brand()[0])}</displayName>
+    <displayShortName>{escape(_brand()[1][:15])}</displayShortName>
     <incomingServer type="imap"><hostname>{h}</hostname><port>993</port><socketType>SSL</socketType>
       <username>{user}</username><authentication>password-cleartext</authentication></incomingServer>
     <incomingServer type="pop3"><hostname>{h}</hostname><port>995</port><socketType>SSL</socketType>

@@ -22,8 +22,9 @@ remember_days = 30
 auth_log = /var/log/zcom-mail/auth.log
 
 [brand]
-app_name = GenCore Mail
-org_name = GenCore
+; empty = named after the mail domain ("company.org Mail"); the admin panel's Branding page overrides both
+app_name =
+org_name =
 support_email = __ADMIN_EMAIL__
 windows_app = no
 full_guide = no

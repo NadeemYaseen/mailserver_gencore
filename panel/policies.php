@@ -62,7 +62,7 @@ layout_start('Policies', 'policies', ['crumbs' => [['Administration', null]], 's
 <div class="grid g-2">
   <form class="card" method="post"><?= csrf_field() ?><input type="hidden" name="action" value="passwords">
     <h3>Mailbox passwords</h3>
-    <p class="note">For new passwords: set by an admin (new mailbox, change, import) or by the user in GenCore Mail. Existing passwords keep working.</p>
+    <p class="note">For new passwords: set by an admin (new mailbox, change, import) or by the user in <?= h(brand_app()) ?>. Existing passwords keep working.</p>
     <div class="grid g-2e mt-2">
       <div class="field"><label for="pml">Minimum length</label><input id="pml" name="pw_min_length" type="number" min="8" max="64" value="<?= $p['pw_min_length'] ?>"><small>8 or more.</small></div>
       <div class="field"><label for="pk">Character kinds needed</label><select id="pk" name="pw_kinds">

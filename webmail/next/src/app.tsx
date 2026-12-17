@@ -14,6 +14,7 @@ import { SettingsDialog } from './views/Settings';
 import { HelpView } from './views/Help';
 import { chime, startLive, stopLive } from './live';
 import { lang, savedLang, setLang, t, t as tr } from './i18n';
+import { appName, setAppName } from './brand';
 
 export function App() {
   const [me, setMe] = useState<Me | null>(null);
@@ -46,7 +47,8 @@ export function App() {
   }, [load]);
 
   useEffect(() => {
-    document.title = brand?.app || 'GenCore Mail';
+    setAppName(brand?.app);
+    document.title = appName();
     // the admin's brand colour (panel -> Branding): buttons and links; dark mode keeps its lighter text colour
     if (brand?.color) document.documentElement.style.setProperty('--accent', brand.color);
   }, [brand]);
@@ -198,7 +200,7 @@ function TopBar({ brand, onMenu }: { brand: Brand | null; onMenu: () => void }) 
       <button class="icon-btn" onClick={onMenu} aria-label={t("Main menu")} title={t("Main menu")}><Icon name="menu" /></button>
       <a class="brand" href="#/mail">
         <img src={brand?.logo || import.meta.env.BASE_URL + 'logo.svg'} alt="" width={30} height={30} style={{ objectFit: 'contain' }} />
-        <span>{brand?.app || 'GenCore Mail'}</span>
+        <span>{brand?.app || appName()}</span>
       </a>
       <form class="search" role="search" onSubmit={(e) => { e.preventDefault(); location.hash = href({ view: 'mail', acct: route.acct || me.primary, folder: route.folder, q: q.trim() || undefined }); }}>
         <Icon name="search" />

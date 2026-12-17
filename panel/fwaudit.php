@@ -81,7 +81,7 @@ ext_styles();
 <?php if (empty($sv['ok'])): ?><div class="alert alert-danger">Could not scan filter rules: <?= h((string)($sv['error'] ?? '')) ?></div><?php endif; ?>
 
 <div class="card">
-    <h2 class="card-title">Rules that redirect mail (GenCore Mail → Settings → Rules)</h2>
+    <h2 class="card-title">Rules that redirect mail (<?= h(brand_app()) ?> → Settings → Rules)</h2>
     <p class="x-hint">This is how mubashir.riaz's mail was copied out on 18 Nov. "Moves" = the user never sees the mail; "copies" = user keeps a copy.
        Only the <strong>active</strong> script runs.</p>
     <table class="table"><thead><tr><th>Mailbox</th><th>Sends to</th><th>How</th><th>Script</th><th>Changed</th><th></th></tr></thead><tbody>

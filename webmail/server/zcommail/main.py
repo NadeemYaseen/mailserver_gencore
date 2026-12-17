@@ -344,12 +344,42 @@ def brand():
     for k, key in (("app_name", "app"), ("org_name", "org"), ("support_email", "support")):
         if (rows.get(k) or "").strip():
             out[key] = rows[k].strip()
+    if not (rows.get("app_name") or "").strip() and (rows.get("org_name") or "").strip() and not config.BRAND_APP_SET:
+        out["app"] = out["org"] + " Mail"   # an organisation name given on the Branding page names the app too
     if (rows.get("logo") or "").startswith("data:image/"):
         out["logo"] = rows["logo"]
     if re.fullmatch(r"#[0-9a-fA-F]{6}", rows.get("color") or ""):
         out["color"] = rows["color"]
     _brand_cache.update(ts=time.time(), v=out)
     return out
+
+
+_MANIFESTS = {   # the installed app's name comes from the branding, so it is built here (nginx sends both paths)
+    "next": {"id": "/app-next/", "start_url": "/app-next/", "scope": "/app-next/", "display": "standalone",
+             "background_color": "#f5f7fb", "theme_color": "#0054a6", "base": "/app-next/icons/",
+             "shortcuts": [("New message", "/app-next/#compose"), ("Calendar", "/app-next/#/calendar")]},
+    "old": {"id": "/app/", "start_url": "/app/", "scope": "/app/", "display": "standalone", "orientation": "any",
+            "background_color": "#f6f8fc", "theme_color": "#f6f8fc", "base": "/app/icons/", "shortcuts": []},
+}
+
+
+@app.get(API + "/manifest/{which}")
+def manifest(which: str):
+    m = _MANIFESTS.get(which)
+    if not m:
+        raise HTTPException(404, "no such manifest")
+    b = brand()
+    base = m["base"]
+    out = {k: v for k, v in m.items() if k not in ("base", "shortcuts")}
+    out.update(name=b["app"], short_name=b["app"] if len(b["app"]) <= 15 else b["org"][:15],
+               description="%s mail, calendar and contacts" % b["org"],
+               icons=[{"src": base + "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+                      {"src": base + "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+                      {"src": base + "maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}])
+    if m["shortcuts"]:
+        out["shortcuts"] = [{"name": n, "url": u, "icons": [{"src": base + "icon-192.png", "sizes": "192x192"}]}
+                            for n, u in m["shortcuts"]]
+    return Response(json.dumps(out), media_type="application/manifest+json", headers={"Cache-Control": "no-cache"})
 
 
 @app.post(API + "/login")

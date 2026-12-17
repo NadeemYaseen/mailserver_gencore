@@ -272,7 +272,7 @@ $running = ($job['state'] ?? '') === 'running';
   <h1>How do you want to start?</h1>
   <div class="wz-choices">
     <a class="wz-choice" href="setup.php?s=admin"><b>Set up a new mail server</b><span>Create the administrator for <?= h($dom) ?>, then publish DNS records and get a certificate.</span></a>
-    <?php if ($docker): ?><a class="wz-choice" href="setup.php?s=restore"><b>Restore from a GenCore backup</b><span>Moving servers or recovering: mailboxes, mail, settings, DKIM keys, calendars and contacts come back as they were.</span></a><?php endif; ?>
+    <?php if ($docker): ?><a class="wz-choice" href="setup.php?s=restore"><b>Restore from a backup</b><span>Moving servers or recovering: mailboxes, mail, settings, DKIM keys, calendars and contacts come back as they were.</span></a><?php endif; ?>
   </div>
 
 <?php elseif ($step === 'admin'): ?>

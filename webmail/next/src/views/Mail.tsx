@@ -11,6 +11,7 @@ import { Menu, MenuItem } from './Menu';
 import { snoozeChoices } from './snooze';
 import { ScheduledList } from './Scheduled';
 import { t } from '../i18n';
+import { appName } from '../brand';
 
 export const SCHEDULED = '__scheduled';
 
@@ -96,7 +97,7 @@ export function MailView({ route, acct }: { route: Route; acct: string }) {
   // unread inbox count in the window title and the app badge
   useEffect(() => {
     const n = folders?.find((f) => f.role === 'inbox')?.unread || 0;
-    document.title = (n ? `(${n}) ` : '') + 'GenCore Mail';
+    document.title = (n ? `(${n}) ` : '') + appName();
     const nav = navigator as Navigator & { setAppBadge?: (n: number) => Promise<void>; clearAppBadge?: () => Promise<void> };
     (n ? nav.setAppBadge?.(n) : nav.clearAppBadge?.())?.catch(() => {});
   }, [folders]);

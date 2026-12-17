@@ -52,7 +52,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             try {
                 db()->prepare('INSERT IGNORE INTO send_as (address, member, created_by) VALUES (?, ?, ?)')->execute([$al, $member, current_user()]);
                 audit('send-as-add', $al, ['member' => $member], 'ok', "$member may send as $al");
-                flash('success', "{$member} can now send as {$al} (choose it as From in GenCore Mail or the mail app).");
+                flash('success', "{$member} can now send as {$al} (choose it as From in " . brand_app() . " or the mail app).");
             } catch (PDOException $e) { flash('danger', 'The send-as table is missing: run the database migrations.'); }
         }
         sm_back();
@@ -106,10 +106,10 @@ layout_start('Shared mailboxes', 'shared');
 <div class="card" style="padding: 18px 22px; margin-bottom: 16px;">
   <strong>How it works.</strong>
   Give staff access to a team mailbox (for example noc@) from <em>their own</em> login, so nobody shares a password.
-  Members see the mailbox under <em>Shared</em> in GenCore Mail, webmail and mail apps; read/unread, folders and deletes are shared.
+  Members see the mailbox under <em>Shared</em> in <?= h(brand_app()) ?>, webmail and mail apps; read/unread, folders and deletes are shared.
   With <em>Can send as</em>, they can pick it in <em>From</em>: recipients see the team address, and the reply is saved in
   the team mailbox's Sent folder. The mail log and the audit log still show which person did it.
-  <div class="text-muted" style="margin-top: 6px;">Changes take effect within a minute. Members may need to refresh GenCore Mail.</div>
+  <div class="text-muted" style="margin-top: 6px;">Changes take effect within a minute. Members may need to refresh <?= h(brand_app()) ?>.</div>
 </div>
 
 <?php if ($sel !== ''): $info = $shared[$sel] ?? ['name' => '', 'members' => []]; ?>

@@ -16,7 +16,12 @@ import urllib.parse
 
 from . import db
 
-ISSUER = "GenCore Mail"
+
+
+def _issuer():
+    """The app name people see (panel Branding, else the mail domain): what the authenticator app lists."""
+    from .main import brand   # late: main imports this module
+    return brand()["app"]
 RECOVERY_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
 
 
@@ -59,8 +64,9 @@ def start(email):
         raise ValueError("Two-step sign-in is already on")
     secret = base64.b32encode(secrets.token_bytes(20)).decode().rstrip("=")
     db.run("REPLACE INTO user_2fa (email, secret, enabled, last_step, recovery) VALUES (%s, %s, 0, 0, '[]')", (email, secret))
-    uri = "otpauth://totp/%s?%s" % (urllib.parse.quote("%s:%s" % (ISSUER, email)),
-                                    urllib.parse.urlencode({"secret": secret, "issuer": ISSUER, "digits": 6, "period": 30}))
+    iss = _issuer()
+    uri = "otpauth://totp/%s?%s" % (urllib.parse.quote("%s:%s" % (iss, email)),
+                                    urllib.parse.urlencode({"secret": secret, "issuer": iss, "digits": 6, "period": 30}))
     return {"secret": " ".join(secret[i:i + 4] for i in range(0, len(secret), 4)), "uri": uri, "qr": qr_svg(uri)}
 
 

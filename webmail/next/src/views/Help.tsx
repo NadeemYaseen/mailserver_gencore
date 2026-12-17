@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// In-app help: short task-based pages. Written for GenCore Mail; the host name comes from the page address.
+// In-app help: short task-based pages. Written for the webmail; the host name comes from the page address.
 import type { ComponentChildren } from 'preact';
 import { href, useApp } from '../state';
 import { cx } from '../util';
+import { appName } from '../brand';
 
 const host = location.hostname;
 const K = ({ children }: { children: ComponentChildren }) => <kbd>{children}</kbd>;
 
 const PAGES: { id: string; title: string; body: () => ComponentChildren }[] = [
   { id: 'start', title: 'Getting started', body: () => <>
-    <p>GenCore Mail is your organisation's own email, calendar and contacts app. It works in any current web browser and can be installed like an app.</p>
+    <p>{appName()} is your organisation's own email, calendar and contacts app. It works in any current web browser and can be installed like an app.</p>
     <ol><li>Open <code>https://{host}{import.meta.env.BASE_URL}</code>.</li><li>Sign in with your work email address and your normal mail password.</li>
       <li>Tick <strong>Keep me signed in</strong> on your own computer only.</li></ol>
     <p>Your folders, rules and signatures are stored on the mail server, so they are the same in Outlook and on your phone.</p>

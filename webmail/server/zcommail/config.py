@@ -39,10 +39,18 @@ DAV_PORT = int(get("dav", "port", "5232"))
 APP_PASSWORDS = get("mail", "app_passwords", "no").strip().lower() in ("yes", "true", "1", "on")
 DOMAINS = [d.strip().lower() for d in get("mail", "domains", "").split() if d.strip()]
 
-# Branding ([brand] in config.ini). Defaults are ours; a client server sets its own so none of ours shows.
+# Branding ([brand] in config.ini, then the panel's Branding page). Empty = the customer's own domain, never ours.
+try:
+    from gencore_site import brand_names as _brand_names
+except ImportError:  # an older server without the shared module: name it after its first mail domain
+    def _brand_names(app="", org=""):
+        org = (org or "").strip() or (DOMAINS[0] if DOMAINS else "Mail")
+        return (app or "").strip() or org + " Mail", org
+BRAND_APP_SET = bool(get("brand", "app_name", "").strip())
+_APP, _ORG = _brand_names(get("brand", "app_name", ""), get("brand", "org_name", ""))
 BRAND = {
-    "app": get("brand", "app_name", "GenCore Mail"),
-    "org": get("brand", "org_name", "GenCore"),
+    "app": _APP,
+    "org": _ORG,
     "support": get("brand", "support_email", "postmaster@" + DOMAINS[0] if DOMAINS else ""),
     "domains": DOMAINS,
     "windowsApp": get("brand", "windows_app", "no").lower() in ("yes", "true", "1"),

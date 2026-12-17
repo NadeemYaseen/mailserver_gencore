@@ -4,7 +4,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>GenCore Mail – Help</title>
+<title>Mail – Help</title>
 <style>
   :root { --bg: #f6f8fc; --card: #fff; --text: #1f1f1f; --muted: #5e5e5e; --border: #e3e6ea; --accent: #0b57d0; --soft: #e9eef6; --tip: #e8f0fe; }
   @media (prefers-color-scheme: dark) { :root { --bg: #111316; --card: #1e2024; --text: #e3e3e3; --muted: #a8acb3; --border: #33363c; --accent: #a8c7fa; --soft: #2a2d33; --tip: #1b2a41; } }
@@ -28,13 +28,13 @@
 <body>
 <div class="wrap">
 <header>
-  <h1>GenCore Mail help</h1>
+  <h1><span data-brand="app">Mail</span> help</h1>
   <p>Email, calendar and contacts for your work mailbox</p>
 </header>
 
 <section>
   <h2>Getting started</h2>
-  <p><a class="btn" href="/app/">Open GenCore Mail</a></p>
+  <p><a class="btn" href="/app/">Open <span data-brand="app">Mail</span></a></p>
   <ul>
     <li>Sign in with your full work email address and your mail password.</li>
     <li>Tick <em>Keep me signed in</em> only on your own device.</li>
@@ -60,10 +60,10 @@
   <p>Use your full email address as the user name and your mail password.</p>
   <table>
     <tr><th>Service</th><th>Server</th><th>Port</th><th>Security</th></tr>
-    <tr><td>Incoming (IMAP)</td><td><code>mail.azzmedical.info</code></td><td>993</td><td>SSL/TLS</td></tr>
-    <tr><td>Incoming (POP3)</td><td><code>mail.azzmedical.info</code></td><td>995</td><td>SSL/TLS</td></tr>
-    <tr><td>Outgoing (SMTP)</td><td><code>mail.azzmedical.info</code></td><td>465</td><td>SSL/TLS</td></tr>
-    <tr><td>Outgoing (alternative)</td><td><code>mail.azzmedical.info</code></td><td>587</td><td>STARTTLS</td></tr>
+    <tr><td>Incoming (IMAP)</td><td><code><span data-brand="host">this server</span></code></td><td>993</td><td>SSL/TLS</td></tr>
+    <tr><td>Incoming (POP3)</td><td><code><span data-brand="host">this server</span></code></td><td>995</td><td>SSL/TLS</td></tr>
+    <tr><td>Outgoing (SMTP)</td><td><code><span data-brand="host">this server</span></code></td><td>465</td><td>SSL/TLS</td></tr>
+    <tr><td>Outgoing (alternative)</td><td><code><span data-brand="host">this server</span></code></td><td>587</td><td>STARTTLS</td></tr>
   </table>
   <p class="tip">Prefer IMAP: it keeps every device in sync. POP3 downloads mail to one device only.</p>
 </section>
@@ -79,10 +79,11 @@
 
 <section>
   <h2>Getting help</h2>
-  <p>Write to <a href="mailto:postmaster@azzmedical.info">postmaster@azzmedical.info</a>. See also the <a href="/privacy">privacy notice</a>.</p>
+  <p>Write to <a data-brand="support" href="#">your administrator</a>. See also the <a href="/privacy">privacy notice</a>.</p>
 </section>
 
-<footer>GenCore Mail</footer>
+<footer><span data-brand="app">Mail</span></footer>
 </div>
+<script src="/app/brand-pages.js" defer></script>
 </body>
 </html>

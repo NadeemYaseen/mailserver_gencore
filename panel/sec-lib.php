@@ -98,6 +98,22 @@ function alert_event(string $kind, string $severity, string $title, string $body
     }
 }
 
+/**
+ * Names people see (Branding page, else the customer's own mail domain): never our product name, which only the super
+ * admin sees ("Powered by"). brand_app() = the webmail, brand_admin() = this panel. Same rule as brand_names() in Python.
+ */
+function brand_values(): array {
+    static $b = null;
+    if ($b === null) {
+        try { $b = ep_db()->query("SELECT k, v FROM branding WHERE k IN ('app_name', 'org_name')")->fetchAll(PDO::FETCH_KEY_PAIR); }
+        catch (Throwable $e) { $b = []; }
+    }
+    return $b;
+}
+function brand_org(): string { return trim((string)(brand_values()['org_name'] ?? '')) ?: SITE_DOMAIN; }
+function brand_app(): string { return trim((string)(brand_values()['app_name'] ?? '')) ?: brand_org() . ' Mail'; }
+function brand_admin(): string { return brand_org() . ' Admin'; }
+
 function ep_setting(string $k, string $default = ''): string {
     try {
         $st = ep_db()->prepare('SELECT v FROM settings WHERE k = ?');
@@ -181,7 +197,7 @@ function totp_verify(string $secret_b32, string $code, int $last_step = 0): int 
 }
 
 function totp_uri(string $user, string $secret): string {
-    $issuer = 'GenCore Admin (' . PANEL_BRAND . ')';
+    $issuer = brand_admin();
     return 'otpauth://totp/' . rawurlencode($issuer . ':' . $user) . '?secret=' . $secret
          . '&issuer=' . rawurlencode($issuer) . '&algorithm=SHA1&digits=6&period=30';
 }

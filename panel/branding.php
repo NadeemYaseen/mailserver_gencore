@@ -109,8 +109,8 @@ layout_start('Branding & notices', 'branding', ['crumbs' => [['Administration', 
   <form class="card" method="post" enctype="multipart/form-data"><?= csrf_field() ?><input type="hidden" name="action" value="brand">
     <h3>Brand</h3>
     <div class="grid g-2e">
-      <div class="field"><label for="an">App name</label><input id="an" name="app_name" maxlength="60" value="<?= h($b['app_name'] ?? '') ?>" placeholder="GenCore Mail"></div>
-      <div class="field"><label for="on">Organisation</label><input id="on" name="org_name" maxlength="60" value="<?= h($b['org_name'] ?? '') ?>" placeholder="GenCore"></div>
+      <div class="field"><label for="an">App name</label><input id="an" name="app_name" maxlength="60" value="<?= h($b['app_name'] ?? '') ?>" placeholder="<?= h((trim((string)($b['org_name'] ?? '')) ?: SITE_DOMAIN) . ' Mail') ?>"></div>
+      <div class="field"><label for="on">Organisation</label><input id="on" name="org_name" maxlength="60" value="<?= h($b['org_name'] ?? '') ?>" placeholder="<?= h(SITE_DOMAIN) ?>"></div>
     </div>
     <div class="grid g-2e mt-2">
       <div class="field"><label for="se">Help address</label><input id="se" name="support_email" type="email" value="<?= h($b['support_email'] ?? '') ?>" placeholder="postmaster@<?= h(SITE_DOMAIN) ?>"><small class="note">Shown on the sign-in page.</small></div>

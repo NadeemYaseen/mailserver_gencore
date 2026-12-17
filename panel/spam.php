@@ -84,7 +84,7 @@ layout_start('Spam filter', 'spam', ['crumbs' => [['Mail flow', null]],
     'sub' => 'Every incoming message gets a spam score. Above the Junk score it is filed in Junk; above the refuse score it is not accepted at all.']);
 ?>
 <?php if (empty($st['ok'])): ?><div class="alert alert-warning">Counters not available: <?= h((string)($st['error'] ?? 'the filter does not answer')) ?></div>
-<?php elseif (empty($st['thresholds_active'])): ?><div class="alert alert-warning">The filter on this server does not have the GenCore threshold plugin yet: changes below are saved but only take effect once it is installed (update GenCore).</div><?php endif; ?>
+<?php elseif (empty($st['thresholds_active'])): ?><div class="alert alert-warning">The filter on this server does not have the threshold plugin yet: changes below are saved but only take effect once it is installed (update GenCore).</div><?php endif; ?>
 <div class="kpis">
   <div class="card kpi"><div class="l">Checked</div><div class="v"><?= number_format($scanned) ?></div><div class="s">messages since the filter started</div></div>
   <div class="card kpi"><div class="l"><span class="dot w"></span>To Junk</div><div class="v"><?= number_format($n('add header') + $n('rewrite subject')) ?></div><div class="s"><?= $pct($n('add header') + $n('rewrite subject')) ?> of checked</div></div>

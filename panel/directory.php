@@ -168,8 +168,8 @@ layout_start('Directory sign-in', 'directory', ['crumbs' => [['Security', null]]
   </form>
   <div class="card mt-3"><h3>How it works</h3>
     <ul class="small">
-      <li>Mail apps, GenCore Mail and the phone profile all sign in with the directory password; GenCore never stores it.</li>
-      <li>Two-step sign-in in GenCore Mail and app passwords for mail apps keep working.</li>
+      <li>Mail apps, <?= h(brand_app()) ?> and the phone profile all sign in with the directory password; the mail server never stores it.</li>
+      <li>Two-step sign-in in <?= h(brand_app()) ?> and app passwords for mail apps keep working.</li>
       <li>Mailboxes not in the directory, like <span class="mono">postmaster@</span>, keep their own password. A single mailbox can be switched either way on its page (Devices tab).</li>
       <li>A password change happens in the directory; the webmail says so instead of offering it.</li>
       <li>Nothing is deleted: someone who leaves is switched off and the mail stays until you delete the mailbox.</li>

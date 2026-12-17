@@ -560,7 +560,7 @@ def zmail_signout(email):
     # I-02: the mail secrets of its single sign-on sign-ins (no table before migration 0020: ignored)
     subprocess.run(["/usr/bin/mysql", "-N", "-B", "vmail", "-e", "DELETE FROM webmail_tokens WHERE username=%s" % q],
                    capture_output=True, text=True, timeout=60)
-    out({"ok": True, "message": "%d GenCore Mail sign-in(s) ended" % n, "count": n})
+    out({"ok": True, "message": "%d webmail sign-in(s) ended" % n, "count": n})
 
 
 def offboard(email):

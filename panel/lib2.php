@@ -21,7 +21,7 @@ const P2_JAILS = [
     'postfix'         => ['Sending sign-in', 'Wrong passwords on SMTP and abusive mail servers'],
     'nginx-http-auth' => ['Web password prompts', 'Wrong passwords on protected web pages'],
     'pregreet'        => ['Spam bots', 'Servers that talk before being greeted (a spam-bot trait)'],
-    'zcom-mail'       => ['Webmail sign-in', 'Wrong passwords on GenCore Mail (web app)'],
+    'zcom-mail'       => ['Webmail sign-in', 'Wrong passwords in the webmail (web app)'],
     'gencore-dav'     => ['Calendar & contacts sync', 'Wrong passwords on CalDAV / CardDAV (phones, Thunderbird)'],
 ];
 

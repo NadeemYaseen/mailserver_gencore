@@ -84,11 +84,17 @@ location ^~ /app-next/assets/ {
     add_header X-Content-Type-Options "nosniff" always;
 }
 
+# installed-app manifests carry the customer's name (branding), so the webmail builds them
 location = /app-next/manifest.webmanifest {
     include /etc/nginx/snippets/zcom-mail-app-access.conf;
-    alias /opt/zcom-mail/web-next/manifest.webmanifest;
-    default_type application/manifest+json;
-    add_header Cache-Control "no-cache" always;
+    proxy_pass http://__WEBMAIL_UPSTREAM__/app/api/manifest/next;
+    proxy_set_header Host $host;
+    add_header X-Content-Type-Options "nosniff" always;
+}
+location = /app/manifest.json {
+    include /etc/nginx/snippets/zcom-mail-app-access.conf;
+    proxy_pass http://__WEBMAIL_UPSTREAM__/app/api/manifest/old;
+    proxy_set_header Host $host;
     add_header X-Content-Type-Options "nosniff" always;
 }
 

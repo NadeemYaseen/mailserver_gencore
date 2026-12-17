@@ -70,6 +70,13 @@ def load(path=PATH):
 SITE = load()
 
 
+def brand_names(app="", org=""):
+    """(app name, organisation) that people see: the panel's Branding values when set, else the customer's own mail
+    domain ("company.org Mail"). Our product name is never the default: it belongs to the super admin's screens."""
+    org = (org or "").strip() or SITE["PRIMARY_DOMAIN"]
+    return (app or "").strip() or org + " Mail", org
+
+
 def db_connect(database, user=None, password=None, **kw):
     """pymysql connection to `database`; see the module notes for where it goes."""
     import pymysql  # only scripts that use the database need it
@@ -80,6 +87,11 @@ def db_connect(database, user=None, password=None, **kw):
                                user=user or os.environ.get("GENCORE_DB_USER", "gencore_maint"),
                                password=password if user else os.environ.get("GENCORE_DB_PASSWORD", ""), **kw)
     if user:
+        if not os.path.exists("/run/mysqld/mysqld.sock") and os.path.exists("/root/.my.cnf"):
+            # Docker controller: the database is another container; root's client file names it (the user and
+            # password given here win over the file's)
+            return pymysql.connect(read_default_file="/root/.my.cnf", user=user, password=password or "",
+                                   database=database, **kw)
         return pymysql.connect(host="127.0.0.1", port=3306, user=user, password=password or "", database=database, **kw)
     if not os.path.exists("/run/mysqld/mysqld.sock") and os.path.exists("/root/.my.cnf"):
         # Docker controller: helpers run with a clean environment; root's client file names the database server

@@ -11,7 +11,7 @@ events by email (local sendmail) and optionally Telegram.
 """
 import configparser
 
-from gencore_site import SITE, db_connect  # /etc/gencore/site.conf (F-03)
+from gencore_site import SITE, brand_names, db_connect  # /etc/gencore/site.conf (F-03)
 import fcntl
 import ipaddress
 import json
@@ -393,7 +393,7 @@ def main():
             parts = []
             for (_, ets, kind, sev, title, body) in to_send:
                 parts.append("[%s] %s  %s\n%s\n" % (sev.upper(), time.strftime("%d %b %H:%M", time.localtime(ets)), title, body or ""))
-            msg.set_content("\n".join(parts) + "\n--\nGenCore Admin: https://%s/admin/alerts.php (office network only)\n" % SITE["HOSTNAME"])
+            msg.set_content("\n".join(parts) + "\n--\n%s Admin: https://%s/admin/alerts.php (office network only)\n" % (brand_names()[1], SITE["HOSTNAME"]))
             r = subprocess.run(["/usr/sbin/sendmail", "-f", FROM_ADDR, "-t", "-oi"], input=msg.as_bytes(), capture_output=True, timeout=60)
             ok_mail = r.returncode == 0
             if not ok_mail:

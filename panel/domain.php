@@ -447,7 +447,7 @@ document.querySelectorAll('.bc').forEach(function(x){x.addEventListener('change'
     <div class="fgrid"><?= profile_fields_html([], 'nmb') ?></div>
     <p class="note">Full name is also the display name people see on emails. Office number is the company number unless you type a direct line.</p>
     <?php if ($sigt = sig_template($d)): ?>
-    <label class="small" style="display:block;margin:10px 0 6px"><input type="checkbox" name="write_sig" value="1" checked> Create the GenCore Mail email signature from these details (the user can change it later in GenCore Mail › Settings › Signatures)</label>
+    <label class="small" style="display:block;margin:10px 0 6px"><input type="checkbox" name="write_sig" value="1" checked> Create the <?= h(brand_app()) ?> email signature from these details (the user can change it later in <?= h(brand_app()) ?> › Settings › Signatures)</label>
     <?= sig_preview_html($sigt, 'name@' . $d, '#newmb-form') ?>
     <?php endif; ?>
     <p class="note">Gets this domain's access policy and the standard folders filter (partners, Internal).</p>

@@ -1,8 +1,8 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 -- gencore_bec: impersonation checks on mail from outside (roadmap S-04, business email compromise).
 --
---   GENCORE_LOOKALIKE      the From domain looks like one of ours but is not (azzrnedical.info, azzmedical-info.com,
---                          azzmedica1.info): one or two letters changed, look-alike letters swapped, ours plus a word
+--   GENCORE_LOOKALIKE      the From domain looks like one of ours but is not (cornpany.org, company-org.com,
+--                          c0mpany.org): one or two letters changed, look-alike letters swapped, ours plus a word
 --   GENCORE_IMPERSONATION  the From display name is the name of one of our mailboxes, but the address is outside
 --
 -- Settings from the map gencore_bec.map (one JSON line, written by gencore-ratelimit-sync):
@@ -18,7 +18,7 @@ local MAP = rspamd_util.file_exists('/var/lib/gencore/maps') and '/var/lib/genco
 
 local cfg, ours, people, skel = {}, {}, {}, {}
 
--- the "skeleton" of a name: look-alike letters folded together, so azzrnedica1 and azzmedical meet
+-- the "skeleton" of a name: look-alike letters folded together, so c0mpany and company meet
 local FOLD = { { 'rn', 'm' }, { 'vv', 'w' }, { 'cl', 'd' }, { '0', 'o' }, { '1', 'l' }, { 'i', 'l' }, { '3', 'e' },
   { '5', 's' }, { '@', 'a' }, { '_', '' }, { '-', '' } }
 local function skeleton(s)
@@ -46,7 +46,7 @@ local function lev(a, b, max)
   return prev[lb]
 end
 
-local function label(d)    -- the registrable part without the ending: azzmedical.info -> azzmedical
+local function label(d)    -- the registrable part without the ending: company.org -> company
   return (d:match('^(.-)%.[^.]+$') or d)
 end
 
@@ -83,9 +83,9 @@ local function lookalike(dom)
   local first = dom:match('^[^.]+') or dom
   local ls, fs = skeleton(l), skeleton(first)
   for _, o in ipairs(skel) do
-    if ls == o.sk or fs == o.sk then return o.dom end                        -- azzrnedica1.info, azzmedical.co
+    if ls == o.sk or fs == o.sk then return o.dom end                        -- c0mpany.org, company.co
     if #o.lab >= 6 and (lev(l, o.lab, 2) <= (#o.lab >= 10 and 2 or 1)) then return o.dom end   -- one or two letters off
-    if #o.lab >= 6 and (fs:find(o.sk, 1, true) or ls:find(o.sk, 1, true)) then return o.dom end -- azzmedical-billing.com
+    if #o.lab >= 6 and (fs:find(o.sk, 1, true) or ls:find(o.sk, 1, true)) then return o.dom end -- company-billing.com
   end
   return nil
 end

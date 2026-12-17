@@ -472,7 +472,8 @@ def main():
         st = {}
     ix = Indexer(cur)
     t0 = time.time()
-    if "--backfill" in sys.argv:
+    # first run (a new install, or the state file was lost): index the logs that exist, then follow them
+    if "--backfill" in sys.argv or not st:
         def files(base):
             fs = [p for p in glob.glob(base + "*") if os.path.isfile(p)]
             return sorted(fs, key=os.path.getmtime)
@@ -497,9 +498,6 @@ def main():
                 st[p] = {"ino": s.st_ino, "off": s.st_size}
             except OSError:
                 pass
-    elif not st:
-        print("no state: run --backfill first", file=sys.stderr)
-        return
     else:
         for line in new_lines(MAIL_LOG, st):
             ix.mail_line(line)

@@ -6,7 +6,7 @@ require_auth();
 
 if (!FEATURE_MAILLISTS) {
     layout_start('Mailing lists', 'lists');
-    echo '<div class="card"><h3>Mailing lists are coming</h3><p class="note">Mailing lists with one-click unsubscribe, moderation and archives arrive in a later GenCore release. '
+    echo '<div class="card"><h3>Mailing lists are coming</h3><p class="note">Mailing lists with one-click unsubscribe, moderation and archives arrive in a later release. '
        . 'Until then, use <a href="forwards.php">Aliases</a> for group addresses.</p></div>';
     layout_end();
     exit;

@@ -173,7 +173,7 @@ function api_openapi(): array {
     $p = fn(string $sum, string $scope, array $extra = []) => ['summary' => $sum, 'description' => "Scope: $scope", 'security' => $sec, 'responses' => ['200' => ['description' => 'OK'], '401' => ['description' => 'missing or bad key'], '403' => ['description' => 'missing scope or other domain']]] + $extra;
     $q = fn(string $n, string $d, bool $req = false) => ['name' => $n, 'in' => 'query', 'required' => $req, 'description' => $d, 'schema' => ['type' => 'string']];
     $route = fn(string $r) => ['name' => 'r', 'in' => 'query', 'required' => true, 'schema' => ['type' => 'string', 'enum' => [$r]]];
-    return ['openapi' => '3.0.3', 'info' => ['title' => 'GenCore Mail API', 'version' => '1', 'description' => 'Every path is called as /admin/api-v1.php?r=<path>. Make keys in the admin panel: Administration -> API & webhooks.'],
+    return ['openapi' => '3.0.3', 'info' => ['title' => brand_app() . ' API', 'version' => '1', 'description' => 'Every path is called as /admin/api-v1.php?r=<path>. Make keys in the admin panel: Administration -> API & webhooks.'],
         'servers' => [['url' => 'https://' . SITE_HOST . '/admin/api-v1.php']],
         'components' => ['securitySchemes' => ['key' => ['type' => 'http', 'scheme' => 'bearer', 'bearerFormat' => 'gck_<prefix>_<secret>']], 'schemas' => ['Mailbox' => $mb]],
         'paths' => [
