@@ -14,6 +14,7 @@ for unit in "$@"; do
     *) echo unknown; rc=4; continue;;
   esac
   st=$(docker ps -a -f "label=com.docker.compose.project=$project" -f "label=com.docker.compose.service=$s" --format '{{.State}}' | head -1)
-  case "$st" in running) echo active;; "") echo inactive; rc=3;; *) echo failed; rc=3;; esac
+  # no container at all = an optional service switched off (ClamAV with CLAMAV=no): not a fault, the indexer leaves it out
+  case "$st" in running) echo active;; "") echo not-installed; rc=3;; *) echo failed; rc=3;; esac
 done
 exit $rc

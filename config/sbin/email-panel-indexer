@@ -384,6 +384,7 @@ def metrics(cur):
 
     svcs = ["postfix", "dovecot", "rspamd", "redis-server", "clamav-daemon", "fail2ban", "mariadb", "nginx", "php8.4-fpm", "zcom-mail"]
     state = {s: run(["systemctl", "is-active", s])[1].strip() or "unknown" for s in svcs}
+    state = {s: v for s, v in state.items() if v != "not-installed"}   # Docker: optional service switched off
     du = shutil.disk_usage("/var/vmail")
     q = [json.loads(l) for l in run(["/usr/sbin/postqueue", "-j"])[1].splitlines() if l.strip().startswith("{")]
     oldest = min((x.get("arrival_time", NOW) for x in q), default=NOW)
