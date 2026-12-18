@@ -1190,7 +1190,9 @@ if [ "${KEEP:-0}" != 1 ]; then
   [ ! -e "$PK2/docker/.env" ] || fail "a refused update left settings behind"
   out=$(cd "$PK2" && ./gencore update 2>&1) || fail "update from a new folder: $out"
   grep -q "taking over the install in $PK" <<<"$out" && grep -q "updated to $SMOKE_VER" <<<"$out" || fail "update from a new folder: $out"
-  cmp -s "$PK/docker/.env" "$PK2/docker/.env" && cmp -s "$PK/docker/backup.passphrase" "$PK2/docker/backup.passphrase" || fail "settings or passphrase not taken over"
+  # the same settings (without root, update adds GENCORE_BACKUP_DIR pointing at the old backups) and passphrase
+  diff <(grep -v '^GENCORE_BACKUP_DIR=' "$PK/docker/.env") <(grep -v '^GENCORE_BACKUP_DIR=' "$PK2/docker/.env") >/dev/null \
+    && cmp -s "$PK/docker/backup.passphrase" "$PK2/docker/backup.passphrase" || fail "settings or passphrase not taken over"
   # moved as root; without root the folder (made by a container as root) stays put and the new settings point to it
   if [ "$(id -u)" = 0 ]; then [ -e "$PK2/backups" ] && [ ! -e "$PK/backups" ] || fail "backups not moved to the new folder"
   else grep -q "^GENCORE_BACKUP_DIR=$PK/backups$" "$PK2/docker/.env" && grep -q "KEEP $PK/backups" <<<"$out" || fail "backups neither moved nor pointed to: $out"; fi
