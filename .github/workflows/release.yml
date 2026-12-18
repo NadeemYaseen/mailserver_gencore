@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Release (roadmap D-09): on a version tag vX.Y.Z, test the whole stack, then publish every GenCore image to
 # ghcr.io/<owner>/gencore/<service>:<version> (and :latest for a final release), signed keyless with cosign.
-# Install from published images: GENCORE_IMAGE_PREFIX=ghcr.io/<owner>/gencore ./gencore install ...
+# Then (D-12) the customer package gencore-mail-<version>.tar.gz (only what a customer needs, images preset to the
+# published ones; tools/make-release.sh) with its SHA-256 and a cosign bundle goes on the GitHub release.
 name: Release
 on:
   push:
@@ -84,3 +85,32 @@ jobs:
       - uses: sigstore/cosign-installer@v3
       - name: Sign
         run: cosign sign --yes "${{ steps.tags.outputs.image }}@${{ steps.build.outputs.digest }}"
+  package:
+    needs: [check, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write          # create the GitHub release
+      id-token: write          # keyless cosign signature of the package
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ inputs.tag || github.ref }}", fetch-depth: 0 }
+      - name: Build the customer package
+        run: tools/make-release.sh "${{ needs.check.outputs.version }}" "${{ needs.check.outputs.prefix }}" "${{ github.repository }}" dist
+      - uses: sigstore/cosign-installer@v3
+      - name: Sign
+        run: |
+          set -euo pipefail
+          f=dist/gencore-mail-${{ needs.check.outputs.version }}.tar.gz
+          cosign sign-blob --yes --bundle "$f.cosign.bundle" "$f"
+      - name: GitHub release
+        env: { GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
+        run: |
+          set -euo pipefail
+          tag="${{ inputs.tag || github.ref_name }}"; ver="${{ needs.check.outputs.version }}"
+          pre=(); [ "${{ needs.check.outputs.final }}" = true ] || pre=(--prerelease)
+          notes=$(printf 'Install: download gencore-mail-%s.tar.gz, then\n\n```sh\ntar -xzf gencore-mail-%s.tar.gz && cd gencore-mail-%s\nsudo ./gencore install --domain yourdomain.org --email you@yourdomain.org\n```\n\nUpdate an installed server: `./gencore update` (or panel -> Backups -> Update now).\nImages: `%s/<service>:%s`, signed with cosign.\n' "$ver" "$ver" "$ver" "${{ needs.check.outputs.prefix }}" "$ver")
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/* --clobber
+          else
+            gh release create "$tag" dist/* "${pre[@]}" --title "GenCore Mail $ver" --notes "$notes" --generate-notes
+          fi

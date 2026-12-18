@@ -6,13 +6,18 @@
 From the panel: **Backups → Update now** (enabled by `./gencore enable-updates`, which the installer runs). It makes
 a backup first, then updates, and shows the result on the same page.
 
-From the shell, in the repository folder:
+From the shell, in the GenCore folder:
 
 ```sh
 ./gencore backup                 # always first
-git fetch --tags && git checkout v0.3.0     # the release you want (or: git pull, for the main branch)
-./gencore update
+./gencore update                 # release package: the newest release (or --version 0.3.0, or --package FILE)
 ```
+
+The package version downloads `gencore-mail-X.Y.Z.tar.gz` from the project's Releases, checks its SHA-256, replaces
+the program files (your `docker/.env`, passphrase and backups stay) and continues with the new version. On a server
+without internet access to GitHub, download the package and its `.sha256` elsewhere and use `--package FILE`.
+
+With a git checkout instead: `git fetch --tags && git checkout v0.3.0`, then `./gencore update`.
 
 `update` keeps the running images as `:previous`, builds or pulls the new ones, starts them and waits for the health
 check. If the new version does not come up it **rolls back** to the previous images on its own. Database migrations

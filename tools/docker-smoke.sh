@@ -13,7 +13,7 @@ DC=(docker compose -p gencore-smoke)
 DOMAIN=gencore.test HOST=mail.gencore.test USER1=alice@gencore.test USER2=bob@gencore.test
 PASS=$(openssl rand -hex 12)
 fail() { echo "FAIL: $*" >&2; "${DC[@]}" ps -a >&2 || true; "${DC[@]}" logs --tail 80 >&2 || true; exit 1; }
-cleanup() { [ "${KEEP:-0}" = 1 ] || { docker rm -f gencore-smoke-ldap gencore-smoke-idp >/dev/null 2>&1 || true; "${DC[@]}" down -v --remove-orphans >/dev/null 2>&1 || true; rm -f .env backup.passphrase "${J:-/nonexistent}"; rm -rf "${BK:-/nonexistent}"; }; }
+cleanup() { [ "${KEEP:-0}" = 1 ] || { docker rm -f gencore-smoke-ldap gencore-smoke-idp gencore-smoke-registry >/dev/null 2>&1 || true; "${DC[@]}" down -v --remove-orphans >/dev/null 2>&1 || true; rm -f .env backup.passphrase "${J:-/nonexistent}"; rm -rf "${BK:-/nonexistent}"; }; }
 trap cleanup EXIT
 
 export GENCORE_PROJECT=gencore-smoke GENCORE_BACKUP_PASSPHRASE
@@ -107,8 +107,13 @@ out=$(../gencore dns) || fail "gencore dns"
 grep -q "dkim._domainkey.$DOMAIN.*v=DKIM1" <<<"$out" && grep -q "_dmarc.$DOMAIN" <<<"$out" || fail "gencore dns: $out"
 echo "panel admin access, dns ok"
 echo "== dashboard health and branding (the customer's name, not ours)"
-"${DC[@]}" exec -T controller email-panel-indexer >/dev/null 2>&1 || fail "email-panel-indexer failed in the controller"
-hv=$("${DC[@]}" exec -T mariadb sh -c 'MYSQL_PWD=$MARIADB_ROOT_PASSWORD mariadb -u root -N -B emailpanel -e "SELECT v FROM metrics WHERE k = \"health\""' | tr -d '\r')
+# the indexer skips a run while another holds its lock (the controller's cron runs it too): wait for the health row
+for _ in $(seq 30); do
+  "${DC[@]}" exec -T controller email-panel-indexer >/dev/null 2>&1 || fail "email-panel-indexer failed in the controller"
+  hv=$("${DC[@]}" exec -T mariadb sh -c 'MYSQL_PWD=$MARIADB_ROOT_PASSWORD mariadb -u root -N -B emailpanel -e "SELECT v FROM metrics WHERE k = \"health\""' | tr -d '\r')
+  python3 -c 'import json,sys; s=json.loads(sys.argv[1])["services"]; sys.exit(0 if len(s) >= 8 and all(v == "active" for v in s.values()) else 1)' "$hv" 2>/dev/null && break
+  sleep 4
+done
 python3 -c 'import json,sys; s=json.loads(sys.argv[1])["services"]; sys.exit(0 if len(s) >= 8 and all(v == "active" for v in s.values()) else 1)' "$hv" \
   || fail "dashboard health: services not all reported active: $hv"
 p=$("${PA[@]}" "https://$HOST/admin/dashboard.php")
@@ -1136,6 +1141,15 @@ n=$("${DC[@]}" exec -T dovecot doveadm -f flow mailbox status -u "$USER2" messag
   || fail "the restored mail volume does not belong to the Compose project (down -v would keep it)"
 echo "restore ok"
 if [ "${KEEP:-0}" != 1 ]; then
+  # the release package (D-12) installs from a registry: keep the images built here in a throwaway local one
+  echo "== images into a local registry (for the release package test)"
+  REG=localhost:5091 SMOKE_VER=$(cat ../VERSION)
+  docker run -d --name gencore-smoke-registry -p 127.0.0.1:5091:5000 registry:2 >/dev/null || fail "local registry did not start"
+  for _ in $(seq 30); do curl -sf "http://$REG/v2/" >/dev/null && break; sleep 1; done
+  for svc in init postfix dovecot rspamd olefy unbound dav webmail panel web controller guard; do
+    docker tag "gencore/$svc:$SMOKE_VER" "$REG/gencore/$svc:$SMOKE_VER" && docker push -q "$REG/gencore/$svc:$SMOKE_VER" >/dev/null \
+      && docker image rm "$REG/gencore/$svc:$SMOKE_VER" >/dev/null || fail "push $svc to the local registry"
+  done
   echo "== uninstall"
   docker rm -f gencore-smoke-ldap gencore-smoke-idp >/dev/null 2>&1 || true
   out=$(../gencore uninstall --yes 2>&1) || fail "uninstall: $out"
@@ -1147,5 +1161,34 @@ if [ "${KEEP:-0}" != 1 ]; then
   out=$(../gencore uninstall --yes 2>&1) || fail "a second uninstall failed: $out"
   grep -q 'Nothing of GenCore was found' <<<"$out" || fail "a second uninstall did not report that nothing was left"
   echo "uninstall ok"
+
+  echo "== release package (D-12): only customer files, installs from the registry, updates from a package file"
+  PKD=$(mktemp -d)
+  ../tools/make-release.sh "$SMOKE_VER" "$REG/gencore" owner/repo "$PKD/dist" || fail "make-release"
+  tarball="$PKD/dist/gencore-mail-$SMOKE_VER.tar.gz"
+  (cd "$PKD/dist" && sha256sum -c --quiet "gencore-mail-$SMOKE_VER.tar.gz.sha256") || fail "package checksum"
+  tar -tzf "$tarball" | grep -E '/(tools|panel|webmail|config|\.github|tests?)/|Dockerfile|TASKS|ROADMAP|screens' && fail "the package has files a customer does not need"
+  tar -xzf "$tarball" -C "$PKD"
+  PK=$PKD/gencore-mail-$SMOKE_VER
+  [ ! -e "$PK/.git" ] && grep -q "^GENCORE_IMAGE_PREFIX=$REG/gencore$" "$PK/RELEASE" || fail "package RELEASE presets"
+  DCP=(docker compose -f "$PK/docker/compose.yml" --project-directory "$PK/docker" -p gencore-smoke)
+  (cd "$PK" && ./gencore install --yes --domain "$DOMAIN") || fail "install from the release package"
+  grep -q "^GENCORE_IMAGE_PREFIX=$REG/gencore$" "$PK/docker/.env" || fail "the package install did not use its image prefix"
+  [ -z "$(docker image ls -q 'gencore/*')" ] || fail "the package install built images instead of pulling them"
+  for _ in $(seq 90); do
+    bad=$("${DCP[@]}" ps --format '{{.Service}} {{.State}} {{.Health}}' | awk '$2 != "running" || ($3 != "" && $3 != "healthy")' | grep -v '^init ' || true)
+    [ -z "$bad" ] && break; sleep 5
+  done
+  [ -z "$bad" ] || fail "package install: services not ready: $bad"
+  [ "$(code -L "https://$HOST/admin")" = 200 ] && [ "$(code "https://$HOST/app-next/")" = 200 ] || fail "package install: panel or webmail not served"
+  out=$(cd "$PK" && ./gencore update --package "$tarball" 2>&1) || fail "update from a package file: $out"
+  grep -q "putting GenCore Mail $SMOKE_VER in place" <<<"$out" && grep -q "updated to $SMOKE_VER" <<<"$out" || fail "package update output: $out"
+  printf 'x' > "$PKD/bad.tar.gz"; sha256sum "$tarball" | sed "s#  .*#  bad.tar.gz#" > "$PKD/bad.tar.gz.sha256"
+  (cd "$PK" && ./gencore update --package "$PKD/bad.tar.gz" >/dev/null 2>&1) && fail "update took a package that fails its checksum"
+  out=$(cd "$PK" && ./gencore uninstall --yes 2>&1) || fail "uninstall from the package: $out"
+  [ -z "$(docker ps -aq --filter label=com.docker.compose.project=gencore-smoke)" ] && [ -z "$(docker image ls -q "$REG/gencore/*")" ] || fail "package uninstall left containers or images: $out"
+  docker rm -f gencore-smoke-registry >/dev/null 2>&1 || true
+  rm -rf "$PKD"
+  echo "release package ok"
 fi
 echo "ALL CHECKS PASSED"
