@@ -352,6 +352,8 @@ with imaplib.IMAP4_SSL("127.0.0.1", 993, ssl_context=ctx) as im:
     im.expunge()
 EOF2
 echo "labels, search operators and rules on existing mail ok"
+# the checks above failed sign-ins on purpose; the lockout (5 per mailbox in 15 minutes) must not stop the next ones
+sql_q "DELETE FROM zcommail.login_attempts WHERE ok = 0" >/dev/null
 # two-step sign-in (M-04): turn on with a TOTP code, sign-in then needs a code (recovery codes work once), turn off
 r=$(wj -X POST "https://$HOST/app/api/a/$USER1/2fa/start")
 grep -F '<svg' >/dev/null <<<"$r" || fail "2FA setup has no QR code: ${r:0:200}"
