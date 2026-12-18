@@ -8,10 +8,31 @@ import { t } from '../i18n';
 
 export interface EditorHandle { html: () => string; text: () => string; focus: () => void }
 
-const FONTS = [
+// Mail can only use fonts the reader's device has, so each named font falls back to a similar one.
+// The generic three come first (their labels are translated); named fonts keep their names.
+const FONTS: { label: string; value: string; named?: boolean }[] = [
   { label: 'Sans serif', value: 'Segoe UI, Calibri, Arial, sans-serif' },
   { label: 'Serif', value: 'Georgia, Times New Roman, serif' },
   { label: 'Fixed width', value: 'Consolas, Courier New, monospace' },
+  { label: 'Wide', value: 'Arial Black, Arial, sans-serif' },
+  { label: 'Narrow', value: 'Arial Narrow, Roboto Condensed, sans-serif' },
+  ...([
+    ['Arial', 'Arial, Helvetica, sans-serif'],
+    ['Calibri', 'Calibri, Carlito, sans-serif'],
+    ['Cambria', 'Cambria, Caladea, Georgia, serif'],
+    ['Comic Sans MS', 'Comic Sans MS, Comic Neue, cursive'],
+    ['Courier New', 'Courier New, Courier, monospace'],
+    ['Garamond', 'Garamond, EB Garamond, Georgia, serif'],
+    ['Georgia', 'Georgia, serif'],
+    ['Helvetica', 'Helvetica, Arial, sans-serif'],
+    ['Lucida Sans', 'Lucida Sans Unicode, Lucida Grande, sans-serif'],
+    ['Palatino', 'Palatino Linotype, Book Antiqua, Palatino, serif'],
+    ['Segoe UI', 'Segoe UI, system-ui, sans-serif'],
+    ['Tahoma', 'Tahoma, Verdana, sans-serif'],
+    ['Times New Roman', 'Times New Roman, Times, serif'],
+    ['Trebuchet MS', 'Trebuchet MS, Helvetica, sans-serif'],
+    ['Verdana', 'Verdana, Geneva, sans-serif'],
+  ] as const).map(([label, value]) => ({ label, value, named: true })),
 ];
 const SIZES = [{ label: 'Small', v: '2' }, { label: 'Normal', v: '3' }, { label: 'Large', v: '5' }, { label: 'Huge', v: '6' }];
 const COLORS = ['#1b1f24', '#5b6370', '#b3261e', '#d96c00', '#137333', '#0054a6', '#6b4fa0', '#ffffff'];
@@ -87,7 +108,7 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor({ initial,
       <div class="ed-toolbar" role="toolbar" aria-label={t("Formatting")}>
         <div class="ed-pop-wrap">
           <button type="button" class="ed-btn wide" onMouseDown={(e) => e.preventDefault()} onClick={() => setPop(pop === 'font' ? '' : 'font')} aria-haspopup="menu">{t("Font")}<Icon name="chevronDown" size={14} /></button>
-          {pop === 'font' && <div class="menu" role="menu">{FONTS.map((f) => <button role="menuitem" class="menu-item" style={{ fontFamily: f.value }} onMouseDown={(e) => e.preventDefault()} onClick={() => cmd('fontName', f.value)} key={f.label}>{t(f.label)}</button>)}</div>}
+          {pop === 'font' && <div class="menu font-menu" role="menu">{FONTS.map((f, i) => <button role="menuitem" class={cx('menu-item', f.named && !FONTS[i - 1]?.named && 'sep')} style={{ fontFamily: f.value }} onMouseDown={(e) => e.preventDefault()} onClick={() => cmd('fontName', f.value)} key={f.label}>{f.named ? f.label : t(f.label)}</button>)}</div>}
         </div>
         <div class="ed-pop-wrap">
           <button type="button" class="ed-btn wide" onMouseDown={(e) => e.preventDefault()} onClick={() => setPop(pop === 'size' ? '' : 'size')} aria-haspopup="menu" aria-label={t("Text size")}><span class="ed-t">{t("Aa")}</span><Icon name="chevronDown" size={14} /></button>

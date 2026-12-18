@@ -368,6 +368,8 @@ const ar: Record<string, string> = {
   "Undo": "تراجع",
   "Sans serif": "خط بلا زوائد",
   "Serif": "خط بزوائد",
+  "Wide": "عريض",
+  "Narrow": "ضيق",
   "Fixed width": "عرض ثابت",
   "Small": "صغير",
   "Normal": "عادي",

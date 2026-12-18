@@ -366,6 +366,8 @@ const ur: Record<string, string> = {
   "Undo": "واپس لیں",
   "Sans serif": "سادہ فونٹ",
   "Serif": "سیرف فونٹ",
+  "Wide": "چوڑا",
+  "Narrow": "تنگ",
   "Fixed width": "یکساں چوڑائی",
   "Small": "چھوٹا",
   "Normal": "معمول",

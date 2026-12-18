@@ -4,6 +4,9 @@ All notable changes to GenCore Mail. Format: [Keep a Changelog](https://keepacha
 Release with `tools/release.sh <version>` (it reads the section for that version below).
 
 ## [Unreleased]
+### Added
+- Webmail compose: more fonts in the Font menu (Wide, Narrow, and 15 named fonts such as Arial, Calibri, Garamond,
+  Tahoma, Times New Roman and Verdana), each with a similar fallback for readers who don't have it.
 
 ## [0.2.1] - 2026-12-18
 One webmail for everyone, and a cleaner package.

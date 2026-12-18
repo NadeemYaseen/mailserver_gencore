@@ -228,6 +228,8 @@ button.link { border: 0; background: none; color: var(--accent-text); cursor: po
 .menu-item:hover, .menu-item:focus { background: var(--hover); outline: none; }
 .menu-item .muted { margin-inline-start: auto; padding-inline-start: 24px; font-size: 12px; }
 .menu-item.danger { color: var(--danger); }
+.font-menu { max-height: min(360px, 60vh); overflow-y: auto; }
+.font-menu .menu-item.sep { border-top: 1px solid var(--border); margin-top: 4px; padding-top: 12px; }
 .menu-scrim { position: fixed; inset: 0; z-index: 29; }
 .account-menu { min-width: 280px; z-index: 31; }
 .acct-head { display: flex; gap: 12px; align-items: center; padding: 10px 16px 14px; border-bottom: 1px solid var(--border); margin-bottom: 6px; }

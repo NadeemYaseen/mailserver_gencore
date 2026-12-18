@@ -1078,6 +1078,13 @@ assert sm.get("signed") and sm.get("valid") and sm.get("fromMatches"), sm
 assert "smime body sm-signed" in (m.get("html") or ""), m.get("html")
 assert not [a for a in m.get("attachments", []) if a["name"].endswith(".p7s")], m.get("attachments")
 EOF2
+# compose fonts: a named font from the editor's Font menu (with its fallbacks) arrives as chosen
+r=$(sj "$J1" -X POST -d "{\"to\":[{\"email\":\"$USER2\",\"name\":\"\"}],\"cc\":[],\"bcc\":[],\"subject\":\"font-check\",\"html\":\"<p><font face='Comic Sans MS, Comic Neue, cursive'>font body</font> <span style='font-family: Palatino Linotype, Book Antiqua, Palatino, serif'>two</span></p>\",\"attachments\":[]}" \
+  "https://$HOST/app/api/a/$USER1/send"); grep -q '"ok":true' <<<"$r" || fail "send with a font: $r"
+m=$(smread font-check)
+grep -q 'Comic Sans MS, Comic Neue, cursive' <<<"$m" && grep -q 'font-family: Palatino Linotype, Book Antiqua, Palatino, serif' <<<"$m" \
+  || fail "the chosen fonts did not arrive: $(head -c 400 <<<"$m")"
+echo "compose fonts ok"
 raw=$("${DC[@]}" exec -T dovecot doveadm fetch -u "$USER2" text mailbox INBOX subject sm-sealed 2>/dev/null)
 grep -qi "application/pkcs7-mime" <<<"$raw" || fail "S/MIME: the encrypted message is not pkcs7-mime"
 grep -q "smime body sm-sealed" <<<"$raw" && fail "S/MIME: the encrypted message is readable on the server"
