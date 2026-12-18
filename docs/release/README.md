@@ -26,7 +26,7 @@ certificate.
 | Command | What it does |
 |---|---|
 | `./gencore status` / `logs [service]` | what is running / what it is doing |
-| `./gencore update` | after extracting a new release tar over this folder: rebuilds, updates the databases; rolls back on its own if it does not start |
+| `./gencore update` | run from a newly extracted release: takes over the running install, rebuilds, updates the databases; rolls back on its own if it does not start |
 | `./gencore backup` / `restore FILE` | one encrypted backup file now / bring one back (also nightly: panel → Backups) |
 | `./gencore dns` | the DNS records to publish for every mail domain |
 | `./gencore setup` | the setup wizard link again |
@@ -45,9 +45,11 @@ sha256sum -c gencore-mail-*.tar.gz.sha256
 ## Updating
 ```sh
 ./gencore backup
-tar -xzf gencore-mail-NEW.tar.gz --strip-components=1 -C .    # in this folder; your settings are not in the tar
+tar -xzf gencore-mail-NEW.tar.gz && cd gencore-mail-NEW       # anywhere
 ./gencore update
 ```
+`update` finds the running install and takes over its settings (`docker/.env`), backup passphrase and backups, or
+use `./gencore update --from /old/folder`. Delete the old folder once the update has worked.
 
 ## Guides
 - [Installing](docs/INSTALL.md): every option, locked-out recovery, uninstalling, moving an older server

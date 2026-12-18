@@ -10,10 +10,16 @@ From the shell, in the GenCore folder:
 
 ```sh
 ./gencore backup                 # always first
-sha256sum -c gencore-mail-0.3.0.tar.gz.sha256                 # the new release tar and its checksum file
-tar -xzf gencore-mail-0.3.0.tar.gz --strip-components=1 -C .   # over this folder: docker/.env, the passphrase
-./gencore update                                              #   and the backups are not in the tar, so they stay
+sha256sum -c gencore-mail-0.3.0.tar.gz.sha256      # the new release tar and its checksum file
+tar -xzf gencore-mail-0.3.0.tar.gz && cd gencore-mail-0.3.0
+./gencore update
 ```
+
+The new version can be extracted anywhere. `update` finds the running install (or use `--from /old/folder`) and
+takes over what it needs from that folder: `docker/.env` (settings and every password), `docker/backup.passphrase`
+and the `backups` folder (moved, which is instant on the same disk), and points the panel's Update button at the
+new folder. Mail and all other data are in Docker volumes and are not touched. Delete the old folder once the update
+has worked. Extracting over the old folder instead (`--strip-components=1`) works too.
 
 With a git checkout instead: `git fetch --tags && git checkout v0.3.0`, then `./gencore update`.
 

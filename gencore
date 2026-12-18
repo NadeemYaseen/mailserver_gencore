@@ -10,8 +10,9 @@
 #                                      with 3.5 GB RAM or more (--clamav yes|no to choose)
 #   ./gencore uninstall [--yes] [--keep-backups]   remove GenCore from this server: containers, data, images, settings
 #   ./gencore up | down | status | logs [service]
-#   ./gencore update                   new images (git pull first if you use git; with a release tar, extract the new
-#                                      one over this folder first), migrations, health check, rollback
+#   ./gencore update [--from OLD_DIR]  new images (git pull first if you use git), migrations, health check, rollback.
+#                                      A new release tar may be extracted anywhere: run update from it, and it takes the
+#                                      settings, passphrase and backups from the running install (or OLD_DIR)
 #   ./gencore enable-updates           let the admin panel start updates (a host cron job; install does this)
 #
 # Images are built on this server from these files (a release package or a git checkout). Pulling them from a
@@ -388,7 +389,40 @@ SQL
 }
 
 # ── update ──────────────────────────────────────────────────────────────────────────────────────────────────────
+# A new release extracted into another folder: take over the running install's settings (.env: every password),
+# backup passphrase and backups folder, and point the panel's update job here. Mail and data are in Docker volumes.
+adopt_install() {   # adopt_install [OLD_DIR]
+  local old=$1 oldb newb
+  if [ -z "$old" ]; then   # Docker records the folder the running install was started from
+    old=$(docker ps -a --filter "label=com.docker.compose.project=$PROJECT" --format '{{.Label "com.docker.compose.project.working_dir"}}' 2>/dev/null | head -1)
+    [ -n "$old" ] || die "no settings here (docker/.env) and no GenCore install running. New server: ./gencore install. Otherwise: ./gencore update --from /path/to/the/old/gencore/folder"
+  fi
+  old=$(cd "$old" 2>/dev/null && pwd) || die "no such folder: $1"
+  [ -f "$old/compose.yml" ] && [ -f "$old/.env" ] && old=$(dirname "$old")   # the docker/ folder was given
+  [ "$old" != "$ROOT" ] || die "no settings in $D/.env"
+  [ -f "$old/docker/.env" ] || die "no GenCore settings in $old (docker/.env is missing)"
+  [ -s "$old/docker/backup.passphrase" ] || die "no backup passphrase in $old/docker; without it the existing backups cannot be opened"
+  say "taking over the install in $old"
+  (umask 077; cp -p "$old/docker/.env" "$ENV" && cp -p "$old/docker/backup.passphrase" "$D/backup.passphrase") || die "could not copy the settings from $old/docker"
+  local rel; rel=$(envval GENCORE_BACKUP_DIR)
+  if [[ "$rel" != /* ]]; then   # the backups folder sits inside the old folder: move it here (instant on the same disk)
+    rel=${rel:-../backups}; oldb=$(realpath -m "$old/docker/$rel"); newb=$(realpath -m "$D/$rel")
+    if [ -d "$oldb" ] && [ ! -e "$newb" ]; then
+      if mv "$oldb" "$newb" 2>/dev/null; then say "backups moved to $newb"
+      else setenv "$ENV" GENCORE_BACKUP_DIR "$oldb"; say "backups stay in $oldb (could not move them; GENCORE_BACKUP_DIR points there)"; fi
+    fi
+  fi
+  if grep -qF "$old/gencore" /etc/cron.d/gencore-update 2>/dev/null; then
+    if [ "$(id -u)" = 0 ]; then cmd_enable_updates; else say "note: run ./gencore enable-updates as root (the panel's Update button still points at $old)"; fi
+  fi
+  say "settings, passphrase and backups taken over from $old; delete that folder once this update has worked"
+}
+
 cmd_update() {
+  local from=""
+  while [ $# -gt 0 ]; do case "$1" in --from) from=${2:-}; shift 2;; *) die "unknown option $1";; esac; done
+  if [ ! -f "$ENV" ]; then need docker "https://docs.docker.com/engine/install/"; adopt_install "$from"
+  elif [ -n "$from" ]; then die "this folder already has its settings (docker/.env); --from is for a newly extracted release"; fi
   docker_mode || die "not installed here"
   local img svc ver; ver=$(envval GENCORE_VERSION)
   local services=(init postfix dovecot rspamd olefy unbound dav webmail panel web controller guard)

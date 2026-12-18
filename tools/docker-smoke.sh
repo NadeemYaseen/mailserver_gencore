@@ -1181,13 +1181,24 @@ if [ "${KEEP:-0}" != 1 ]; then
   done
   [ -z "$bad" ] || fail "package install: services not ready: $bad"
   [ "$(code -L "https://$HOST/admin")" = 200 ] && [ "$(code "https://$HOST/app-next/")" = 200 ] || fail "package install: panel or webmail not served"
-  tar -xzf "$tarball" -C "$PKD"    # a new version is extracted over the same folder: settings and passphrase stay
-  [ -s "$PK/docker/.env" ] && [ -s "$PK/docker/backup.passphrase" ] || fail "extracting over the folder lost the settings"
-  out=$(cd "$PK" && ./gencore update 2>&1) || fail "update of the extracted release: $out"
-  grep -q "updated to $SMOKE_VER" <<<"$out" || fail "release update output: $out"
+  # a new version extracted somewhere else: update there finds the running install and takes over its settings,
+  # passphrase and backups (mail and data are in Docker volumes)
+  (cd "$PK" && ./gencore backup >/dev/null) || fail "backup before the update"
+  bk=$(ls "$PK/backups" | head -1); [ -n "$bk" ] || fail "no backup file in $PK/backups"
+  NEWD=$(mktemp -d); tar -xzf "$tarball" -C "$NEWD"; PK2=$NEWD/gencore-mail-$SMOKE_VER
+  (cd "$PK2" && ./gencore update --from /nonexistent >/dev/null 2>&1) && fail "update took a folder that does not exist"
+  [ ! -e "$PK2/docker/.env" ] || fail "a refused update left settings behind"
+  out=$(cd "$PK2" && ./gencore update 2>&1) || fail "update from a new folder: $out"
+  grep -q "taking over the install in $PK" <<<"$out" && grep -q "updated to $SMOKE_VER" <<<"$out" || fail "update from a new folder: $out"
+  cmp -s "$PK/docker/.env" "$PK2/docker/.env" && cmp -s "$PK/docker/backup.passphrase" "$PK2/docker/backup.passphrase" || fail "settings or passphrase not taken over"
+  [ -f "$PK2/backups/$bk" ] && [ ! -e "$PK/backups" ] || fail "backups not moved to the new folder"
+  [ "$(docker inspect gencore-smoke-web-1 --format '{{index .Config.Labels "com.docker.compose.project.working_dir"}}')" = "$PK2/docker" ] || fail "the stack does not run from the new folder"
+  [ "$(code -L "https://$HOST/admin")" = 200 ] || fail "panel not served after the update from a new folder"
+  out=$(cd "$PK2" && ./gencore update --from "$PK" 2>&1) && fail "--from accepted although this folder has its settings: $out"
+  rm -rf "$PK"; PK=$PK2
   out=$(cd "$PK" && ./gencore uninstall --yes 2>&1) || fail "uninstall from the package: $out"
   [ -z "$(docker ps -aq --filter label=com.docker.compose.project=gencore-smoke)" ] && [ -z "$(docker image ls -q 'gencore/*')" ] || fail "package uninstall left containers or images: $out"
-  rm -rf "$PKD"
+  rm -rf "$PKD" "$NEWD"
   echo "release package ok"
 fi
 echo "ALL CHECKS PASSED"

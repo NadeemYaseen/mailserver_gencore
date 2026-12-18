@@ -49,7 +49,7 @@ Until DNS points at the server the certificate is self-signed (open the wizard b
 | Command | What it does |
 |---|---|
 | `./gencore status` / `logs [service]` | container states / follow logs |
-| `./gencore update` | rebuilds the images from the files in this folder (git checkout: `git pull` first; release tar: extract the new tar over this folder first), database migrations, health check; rolls back to the previous images if it fails |
+| `./gencore update [--from OLD_DIR]` | rebuilds the images from the files in this folder (git checkout: `git pull` first; release tar: run it from the newly extracted folder, and it takes the settings, passphrase and backups from the running install or OLD_DIR), database migrations, health check; rolls back to the previous images if it fails |
 | `./gencore enable-updates` | lets panel → Backups → **Update now** start an update (a host cron job, `/etc/cron.d/gencore-update`; `install` does this): backup, then `update`, outcome shown in the panel |
 | `./gencore backup [--out DIR]` | one encrypted archive now (also made every night: panel → Backups, which also downloads and tests them) |
 | `./gencore restore FILE` | replaces everything with the backup (checks the archive and passphrase first) |
