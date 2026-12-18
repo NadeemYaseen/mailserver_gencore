@@ -356,7 +356,7 @@ cmd_dns() {   # ./gencore dns [DOMAIN...]: the records to publish, for every mai
 
 # ── virus scanning ──────────────────────────────────────────────────────────────────────────────────────────────
 clam_env() {   # clam_env FILE yes|no: CLAMAV and the compose profile that starts clamd
-  local prof; prof=$({ grep -m1 '^COMPOSE_PROFILES=' "$1" || true; } | cut -d= -f2- | tr ',' '\n' | grep -v '^clamav$' | grep -v '^$' | paste -sd, -)
+  local prof; prof=$({ grep -m1 '^COMPOSE_PROFILES=' "$1" || true; } | cut -d= -f2- | tr ',' '\n' | { grep -v -e '^clamav$' -e '^$' || true; } | paste -sd, -)
   [ "$2" = yes ] && prof=${prof:+$prof,}clamav
   setenv "$1" CLAMAV "$2"; setenv "$1" COMPOSE_PROFILES "$prof"
 }
