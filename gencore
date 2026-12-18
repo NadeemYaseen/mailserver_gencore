@@ -393,7 +393,7 @@ SQL
 # A new release extracted into another folder: take over the running install's settings (.env: every password),
 # backup passphrase and backups folder, and point the panel's update job here. Mail and data are in Docker volumes.
 adopt_install() {   # adopt_install [OLD_DIR]
-  local old=$1 oldb newb
+  local old=$1 oldb newb keep=""
   if [ -z "$old" ]; then   # Docker records the folder the running install was started from
     old=$(docker ps -a --filter "label=com.docker.compose.project=$PROJECT" --format '{{.Label "com.docker.compose.project.working_dir"}}' 2>/dev/null | head -1)
     [ -n "$old" ] || die "no settings here (docker/.env) and no GenCore install running. New server: ./gencore install. Otherwise: ./gencore update --from /path/to/the/old/gencore/folder"
@@ -410,13 +410,14 @@ adopt_install() {   # adopt_install [OLD_DIR]
     rel=${rel:-../backups}; oldb=$(realpath -m "$old/docker/$rel"); newb=$(realpath -m "$D/$rel")
     if [ -d "$oldb" ] && [ ! -e "$newb" ]; then
       if mv "$oldb" "$newb" 2>/dev/null; then say "backups moved to $newb"
-      else setenv "$ENV" GENCORE_BACKUP_DIR "$oldb"; say "backups stay in $oldb (could not move them; GENCORE_BACKUP_DIR points there)"; fi
+      else setenv "$ENV" GENCORE_BACKUP_DIR "$oldb"; keep=$oldb; say "backups stay in $oldb (could not move them, run as root to move; GENCORE_BACKUP_DIR points there)"; fi
     fi
   fi
   if grep -qF "$old/gencore" /etc/cron.d/gencore-update 2>/dev/null; then
     if [ "$(id -u)" = 0 ]; then cmd_enable_updates; else say "note: run ./gencore enable-updates as root (the panel's Update button still points at $old)"; fi
   fi
-  say "settings, passphrase and backups taken over from $old; delete that folder once this update has worked"
+  if [ -n "$keep" ]; then say "settings and passphrase taken over from $old. KEEP $keep: the backups are still there"
+  else say "settings, passphrase and backups taken over from $old; delete that folder once this update has worked"; fi
 }
 
 cmd_update() {

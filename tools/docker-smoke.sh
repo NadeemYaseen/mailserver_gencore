@@ -1184,21 +1184,25 @@ if [ "${KEEP:-0}" != 1 ]; then
   # a new version extracted somewhere else: update there finds the running install and takes over its settings,
   # passphrase and backups (mail and data are in Docker volumes)
   (cd "$PK" && ./gencore backup >/dev/null) || fail "backup before the update"
-  bk=$(ls "$PK/backups" | head -1); [ -n "$bk" ] || fail "no backup file in $PK/backups"
+  bk=$("${DCP[@]}" exec -T controller ls /var/backups/gencore | grep -m1 '\.gpg$' | tr -d '\r'); [ -n "$bk" ] || fail "no backup file made"
   NEWD=$(mktemp -d); tar -xzf "$tarball" -C "$NEWD"; PK2=$NEWD/gencore-mail-$SMOKE_VER
   (cd "$PK2" && ./gencore update --from /nonexistent >/dev/null 2>&1) && fail "update took a folder that does not exist"
   [ ! -e "$PK2/docker/.env" ] || fail "a refused update left settings behind"
   out=$(cd "$PK2" && ./gencore update 2>&1) || fail "update from a new folder: $out"
   grep -q "taking over the install in $PK" <<<"$out" && grep -q "updated to $SMOKE_VER" <<<"$out" || fail "update from a new folder: $out"
   cmp -s "$PK/docker/.env" "$PK2/docker/.env" && cmp -s "$PK/docker/backup.passphrase" "$PK2/docker/backup.passphrase" || fail "settings or passphrase not taken over"
-  [ -f "$PK2/backups/$bk" ] && [ ! -e "$PK/backups" ] || fail "backups not moved to the new folder"
+  # moved as root; without root the folder (made by a container as root) stays put and the new settings point to it
+  if [ "$(id -u)" = 0 ]; then [ -e "$PK2/backups" ] && [ ! -e "$PK/backups" ] || fail "backups not moved to the new folder"
+  else grep -q "^GENCORE_BACKUP_DIR=$PK/backups$" "$PK2/docker/.env" && grep -q "KEEP $PK/backups" <<<"$out" || fail "backups neither moved nor pointed to: $out"; fi
+  DCP=(docker compose -f "$PK2/docker/compose.yml" --project-directory "$PK2/docker" -p gencore-smoke)
+  "${DCP[@]}" exec -T controller ls /var/backups/gencore | grep -qF "$bk" || fail "the backup is not reachable after the update from a new folder"
   [ "$(docker inspect gencore-smoke-web-1 --format '{{index .Config.Labels "com.docker.compose.project.working_dir"}}')" = "$PK2/docker" ] || fail "the stack does not run from the new folder"
   [ "$(code -L "https://$HOST/admin")" = 200 ] || fail "panel not served after the update from a new folder"
   out=$(cd "$PK2" && ./gencore update --from "$PK" 2>&1) && fail "--from accepted although this folder has its settings: $out"
-  rm -rf "$PK"; PK=$PK2
+  [ "$(id -u)" = 0 ] && rm -rf "$PK"; PK=$PK2
   out=$(cd "$PK" && ./gencore uninstall --yes 2>&1) || fail "uninstall from the package: $out"
   [ -z "$(docker ps -aq --filter label=com.docker.compose.project=gencore-smoke)" ] && [ -z "$(docker image ls -q 'gencore/*')" ] || fail "package uninstall left containers or images: $out"
-  rm -rf "$PKD" "$NEWD"
+  rm -rf "$PKD" "$NEWD" 2>/dev/null || true   # without root, files the containers made as root stay in /tmp
   echo "release package ok"
 fi
 echo "ALL CHECKS PASSED"
