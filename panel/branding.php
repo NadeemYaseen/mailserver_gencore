@@ -16,7 +16,7 @@ const NOTICE_TEMPLATES = [
         "Hello {name},\n\nyour mailbox {email} uses {used} of {quota} ({percent}%).\n\nWhen it is full, new mail is refused and senders get it back. Please delete mail you no longer need (and empty the Trash and Junk folders), or ask your administrator for more space.\n\n{brand}\n",
         ['name', 'email', 'percent', 'used', 'quota', 'brand', 'host']],
     'quarantine' => ['Mail held as spam (daily)', '{count} message(s) held as spam',
-        "The mail server refused these messages as spam and kept a copy for {days} days:\n\n{list}\n\nIf one of them is mail you expected, open {brand} (https://{host}/app-next/), then Settings > Quarantine, and choose Deliver to inbox. Otherwise there is nothing to do: they are removed automatically.\n",
+        "The mail server refused these messages as spam and kept a copy for {days} days:\n\n{list}\n\nIf one of them is mail you expected, open {brand} (https://{host}/app/), then Settings > Quarantine, and choose Deliver to inbox. Otherwise there is nothing to do: they are removed automatically.\n",
         ['count', 'days', 'list', 'brand', 'host']],
     'dlp_held' => ["Message held for approval", "Your message is waiting for approval",
         "Your message \"{subject}\" to {rcpts} matched the mail policy \"{rule}\", so it is waiting for an administrator to approve it before it is sent.\n\nYou will get another note when it is sent or refused. Nothing else is needed from you.\n\n{brand}\n",
@@ -121,7 +121,7 @@ layout_start('Branding & notices', 'branding', ['crumbs' => [['Administration', 
     </div>
     <div class="field mt-2"><label for="lg">Logo</label>
       <div style="display:flex;gap:12px;align-items:center">
-        <img src="<?= h(($b['logo'] ?? '') ?: '/app-next/logo.svg') ?>" alt="Current logo" width="48" height="48" style="object-fit:contain;border:1px solid var(--tblr-border-color);border-radius:8px;padding:4px">
+        <img src="<?= h(($b['logo'] ?? '') ?: '/app/logo.svg') ?>" alt="Current logo" width="48" height="48" style="object-fit:contain;border:1px solid var(--tblr-border-color);border-radius:8px;padding:4px">
         <input id="lg" name="logo" type="file" accept="image/png,image/jpeg,image/webp">
       </div>
       <small class="note">Square PNG, JPEG or WebP, under 150 KB. Shown on the sign-in page and in the top bar.</small>

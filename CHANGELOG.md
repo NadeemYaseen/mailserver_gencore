@@ -4,6 +4,14 @@ All notable changes to GenCore Mail. Format: [Keep a Changelog](https://keepacha
 Release with `tools/release.sh <version>` (it reads the section for that version below).
 
 ## [Unreleased]
+### Changed
+- One webmail, at `/app/`: the new GenCore Mail webmail (labels, search operators, rules, S/MIME and the rest) is now
+  the only one. The previous compiled webmail is removed. Old `/app-next/` links and installed apps go to `/app/`, and
+  open tabs of the previous webmail reload into the new one.
+- Dashboard, top bar, report and alerts name what a service does (Webmail, Admin panel, Virus scanning...).
+### Removed
+- Backup scripts of the earlier non-Docker setup (`zmail-nightly-backup`, `gencore-offsite-backup`/`-restore`); the
+  Docker install has its own backups (panel -> Backups).
 
 ## [0.2.0] - 2026-12-18
 GenCore Mail on Docker, for customers: one package, a setup wizard in the browser, the customer's own name everywhere,

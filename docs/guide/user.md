@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # User guide: GenCore Mail
 
-Open `https://<your mail server>/app-next/` and sign in with your full email address and password. Tick *Keep me
+Open `https://<your mail server>/app/` and sign in with your full email address and password. Tick *Keep me
 signed in on this computer* only on your own device. The language can be chosen at the bottom of the sign-in page
 (English, اردو, العربية).
 

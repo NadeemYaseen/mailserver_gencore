@@ -1,28 +1,23 @@
-# ZCOM Mail web app at /app/ (office networks only while it is being built)
+# GenCore Mail webmail at /app/ (webmail/next), its API at /app/api/, and the public help and privacy pages.
+# Web root: /opt/zcom-mail/web-next (the build of webmail/next).
 
-# Public privacy policy (the Microsoft Store listing needs a public URL). Everything else here stays office-only.
 location = /privacy {
-    alias /opt/zcom-mail/web/privacy.html;
+    alias /opt/zcom-mail/web-next/privacy.html;
     default_type text/html;
     add_header X-Content-Type-Options "nosniff" always;
     add_header Cache-Control "public, max-age=3600" always;
 }
 location = /privacy.html { return 301 /privacy; }
-# Public help page for staff (shareable link)
 location = /help {
-    alias /opt/zcom-mail/web/help.html;
+    alias /opt/zcom-mail/web-next/help.html;
     default_type text/html;
     add_header X-Content-Type-Options "nosniff" always;
     add_header Cache-Control "public, max-age=600" always;
 }
 location = /help.html { return 301 /help; }
-# Pictures and videos used by the public help page
-location ^~ /help-img/ {
-    alias /opt/zcom-mail/web/help-img/;
-    add_header X-Content-Type-Options "nosniff" always;
-    add_header Cache-Control "public, max-age=3600" always;
-}
 location = /app { return 301 /app/; }
+# earlier address of this webmail: bookmarks and installed apps land in the same place
+location ^~ /app-next { rewrite ^/app-next/?(.*)$ /app/$1 permanent; }
 
 location = /app/api/login {
     include /etc/nginx/snippets/zcom-mail-app-access.conf;
@@ -55,50 +50,27 @@ location ^~ /app/api/ {
 
 location ^~ /app/assets/ {
     include /etc/nginx/snippets/zcom-mail-app-access.conf;
-    alias /opt/zcom-mail/web/assets/;
-    expires 30d;
-    add_header Cache-Control "public, immutable" always;
-    add_header X-Content-Type-Options "nosniff" always;
-}
-
-location ^~ /app/ {
-    include /etc/nginx/snippets/zcom-mail-app-access.conf;
-    alias /opt/zcom-mail/web/;
-    index index.html;
-    add_header Cache-Control "no-cache" always;
-    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" always;
-    add_header X-Content-Type-Options "nosniff" always;
-    add_header X-Frame-Options "DENY" always;
-    add_header Referrer-Policy "no-referrer" always;
-    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
-}
-
-# New GenCore Mail web app (webmail/next), pilot at /app-next/ next to /app/ (roadmap W-10). Same API (/app/api), same sign-in cookie.
-location = /app-next { return 301 /app-next/; }
-
-location ^~ /app-next/assets/ {
-    include /etc/nginx/snippets/zcom-mail-app-access.conf;
     alias /opt/zcom-mail/web-next/assets/;
     expires 30d;
     add_header Cache-Control "public, immutable" always;
     add_header X-Content-Type-Options "nosniff" always;
 }
 
-# installed-app manifests carry the customer's name (branding), so the webmail builds them
-location = /app-next/manifest.webmanifest {
+# installed-app manifest carries the customer's name (branding), so the webmail builds it (manifest.json: older installs)
+location = /app/manifest.webmanifest {
     include /etc/nginx/snippets/zcom-mail-app-access.conf;
-    proxy_pass http://__WEBMAIL_UPSTREAM__/app/api/manifest/next;
+    proxy_pass http://__WEBMAIL_UPSTREAM__/app/api/manifest/app;
     proxy_set_header Host $host;
     add_header X-Content-Type-Options "nosniff" always;
 }
 location = /app/manifest.json {
     include /etc/nginx/snippets/zcom-mail-app-access.conf;
-    proxy_pass http://__WEBMAIL_UPSTREAM__/app/api/manifest/old;
+    proxy_pass http://__WEBMAIL_UPSTREAM__/app/api/manifest/app;
     proxy_set_header Host $host;
     add_header X-Content-Type-Options "nosniff" always;
 }
 
-location ^~ /app-next/ {
+location ^~ /app/ {
     include /etc/nginx/snippets/zcom-mail-app-access.conf;
     alias /opt/zcom-mail/web-next/;
     index index.html;

@@ -17,7 +17,7 @@ WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
 P=$WORK/$NAME
 
 # the allow-list: the CLI, what the Docker build copies (docker/Dockerfile), and the customer documents
-SHIP=(gencore LICENSE config docker panel webmail/server webmail/web webmail/next
+SHIP=(gencore LICENSE config docker panel webmail/server webmail/next
       docs/INSTALL.md docs/SCALING.md docs/guide)
 mkdir -p "$P"
 git -C "$SRC" ls-files -z -- "${SHIP[@]}" | (cd "$SRC" && xargs -0 cp --parents -t "$P")
@@ -43,12 +43,15 @@ for d, _, fs in os.walk(os.path.join(root, "docs")):
 EOF
 
 # checks: only allow-listed paths, nothing a customer should not get, the README's links resolve, the CLI parses
-extra=$(cd "$P" && find . -type f | sed 's|^\./||' | grep -vE "^(README\.md|VERSION|gencore|LICENSE|config/|docker/|panel/|webmail/(server|web|next)/|docs/(INSTALL\.md|SCALING\.md|guide/))" || true)
+extra=$(cd "$P" && find . -type f | sed 's|^\./||' | grep -vE "^(README\.md|VERSION|gencore|LICENSE|config/|docker/|panel/|webmail/(server|next)/|docs/(INSTALL\.md|SCALING\.md|guide/))" || true)
 [ -z "$extra" ] || { echo "not on the allow-list: $extra" >&2; exit 1; }
 bad=$(cd "$P" && find . \( -name node_modules -o -name dist -o -name '__pycache__' -o -name '.env' -o -name 'backup.passphrase' -o -name '*.bak*' \) | head -5)
 [ -z "$bad" ] || { echo "does not belong in a package: $bad" >&2; exit 1; }
 missing=$(cd "$P" && grep -o '](\([^)#: ]*\))' README.md | sed 's/^](\(.*\))$/\1/' | while read -r l; do [ -e "$l" ] || echo "$l"; done)
 [ -z "$missing" ] || { echo "README links to files not in the package: $missing" >&2; exit 1; }
+# no test-phase leftovers: the webmail has one address (/app/); /app-next only in the redirect and its compatibility code
+stray=$(cd "$P" && grep -rlI 'app-next' . | sed 's|^\./||' | grep -vxE 'config/nginx/templates/zcom-mail\.tmpl|webmail/server/zcommail/main\.py|config/sql/migrations/0023-webmail-address\.sql' || true)
+[ -z "$stray" ] || { echo "mentions the test address /app-next: $stray" >&2; exit 1; }
 bash -n "$P/gencore"
 
 tar -C "$WORK" --owner=0 --group=0 --sort=name --mtime="@${SOURCE_DATE_EPOCH:-$(git -C "$SRC" log -1 --format=%ct 2>/dev/null || date +%s)}" \

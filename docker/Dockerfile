@@ -116,7 +116,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends nginx certbot &
 # panel static files only: PHP runs in the panel container (same path there), configs never reach this image
 COPY panel /opt/www/email-admin
 RUN find /opt/www/email-admin -name '*.example' -delete
-COPY webmail/web /opt/zcom-mail/web
 COPY --from=webmail-next /src/dist /opt/zcom-mail/web-next
 COPY docker/images/web/apply-settings.sh /usr/local/sbin/gencore-web-apply
 COPY docker/images/web/entrypoint.sh /entrypoint.sh

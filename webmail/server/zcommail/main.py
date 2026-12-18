@@ -354,13 +354,11 @@ def brand():
     return out
 
 
-_MANIFESTS = {   # the installed app's name comes from the branding, so it is built here (nginx sends both paths)
-    "next": {"id": "/app-next/", "start_url": "/app-next/", "scope": "/app-next/", "display": "standalone",
-             "background_color": "#f5f7fb", "theme_color": "#0054a6", "base": "/app-next/icons/",
-             "shortcuts": [("New message", "/app-next/#compose"), ("Calendar", "/app-next/#/calendar")]},
-    "old": {"id": "/app/", "start_url": "/app/", "scope": "/app/", "display": "standalone", "orientation": "any",
-            "background_color": "#f6f8fc", "theme_color": "#f6f8fc", "base": "/app/icons/", "shortcuts": []},
-}
+_APP_MANIFEST = {   # the installed app's name comes from the branding, so it is built here
+    "id": "/app/", "start_url": "/app/", "scope": "/app/", "display": "standalone",
+    "background_color": "#f5f7fb", "theme_color": "#0054a6", "base": "/app/icons/",
+    "shortcuts": [("New message", "/app/#compose"), ("Calendar", "/app/#/calendar")]}
+_MANIFESTS = {"app": _APP_MANIFEST, "next": _APP_MANIFEST, "old": _APP_MANIFEST}   # next/old: earlier paths
 
 
 @app.get(API + "/manifest/{which}")
@@ -405,8 +403,8 @@ def _sso_redirect_uri():
 
 
 def _sso_next(v):
-    v = v or "/app-next/"
-    return v if re.fullmatch(r"/app(-next)?/[A-Za-z0-9/_\-.]*", v) and "//" not in v and ".." not in v else "/app-next/"
+    v = re.sub(r"^/app-next/", "/app/", v or "/app/")   # earlier address of the webmail
+    return v if re.fullmatch(r"/app/[A-Za-z0-9/_\-.]*", v) and "//" not in v and ".." not in v else "/app/"
 
 
 @app.get(API + "/sso")
@@ -429,7 +427,7 @@ def sso_start(request: Request, next: str = ""):
 @app.get(API + "/sso/callback")
 def sso_callback(request: Request, code: str = "", state: str = "", error: str = "", error_description: str = ""):
     ip = client_ip(request)
-    nxt = "/app-next/"
+    nxt = "/app/"
     try:
         if error:
             raise sso.SSOError("The identity provider did not sign you in: %s" % (error_description or error)[:200])

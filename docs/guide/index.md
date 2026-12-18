@@ -19,7 +19,7 @@ With the host name `mail.example.com`:
 
 | What | Where |
 |---|---|
-| Webmail | `https://mail.example.com/app-next/` (the older app: `/app/`) |
+| Webmail | `https://mail.example.com/app/` |
 | Admin panel | `https://mail.example.com/admin` (only from the networks in *Panel admins → allowed networks*) |
 | Calendars and contacts (CalDAV/CardDAV) | `https://mail.example.com/dav/` |
 | Mail apps | IMAP 993, SMTP 465 or 587, POP3 995: the server is `mail.example.com`; most apps set themselves up from the address alone |

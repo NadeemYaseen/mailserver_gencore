@@ -51,7 +51,7 @@ A split screen: dark `brandside` panel (decorative concentric rings, bullets abo
 
 ---
 
-## 2. Webmail ("GenCore Mail", `webmail/web`)
+## 2. Webmail ("GenCore Mail", `webmail/next`)
 
 - A compiled SPA (`assets/index-*.js` + `.css`), PWA (manifest, `sw.js`, web push). **Source is not in this repo.** Obtain it from the original vendor before making UI changes; otherwise new screens must be built as a new frontend that reproduces these tokens.
 - A Material-3-style mail client feel: light `--bg #f6f8fc`, panel `#fff`, accent `#0b57d0`, compose `#c2e7ff`, selection `#d3e3fd`. Dark: bg `#111316`, panel `#1e2024`, accent text `#a8c7fa`.

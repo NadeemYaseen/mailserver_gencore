@@ -42,7 +42,7 @@ The wizard (`https://mail.example.com/admin/setup.php`, reachable from anywhere 
 Until DNS points at the server the certificate is self-signed (open the wizard by IP and accept the warning).
 `ACME=yes` in `docker/.env` also switches Let's Encrypt on without the wizard.
 
-- Webmail: `https://mail.example.com/app/` (new app: `/app-next/`)
+- Webmail: `https://mail.example.com/app/`
 - Admin panel: `https://mail.example.com/admin` (allowed networks: `ADMIN_ALLOW` in `docker/.env`)
 
 ## Everyday commands

@@ -29,7 +29,7 @@ TEMPLATES = {
     "quarantine": (
         "{count} message(s) held as spam",
         "The mail server refused these messages as spam and kept a copy for {days} days:\n\n{list}\n\n"
-        "If one of them is mail you expected, open {brand} (https://{host}/app-next/), then Settings > Quarantine, "
+        "If one of them is mail you expected, open {brand} (https://{host}/app/), then Settings > Quarantine, "
         "and choose Deliver to inbox. Otherwise there is nothing to do: they are removed automatically.\n",
         ["count", "days", "list", "brand", "host"]),
     "dlp_held": (

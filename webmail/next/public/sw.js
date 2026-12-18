@@ -1,15 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // GenCore Mail service worker: new-mail notifications (web push), app badge, and an offline copy of the app shell.
 // Mail data is never cached here: the API is always fetched live.
-const SHELL = 'gc-shell-v2';
-const BASE = self.registration.scope; // …/app-next/
+const SHELL = 'gc-shell-v3';
+const BASE = self.registration.scope; // …/app/
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(SHELL).then((c) => c.addAll([BASE, BASE + 'logo.svg', BASE + 'manifest.webmanifest', BASE + 'icons/icon-192.png'])).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== SHELL).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  // Replaces any earlier worker at /app/ (also the previous webmail's): its caches go, and windows still running that
+  // app (they had caches not named gc-shell-*) reload into this one.
+  e.waitUntil(caches.keys().then(async (keys) => {
+    const old = keys.filter((k) => k !== SHELL);
+    const foreign = old.some((k) => !k.startsWith('gc-shell'));
+    await Promise.all(old.map((k) => caches.delete(k)));
+    await self.clients.claim();
+    if (foreign) (await self.clients.matchAll({ type: 'window' })).forEach((c) => c.navigate(c.url).catch(() => {}));
+  }));
 });
 
 // App files: network first, fall back to the cached copy when offline. Hashed assets are cached as they load.

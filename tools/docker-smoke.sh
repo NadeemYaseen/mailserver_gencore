@@ -132,7 +132,7 @@ grep -q "$DOMAIN Admin" <<<"$p" || fail "panel sign-in page is not named after $
 ! grep -qi 'gencore' <<<"$(sed 's/<[^>]*>//g' <<<"$p" | sed "s/$DOMAIN//g")" || fail "panel sign-in page shows our name: $(grep -oi '.\{30\}gencore.\{30\}' <<<"$p" | head -2)"
 b=$(curl -sk --resolve "$HOST:443:127.0.0.1" "https://$HOST/app/api/brand")
 python3 -c 'import json,sys; b=json.loads(sys.argv[1]); d=sys.argv[2]; sys.exit(0 if b["app"] == d + " Mail" and b["org"] == d else 1)' "$b" "$DOMAIN" || fail "webmail brand is not the domain: $b"
-for m in /app-next/manifest.webmanifest /app/manifest.json; do
+for m in /app/manifest.webmanifest /app/manifest.json; do
   curl -sk --resolve "$HOST:443:127.0.0.1" "https://$HOST$m" | grep -q "\"name\": \"$DOMAIN Mail\"" || fail "installed-app name in $m"
 done
 p=$(curl -sk --resolve "$HOST:443:127.0.0.1" "https://$HOST/help")
@@ -244,8 +244,12 @@ echo "spam learning ok"
 
 echo "== web"
 code() { curl -sk -o /dev/null -w '%{http_code}' --resolve "$HOST:443:127.0.0.1" "$@"; }
-[ "$(code "https://$HOST/app-next/")" = 200 ] || fail "new webmail"
-[ "$(code "https://$HOST/app/")" = 200 ] || fail "old webmail"
+[ "$(code "https://$HOST/app/")" = 200 ] || fail "webmail"
+p=$(curl -sk --resolve "$HOST:443:127.0.0.1" "https://$HOST/app/")
+grep -q 'src="/app/assets/index-' <<<"$p" && ! grep -q 'zmail\|app-next' <<<"$p" || fail "/app/ is not the GenCore webmail"
+[ "$(curl -sk --resolve "$HOST:443:127.0.0.1" -o /dev/null -w '%{http_code} %{redirect_url}' "https://$HOST/app-next/settings")" = "301 https://$HOST/app/settings" ] \
+  || fail "the earlier /app-next/ address does not lead to /app/"
+[ "$(code "https://$HOST/app/z.png")" != 200 ] || fail "files of the previous webmail are still served"
 [ "$(code -L "https://$HOST/admin")" = 200 ] || fail "admin panel"
 page=$(curl -skL --resolve "$HOST:443:127.0.0.1" "https://$HOST/admin")      # not piped into grep -q: SIGPIPE + pipefail
 grep -qi "<form" <<<"$page" || fail "admin sign-in form"
@@ -915,16 +919,16 @@ EOF2
 }
 wcurl "https://$HOST/app/api/sso" | grep -q '"label": *"Sign in with Smoke"' || fail "webmail SSO info: $(wcurl "https://$HOST/app/api/sso")"
 SJ=$(mktemp)
-loc=$(wcurl -c "$SJ" -b "$SJ" -o /dev/null -w '%{redirect_url}' "https://$HOST/app/api/sso/start?next=/app-next/")
+loc=$(wcurl -c "$SJ" -b "$SJ" -o /dev/null -w '%{redirect_url}' "https://$HOST/app/api/sso/start?next=/app/")
 [[ "$loc" == http://idp:8080/authorize\?* ]] || fail "SSO start did not go to the provider: $loc"
 back=$(idp_go "$loc" "$USER1")
 [[ "$back" == "https://$HOST/app/api/sso/callback?"* ]] || fail "provider did not send the browser back: $back"
 r=$(wcurl -c "$SJ" -b "$SJ" -o /dev/null -w '%{http_code} %{redirect_url}' "$back")
-[ "$r" = "303 https://$HOST/app-next/" ] || fail "SSO callback: $r"
+[ "$r" = "303 https://$HOST/app/" ] || fail "SSO callback: $r"
 wcurl -b "$SJ" "https://$HOST/app/api/me" | grep -q "$USER1" || fail "not signed in after SSO: $(wcurl -b "$SJ" "https://$HOST/app/api/me" | head -c 300)"
 [ "$(wcurl -b "$SJ" -o /dev/null -w '%{http_code}' "https://$HOST/app/api/a/$USER1/folders")" = 200 ] || fail "IMAP through the SSO sign-in"
 [ "$(sql_q "SELECT COUNT(*) FROM vmail.webmail_tokens WHERE username = '$USER1'")" = 1 ] || fail "no SSO mail secret"
-[ "$(wcurl -c "$SJ" -b "$SJ" -o /dev/null -w '%{redirect_url}' "$back")" = "https://$HOST/app-next/?sso_error=The%20sign-in%20took%20too%20long%20or%20was%20started%20elsewhere.%20Try%20again." ] \
+[ "$(wcurl -c "$SJ" -b "$SJ" -o /dev/null -w '%{redirect_url}' "$back")" = "https://$HOST/app/?sso_error=The%20sign-in%20took%20too%20long%20or%20was%20started%20elsewhere.%20Try%20again." ] \
   || fail "an SSO answer was accepted twice"
 [ "$(wcurl -b "$SJ" -X POST -H 'X-ZM: 1' -o /dev/null -w '%{http_code}' "https://$HOST/app/api/logout")" = 200 ] || fail "SSO sign-out"
 [ "$(sql_q "SELECT COUNT(*) FROM vmail.webmail_tokens WHERE username = '$USER1'")" = 0 ] || fail "SSO mail secret kept after sign-out"
@@ -1181,7 +1185,7 @@ if [ "${KEEP:-0}" != 1 ]; then
     [ -z "$bad" ] && break; sleep 5
   done
   [ -z "$bad" ] || fail "package install: services not ready: $bad"
-  [ "$(code -L "https://$HOST/admin")" = 200 ] && [ "$(code "https://$HOST/app-next/")" = 200 ] || fail "package install: panel or webmail not served"
+  [ "$(code -L "https://$HOST/admin")" = 200 ] && [ "$(code "https://$HOST/app/")" = 200 ] || fail "package install: panel or webmail not served"
   # a new version extracted somewhere else: update there finds the running install and takes over its settings,
   # passphrase and backups (mail and data are in Docker volumes)
   (cd "$PK" && ./gencore backup >/dev/null) || fail "backup before the update"

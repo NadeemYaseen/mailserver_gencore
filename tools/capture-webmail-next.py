@@ -12,7 +12,7 @@ import sys
 from playwright.sync_api import sync_playwright
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else "docs/screens-next"
-BASE = sys.argv[2] if len(sys.argv) > 2 else "http://localhost:5174/app-next/"
+BASE = sys.argv[2] if len(sys.argv) > 2 else "http://localhost:5174/app/"
 USER = "demo@azzmedical.info"
 PW = [ln.split("=", 1)[1].strip() for ln in open("/root/.gencore-demo") if ln.startswith("DEMO_PW=")][0]
 os.makedirs(OUT, exist_ok=True)

@@ -85,7 +85,7 @@ follows once DNS points to the server.
 
 | | |
 |---|---|
-| Webmail | `https://mail.example.com/app-next/` |
+| Webmail | `https://mail.example.com/app/` |
 | Admin panel | `https://mail.example.com/admin` |
 | Mail apps | IMAP 993 · SMTP 587 / 465 · CalDAV / CardDAV `https://mail.example.com/dav/` |
 
