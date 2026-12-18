@@ -10,6 +10,8 @@ import { Menu, MenuItem } from './Menu';
 import { blockSender, ruleFrom } from './msgActions';
 import { useApp } from '../state';
 import { t } from '../i18n';
+import { labelList } from '../labels';
+import { LabelChips, LabelMenu } from './LabelMenu';
 
 interface Props {
   items: ListItem[]; loading: boolean; error: string; openUid: number | null; checked: Set<number>;
@@ -84,6 +86,7 @@ function Row({ it, p, open, checked, toggle, now }: { it: ListItem; p: Props; op
     : sentFolder ? 'To: ' + (it.to.map(addrName).join(', ') || '(no recipient)') : addrName(who) || '(unknown sender)';
   const uids = p.rowUids(it.uid);
   const anyChecked = p.checked.size > 0;
+  const labels = labelList(useApp().settings);
   return (
     <div role="listitem" tabIndex={0} data-uid={it.uid}
       class={cx('msg-row', unread && 'unread', open && 'open', checked && 'checked', it.flagged && 'flagged', anyChecked && 'selecting')}
@@ -115,10 +118,11 @@ function Row({ it, p, open, checked, toggle, now }: { it: ListItem; p: Props; op
             </Menu>
             {p.folderRole !== 'archive' && <button class="icon-btn sm" title={t("Archive")} aria-label={t("Archive")} onClick={() => p.act.move(uids, { role: 'archive' }, 'Archived')}><Icon name="archive" size={18} /></button>}
             <button class="icon-btn sm" title={t("Delete")} aria-label={t("Delete")} onClick={() => p.act.del(uids)}><Icon name="trash" size={18} /></button>
+            <LabelMenu labels={labels} has={(id) => (it.labels || []).includes(id)} onToggle={(id, on) => p.act.label(uids, id, on)} />
             <RowMore it={it} p={p} uids={uids} unread={unread} />
           </span>
         </div>
-        <div class="row-subject">{it.subject || '(no subject)'}</div>
+        <div class="row-subject"><LabelChips ids={it.labels} labels={labels} />{it.subject || '(no subject)'}</div>
         <div class="row-preview">{it.preview}</div>
         {it.files?.length > 0 && (
           <div class="row-files">

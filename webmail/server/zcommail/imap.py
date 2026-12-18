@@ -206,6 +206,67 @@ def _quote(s):
     return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
+# Labels (Gmail-style): IMAP keywords "gc-" + 8 hex, defined per user (name, colour) in the webmail settings. Keywords
+# live in the mailbox, so other IMAP apps (Thunderbird tags) can see them; names stay in the settings.
+LABEL_RE = re.compile(r"^gc-[0-9a-f]{8}$")
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+_TOKEN = re.compile(r'(\w+):(?:"([^"]*)"|(\S+))|"([^"]*)"|(\S+)')
+
+
+def labels_of(flags):
+    out = []
+    for f in flags or ():
+        f = f.decode("ascii", "replace") if isinstance(f, bytes) else str(f)
+        if LABEL_RE.match(f):
+            out.append(f)
+    return out
+
+
+def _imap_date(v):
+    m = re.match(r"^(\d{4})-(\d{1,2})-(\d{1,2})$", v or "")
+    if not m or not 1 <= int(m.group(2)) <= 12 or not 1 <= int(m.group(3)) <= 31:
+        return None
+    return "%d-%s-%s" % (int(m.group(3)), _MONTHS[int(m.group(2)) - 1], m.group(1))
+
+
+def query_criteria(query):
+    """Search box text -> IMAP criteria. Operators: from: to: subject: has:attachment is:unread|read|starred|answered
+    label:<keyword> before:/after:YYYY-MM-DD; other words are looked up in From, To, Cc and Subject (as one phrase).
+    The route turns label names into keywords first. Unknown operators count as words."""
+    parts, words = [], []
+    q = (query or "").replace("\r", " ").replace("\n", " ")[:300]
+    for m in _TOKEN.finditer(q):
+        key, val = (m.group(1) or "").lower(), m.group(2) if m.group(2) is not None else m.group(3)
+        if not key:
+            words.append(m.group(4) if m.group(4) is not None else m.group(5))
+            continue
+        v = (val or "").strip()
+        if key == "from" and v:
+            parts.append("FROM %s" % _quote(v))
+        elif key in ("to", "cc") and v:
+            parts.append("OR TO %s CC %s" % (_quote(v), _quote(v)))
+        elif key == "subject" and v:
+            parts.append("SUBJECT %s" % _quote(v))
+        elif key == "has" and v.lower() in ("attachment", "attachments"):
+            parts.append('HEADER Content-Type "multipart/mixed"')
+        elif key == "is" and v.lower() in ("unread", "read", "starred", "flagged", "answered", "replied"):
+            parts.append({"unread": "UNSEEN", "read": "SEEN", "starred": "FLAGGED", "flagged": "FLAGGED",
+                          "answered": "ANSWERED", "replied": "ANSWERED"}[v.lower()])
+        elif key == "label" and LABEL_RE.match(v):
+            parts.append("KEYWORD %s" % v)
+        elif key == "label":
+            parts.append("KEYWORD gc-00000000")   # a label that does not exist matches nothing
+        elif key in ("before", "after") and _imap_date(v):
+            parts.append(("BEFORE %s" if key == "before" else "SINCE %s") % _imap_date(v))
+        else:
+            words.append(m.group(0))
+    phrase = " ".join(w for w in words if w).strip()[:200]
+    if phrase:
+        qq = _quote(phrase)
+        parts.append("OR OR OR FROM %s SUBJECT %s TO %s CC %s" % (qq, qq, qq, qq))
+    return parts
+
+
 def _criteria(filt, tab, query):
     parts = []
     if filt == "unread":
@@ -218,10 +279,7 @@ def _criteria(filt, tab, query):
         parts.append("NOT (%s)" % OTHER_CRIT)
     elif tab == "other":
         parts.append("(%s)" % OTHER_CRIT)
-    q = (query or "").strip().replace("\r", " ").replace("\n", " ")[:200]
-    if q:
-        qq = _quote(q)
-        parts.append("OR OR OR FROM %s SUBJECT %s TO %s CC %s" % (qq, qq, qq, qq))
+    parts += query_criteria(query)
     return " ".join(parts) or "ALL"
 
 
@@ -333,6 +391,7 @@ def _items(c, uids):
             "seen": b"\\Seen" in flags,
             "flagged": b"\\Flagged" in flags,
             "answered": b"\\Answered" in flags,
+            "labels": labels_of(flags),
             "attach": bool(files) or (hdr.get("Content-Type") or "").lower().startswith("multipart/mixed"),
             "files": files[:10],
             "msgid": (env.message_id.decode("utf-8", "replace") if isinstance(env.message_id, bytes) else (env.message_id or "")) if env else "",
@@ -490,6 +549,7 @@ def messages(c, folder, page=0, filt="all", tab="all", query="", threads=False):
         mine = sorted({s for u in g[:300] for s in replies.get(mids.get(u), ())})
         if len(g) > 1 or mine:
             flags = [extra.get(u, {}).get(b"FLAGS", ()) for u in g]
+            it["labels"] = sorted({k for f in flags for k in labels_of(f)})
             seq = []                      # (date, sender) of every message, oldest first: "Sana, Bilal, me"
             for u in g[:300]:
                 d = extra.get(u, {})
@@ -576,7 +636,7 @@ def search_all(c, cache_key, query, filt="all", page=0):
     with _search_lock:
         for k in [k for k, v in _search_cache.items() if now - v[0] > 120]:
             _search_cache.pop(k, None)
-        hit = _search_cache.get(cache_key)
+        hit = _search_cache.get(cache_key) if page else None   # page 0 is always fresh (labels, read state change)
     if hit:
         hits, labels = hit[1], hit[2]
     else:
@@ -675,6 +735,7 @@ def message(c, folder, uid, mark_seen, allow_remote, cid_url, acct=None):
         "replyTo": mime.addresses(msg, "Reply-To"),
         "date": date, "messageId": str(msg.get("Message-ID") or ""), "references": str(msg.get("References") or ""),
         "seen": b"\\Seen" in flags, "flagged": b"\\Flagged" in flags, "answered": b"\\Answered" in flags,
+        "labels": labels_of(flags),
         "high": prio in ("1", "2") or str(msg.get("Importance") or "").strip().lower() == "high",
         "html": b["html"], "plain": b["plain"], "remoteImages": b["remote"], "blockedImages": b["blocked"],
         # pictures used inside the HTML (signature logos, pasted images) are not attachments
@@ -697,13 +758,66 @@ def part(c, folder, uid, idx=None, cid=None, acct=None):
 
 # ── changes ─────────────────────────────────────────────────────────
 
-def set_flags(c, folder, uids, seen=None, flagged=None):
+def set_flags(c, folder, uids, seen=None, flagged=None, add_labels=(), remove_labels=()):
     c.select_folder(folder)
     for flag, on in ((b"\\Seen", seen), (b"\\Flagged", flagged)):
         if on is True:
             c.add_flags(uids, [flag])
         elif on is False:
             c.remove_flags(uids, [flag])
+    add = [k.encode() for k in add_labels if LABEL_RE.match(k)]
+    rem = [k.encode() for k in remove_labels if LABEL_RE.match(k)]
+    if add:
+        c.add_flags(uids, add)
+    if rem:
+        c.remove_flags(uids, rem)
+
+
+def _any(tests):
+    """IMAP OR is binary: OR a OR b c."""
+    tests = [t for t in tests if t]
+    if not tests:
+        return ""
+    out = tests[-1]
+    for t in reversed(tests[:-1]):
+        out = "OR %s %s" % (t, out if " " not in out or out.startswith("(") else "(%s)" % out)
+    return out if len(tests) == 1 else "(%s)" % out
+
+
+def apply_rule(c, rule):
+    """Do a rule's actions (not forwarding) on matching Inbox mail, newest 2000. Returns how many matched."""
+    cond, act = rule.get("conditions") or {}, rule.get("actions") or {}
+    groups = []
+    groups.append(_any(["FROM %s" % _quote(v) for v in cond.get("from") or []]))
+    groups.append(_any(["(OR TO %s CC %s)" % (_quote(v), _quote(v)) for v in cond.get("to") or []]))
+    groups.append(_any(["SUBJECT %s" % _quote(v) for v in cond.get("subject") or []]))
+    groups.append(_any(["BODY %s" % _quote(v) for v in cond.get("body") or []]))
+    if cond.get("attachment"):
+        groups.append('HEADER Content-Type "multipart/mixed"')
+    groups = [g for g in groups if g]
+    if not groups:
+        return 0
+    crit = " ".join(groups) if rule.get("match") == "all" else _any(groups)
+    c.select_folder("INBOX")
+    uids = c.search(crit, charset="UTF-8")[-2000:]
+    if not uids:
+        return 0
+    flags = [k.encode() for k in act.get("labels") or [] if LABEL_RE.match(k)]
+    if act.get("markRead"):
+        flags.append(b"\\Seen")
+    if act.get("flag"):
+        flags.append(b"\\Flagged")
+    if flags:
+        c.add_flags(uids, flags)
+    dest = None
+    if act.get("delete"):
+        dest = next((f["name"] for f in folders(c) if f["role"] == "trash"), "Trash")
+    elif act.get("moveTo") and act["moveTo"] != "INBOX":
+        dest = act["moveTo"]
+    if dest:
+        c.select_folder("INBOX")
+        c.move(uids, dest)
+    return len(uids)
 
 
 def move(c, folder, uids, dest):

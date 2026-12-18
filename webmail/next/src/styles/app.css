@@ -558,3 +558,20 @@ ul.people-list { list-style: none; margin: 0; padding: 0; }
 .si-langs { display: inline-flex; gap: 10px; margin-top: 6px; }
 .si-langs .linkish { background: none; border: 0; padding: 0; color: inherit; cursor: pointer; font: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .si-langs .linkish.on { text-decoration: none; font-weight: 600; color: var(--text); }
+
+/* ── labels ── */
+.label-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; flex: none; margin: 0 6px 0 7px; }
+.folder .label-dot { margin: 0 12px 0 5px; }
+.label-chips { display: inline-flex; gap: 4px; margin-right: 6px; vertical-align: 1px; flex-wrap: wrap; }
+.label-chip { display: inline-flex; align-items: center; gap: 2px; height: 18px; padding: 0 7px; border-radius: var(--pill); font-size: 11px; font-weight: 600;
+  color: var(--lc); background: color-mix(in srgb, var(--lc) 14%, transparent); border: 1px solid color-mix(in srgb, var(--lc) 35%, transparent); white-space: nowrap; }
+.label-x { border: 0; background: none; color: inherit; cursor: pointer; font-size: 14px; line-height: 1; padding: 0 0 0 3px; }
+.reader-labels { padding: 4px 0 8px; }
+.reader-labels .label-chip { height: 22px; font-size: 12px; }
+.labels-edit li { display: flex; align-items: center; gap: 10px; }
+.labels-edit input { min-width: 0; }
+.label-swatches { display: inline-flex; gap: 4px; }
+.swatch { width: 18px; height: 18px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; padding: 0; }
+.swatch.on { outline: 2px solid var(--text); outline-offset: 1px; }
+.row-form { display: flex; gap: 8px; margin: 12px 0; }
+.row-form input { flex: 1; min-width: 0; }

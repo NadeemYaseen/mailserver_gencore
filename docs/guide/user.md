@@ -22,7 +22,16 @@ then opens in its own window and can show notifications.
 - **Snooze**: hides a message until a time you choose, then brings it back to the top of the inbox.
 - **Star**, **Archive** (`e`), **Delete** (`#`), **Move**, **Mark as unread**: on the message or on several selected
   messages.
-- **Search** searches the current folder, or every folder with *In all folders*.
+- **Labels**: like folders, but a message can have several and it stays where it is. Tag a message with the label
+  button (on the message, or on several selected messages); pick a label under **Labels** in the folder list to see
+  every message that has it. Settings → Labels renames, recolours or deletes them. Other mail apps show them as
+  keywords (tags).
+- **Search** looks in every folder. It understands `from:` `to:` `subject:` `label:` `has:attachment` `is:unread`
+  `is:read` `is:starred` `before:2026-01-31` `after:2026-01-01`; for example `from:bank has:attachment after:2026-06-01`.
+  Words in quotes stay together: `label:"Paid bills"`.
+- **Rules** (Settings → Rules) sort mail as it arrives: move, mark read, star, **add labels**, forward or delete.
+  *More → Create rule…* on a message starts one from that sender. *Run on the Inbox now* (the ▶ button, or the tick
+  box when you save) also applies a rule to the mail already in your Inbox; forwarding is never done for old mail.
 - **Junk**: *Report junk* moves the message to Junk and teaches the filter; *Not junk* does the opposite. Settings →
   Junk email blocks a sender or a whole domain.
 - **Quarantine** (Settings): mail the server refused as spam. If you were expecting it, *Deliver to inbox*.

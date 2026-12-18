@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // GenCore Mail service worker: new-mail notifications (web push), app badge, and an offline copy of the app shell.
 // Mail data is never cached here: the API is always fetched live.
-const SHELL = 'gc-shell-v1';
+const SHELL = 'gc-shell-v2';
 const BASE = self.registration.scope; // …/app-next/
 
 self.addEventListener('install', (e) => {

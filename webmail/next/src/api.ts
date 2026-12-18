@@ -20,6 +20,7 @@ export interface ListItem {
   // threads=1
   thread?: number[]; count?: number; sent?: number; sentUids?: number[]; sentFolder?: string; unread?: number; people?: Addr[];
   snoozeUntil?: number;
+  labels?: string[];
 }
 export interface ListPage { folder: string; page: number; pageSize: number; total: number; items: ListItem[] }
 
@@ -30,6 +31,7 @@ export interface Message {
   html: string; plain: boolean; remoteImages: number; blockedImages: number; attachments: Attachment[];
   listUnsubscribe: boolean | string; invite: any;
   smime?: SmimeInfo | null;
+  labels?: string[];
 }
 export interface ConvItem { folder: string; uid: number; from: Addr[]; to: Addr[]; cc: Addr[]; subject: string; date: string; seen: boolean; msgid: string; preview: string }
 
@@ -37,7 +39,7 @@ export interface Contact { id: string; etag: string; uid: string; name: string; 
 export interface Rule {
   id: string; name: string; on: boolean; match: 'any' | 'all'; stop: boolean;
   conditions: { from: string[]; to: string[]; subject: string[]; body: string[]; attachment: boolean };
-  actions: { moveTo: string | null; markRead: boolean; flag: boolean; forwardTo: string[]; delete: boolean };
+  actions: { moveTo: string | null; markRead: boolean; flag: boolean; forwardTo: string[]; delete: boolean; labels?: string[] };
 }
 export interface AutoReply { on: boolean; range: boolean; from: string; to: string; subject: string; internal: string; externalOn: boolean; external: string; days: number }
 export interface SieveState { script: string | null; rules: Rule[]; autoreply: Partial<AutoReply>; blocked: string[]; companyRules: unknown[]; otherRules: unknown[] }
@@ -130,7 +132,7 @@ export const api = {
     get<Message>(acctPath(acct) + '/message' + qs({ folder, uid, images: images ? 1 : 0, peek: peek ? 1 : 0 })),
   conversation: (acct: string, folder: string, uids: number[]) =>
     get<{ items: ConvItem[] }>(acctPath(acct) + '/conversation' + qs({ folder, uids: uids.join(',') })),
-  flags: (acct: string, folder: string, uids: number[], f: { seen?: boolean; flagged?: boolean }) =>
+  flags: (acct: string, folder: string, uids: number[], f: { seen?: boolean; flagged?: boolean; addLabels?: string[]; removeLabels?: string[] }) =>
     post(acctPath(acct) + '/flags', { folder, uids, ...f }),
   /** Move to a folder name, or to a role (archive | junk | inbox) the server resolves and creates if needed. */
   move: (acct: string, folder: string, uids: number[], dest: { to?: string; role?: 'archive' | 'junk' | 'inbox' }) =>
@@ -176,6 +178,7 @@ export const api = {
   smimeKnown: (acct: string, addresses: string[]) => post<{ known: string[]; own: boolean }>(acctPath(acct) + '/smime/known', { addresses }),
   sieve: (acct: string) => get<SieveState>(acctPath(acct) + '/sieve'),
   saveSieve: (acct: string, st: Pick<SieveState, 'rules' | 'autoreply' | 'blocked'>) => put<SieveState>(acctPath(acct) + '/sieve', st),
+  applyRule: (acct: string, id: string) => post<{ ok: boolean; count: number }>(acctPath(acct) + '/sieve/apply', { id }),
   pushKey: () => get<{ key: string }>('/push/key'),
   pushSubscribe: (subscription: PushSubscriptionJSON) => post<{ ok: boolean; accounts: number }>('/push/subscribe', { subscription }),
   pushUnsubscribe: (endpoint: string) => post('/push/unsubscribe', { endpoint }),

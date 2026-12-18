@@ -11,10 +11,13 @@ import { snoozeChoices } from './snooze';
 import { InviteCard } from './Calendar';
 import { blockSender, ruleFrom } from './msgActions';
 import { t } from '../i18n';
+import { labelList } from '../labels';
+import { LabelChips, LabelMenu } from './LabelMenu';
 
-interface Props { acct: string; sel: Sel; folders: Folder[]; onClose: () => void; onMoved: (uids: number[]) => void; act: Actions }
+interface Props { acct: string; sel: Sel; folders: Folder[]; onClose: () => void; onMoved: (uids: number[]) => void; act: Actions; labels?: string[] }
 
-export function Reader({ acct, sel, folders, onClose, act }: Props) {
+export function Reader({ acct, sel, folders, onClose, act, labels: on = [] }: Props) {
+  const labels = labelList(useApp().settings);
   const [conv, setConv] = useState<ConvItem[] | null>(null);
   const [err, setErr] = useState('');
   const isThread = !!sel.thread;
@@ -47,9 +50,11 @@ export function Reader({ acct, sel, folders, onClose, act }: Props) {
             <MenuItem key={f.name} onClick={() => act.move(uids, { to: f.name }, 'Moved to {to}')}>{f.label}</MenuItem>
           ))}
         </Menu>
+        <LabelMenu labels={labels} has={(id) => on.includes(id)} onToggle={(id, v) => act.label(uids, id, v)} />
       </div>
       <div class="reader-scroll">
         {err && <div class="notice bad">{err}</div>}
+        {on.length > 0 && <div class="reader-labels"><LabelChips ids={on} labels={labels} onRemove={(id) => act.label(uids, id, false)} /></div>}
         {!isThread && <MessageView acct={acct} folder={sel.folder} uid={sel.uid} expanded showSubject />}
         {isThread && !conv && !err && <ReaderSkeleton />}
         {isThread && conv && (

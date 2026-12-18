@@ -22,6 +22,7 @@ END = "# ===== ZCOM Mail (end) ====="
 STATE = "# zcom-mail-state: "
 REQ_RE = re.compile(r'^\s*require\s+(\[[^\]]*\]|"[^"]*")\s*;\s*$', re.M)
 EMAIL_RE = re.compile(r"^[^@\s\"]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
+LABEL_RE = re.compile(r"^gc-[0-9a-f]{8}$")   # label keywords, as imap.LABEL_RE
 DOMAIN_RE = re.compile(r"^@?[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -139,13 +140,14 @@ def normalise(state, folders):
             raise SieveError("Rule \"%s\" needs at least one condition" % (r.get("name") or "?"))
         act = r.get("actions") or {}
         a = {"moveTo": act.get("moveTo") or None, "markRead": bool(act.get("markRead")), "flag": bool(act.get("flag")),
-             "forwardTo": _clean_list(act.get("forwardTo"), 5), "delete": bool(act.get("delete"))}
+             "forwardTo": _clean_list(act.get("forwardTo"), 5), "delete": bool(act.get("delete")),
+             "labels": [k for k in _clean_list(act.get("labels"), 10, 20) if LABEL_RE.match(k)]}
         if a["moveTo"] and a["moveTo"] not in folders:
             raise SieveError("Folder \"%s\" does not exist" % a["moveTo"])
         for em in a["forwardTo"]:
             if not EMAIL_RE.match(em):
                 raise SieveError("Not a valid forwarding address: %s" % em)
-        if not (a["moveTo"] or a["markRead"] or a["flag"] or a["forwardTo"] or a["delete"]):
+        if not (a["moveTo"] or a["markRead"] or a["flag"] or a["forwardTo"] or a["delete"] or a["labels"]):
             raise SieveError("Rule \"%s\" needs at least one action" % (r.get("name") or "?"))
         st["rules"].append({"id": str(r.get("id") or "")[:40], "name": (r.get("name") or "Rule")[:80], "on": r.get("on", True) is not False,
                             "match": "all" if r.get("match") == "all" else "any", "conditions": c, "actions": a,
@@ -229,7 +231,8 @@ def generate(st, acct):
         for em in a["forwardTo"]:
             req.add("copy")
             acts.append("redirect :copy %s;" % q(em))
-        flags = (['"\\\\Seen"'] if a["markRead"] else []) + (['"\\\\Flagged"'] if a["flag"] else [])
+        flags = (['"\\\\Seen"'] if a["markRead"] else []) + (['"\\\\Flagged"'] if a["flag"] else []) + \
+            ['"%s"' % k for k in a.get("labels") or []]
         dest = "Trash" if a["delete"] else a["moveTo"]
         if dest or flags:
             req |= {"fileinto", "mailbox"}

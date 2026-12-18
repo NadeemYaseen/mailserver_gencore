@@ -12,6 +12,8 @@ import { snoozeChoices } from './snooze';
 import { ScheduledList } from './Scheduled';
 import { t } from '../i18n';
 import { appName } from '../brand';
+import { labelList, labelQuery } from '../labels';
+import { LabelMenu } from './LabelMenu';
 
 export const SCHEDULED = '__scheduled';
 
@@ -131,6 +133,12 @@ export function MailView({ route, acct }: { route: Route; acct: string }) {
       patch(uids, { flagged });
       try { await api.flags(acct, itemFolder(uids[0]), uids, { flagged }); } catch (e) { toast(errText(e)); loadList(true); }
     },
+    label: async (uids: number[], id: string, on: boolean) => {
+      setList((l) => (l ? { ...l, items: l.items.map((i) => (uids.includes(i.uid)
+        ? { ...i, labels: on ? [...new Set([...(i.labels || []), id])] : (i.labels || []).filter((x) => x !== id) } : i)) } : l));
+      try { await api.flags(acct, itemFolder(uids[0]), uids, on ? { addLabels: [id] } : { removeLabels: [id] }); }
+      catch (e) { toast(errText(e)); loadList(true); }
+    },
     move: async (uids: number[], dest: { to?: string; role?: 'archive' | 'junk' | 'inbox' }, done: string) => {
       const from = itemFolder(uids[0]);
       drop(uids);
@@ -174,7 +182,7 @@ export function MailView({ route, acct }: { route: Route; acct: string }) {
 
   return (
     <>
-      <FolderNav acct={acct} folders={folders} current={q ? '' : folder} />
+      <FolderNav acct={acct} folders={folders} current={q ? '' : folder} q={q} />
       <main id="main" class={cx('main mail', pane ? 'with-pane' : 'no-pane', open && 'reading')}>
         <div class="list-col" aria-label={t("Messages")}>
           <h1 class="sr-only">{q ? 'Search results' : curFolder?.label || folder}</h1>
@@ -212,6 +220,8 @@ export function MailView({ route, acct }: { route: Route; acct: string }) {
                 <Menu label={t("Snooze")} icon="snooze">
                   {snoozeChoices().map((c) => <MenuItem key={c.label} onClick={() => act.snooze(sel, c.until, c.when)}>{t(c.label)}<span class="muted">{c.when}</span></MenuItem>)}
                 </Menu>
+                <LabelMenu labels={labelList(settings)} has={(id) => selItems.length > 0 && selItems.every((i) => (i.labels || []).includes(id))}
+                  onToggle={(id, on) => act.label(sel, id, on)} />
                 <Menu label={t("Move to")} icon="folder">
                   {(folders || []).filter((f) => f.name !== folder && f.role !== 'drafts' && f.role !== 'scheduled' && f.role !== 'snoozed').map((f) => (
                     <MenuItem key={f.name} onClick={() => act.move(sel, { to: f.name }, 'Moved to {to}')}><Icon name={folderIcon(f.role)} />{f.role ? t(f.label) : f.label}</MenuItem>
@@ -261,7 +271,7 @@ export function MailView({ route, acct }: { route: Route; acct: string }) {
           <section class="read-col" aria-label={t("Reading pane")}>
             {open ? (
               <Reader key={open.folder + ':' + open.uid} acct={acct} sel={open} folders={folders || []} onClose={() => setOpen(null)}
-                onMoved={(uids) => drop(uids)} act={act} />
+                onMoved={(uids) => drop(uids)} act={act} labels={items.find((i) => i.uid === open.uid)?.labels} />
             ) : (
               <div class="empty"><Icon name="mail" size={40} /><p class="muted">{t("Select a message to read it")}</p></div>
             )}
@@ -275,6 +285,7 @@ export function MailView({ route, acct }: { route: Route; acct: string }) {
 export type Actions = {
   seen: (uids: number[], seen: boolean) => Promise<void>;
   flag: (uids: number[], flagged: boolean) => Promise<void>;
+  label: (uids: number[], id: string, on: boolean) => Promise<void>;
   move: (uids: number[], dest: { to?: string; role?: 'archive' | 'junk' | 'inbox' }, done: string) => Promise<void>;
   del: (uids: number[]) => Promise<void>;
   snooze: (uids: number[], until: number, label: string) => Promise<void>;
@@ -283,7 +294,9 @@ export type Actions = {
 const errText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong');
 const labelOf = (fs: Folder[] | null, name: string) => fs?.find((f) => f.name === name)?.label || name;
 
-function FolderNav({ acct, folders, current }: { acct: string; folders: Folder[] | null; current: string }) {
+function FolderNav({ acct, folders, current, q }: { acct: string; folders: Folder[] | null; current: string; q: string }) {
+  const { settings } = useApp();
+  const labels = labelList(settings);
   const { me } = useApp();
   const order = ['inbox', 'drafts', 'scheduled', 'snoozed', 'sent', 'archive', 'junk', 'trash'];
   const sorted = useMemo(() => {
@@ -315,6 +328,16 @@ function FolderNav({ acct, folders, current }: { acct: string; folders: Folder[]
         {(sched > 0 || current === SCHEDULED) && <FolderLink acct={acct} f={{ name: SCHEDULED, label: 'Scheduled', depth: 0, role: 'scheduled', total: sched, unread: 0 }} on={current === SCHEDULED} />}
         {shared.length > 0 && <div class="folder-group">{t("Shared with you")}</div>}
         {shared.map((f) => <FolderLink key={f.name} acct={acct} f={f} on={f.name === current} />)}
+        <div class="folder-group">{t("Labels")}</div>
+        {labels.map((l) => {
+          const on = q === labelQuery(l);
+          return (
+            <a key={l.id} class={cx('folder', on && 'on')} href={href({ view: 'mail', acct, q: labelQuery(l) })} aria-current={on ? 'page' : undefined}>
+              <span class="label-dot" style={{ background: l.color }} aria-hidden="true" /><span class="f-l">{l.name}</span>
+            </a>
+          );
+        })}
+        <a class="folder add-acct" href="#/settings/labels"><Icon name="plus" /><span class="f-l">{labels.length ? t("Manage labels") : t("New label")}</span></a>
         {other.map((a) => (
           <a key={a.email} class="folder other-acct" href={href({ view: 'mail', acct: a.email })}><Icon name="user" /><span class="f-l">{a.email}</span></a>
         ))}

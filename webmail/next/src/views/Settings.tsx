@@ -10,9 +10,10 @@ import { avatarColor, cx, initials } from '../util';
 import { Editor, type EditorHandle } from './Editor';
 import { notifyState, setNotifications } from '../push';
 import { LANGS, locale, setLang, t } from '../i18n';
+import { LABEL_COLORS, labelList, newLabel, type Label } from '../labels';
 
 const SECTIONS: [string, string][] = [
-  ['accounts', 'Accounts'], ['signatures', 'Signatures'], ['writing', 'Writing'], ['autoreply', 'Automatic replies'], ['rules', 'Rules'],
+  ['accounts', 'Accounts'], ['signatures', 'Signatures'], ['writing', 'Writing'], ['autoreply', 'Automatic replies'], ['rules', 'Rules'], ['labels', 'Labels'],
   ['junk', 'Junk email'], ['quarantine', 'Quarantine'], ['appearance', 'Appearance'], ['notifications', 'Notifications'], ['phones', 'Phones & other apps'],
   ['twostep', 'Two-step sign-in'], ['apppasswords', 'App passwords'], ['certificate', 'Email certificate'],
 ];
@@ -40,6 +41,7 @@ export function SettingsDialog({ section, back }: { section: string; back: strin
             {cur === 'writing' && <Writing />}
             {cur === 'autoreply' && <SieveSection kind="autoreply" />}
             {cur === 'rules' && <SieveSection kind="rules" />}
+            {cur === 'labels' && <Labels />}
             {cur === 'junk' && <SieveSection kind="junk" />}
             {cur === 'appearance' && <Appearance />}
             {cur === 'notifications' && <Notifications />}
@@ -199,7 +201,12 @@ function SieveSection({ kind }: { kind: 'autoreply' | 'rules' | 'junk' }) {
   if (!st) return <div class="reader-skel"><i class="w60" /><i /><i class="w80" /></div>;
   if (kind === 'autoreply') return <AutoReplyForm pick={pick} ar={st.autoreply} busy={busy} onSave={(ar) => save({ autoreply: ar }, ar.on ? t('Automatic replies are on') : t('Automatic replies are off'))} />;
   if (kind === 'junk') return <Blocked pick={pick} list={st.blocked} busy={busy} onSave={(b, m) => save({ blocked: b }, m)} />;
-  return <Rules pick={pick} rules={st.rules} folders={folders} busy={busy} onSave={(r, m) => save({ rules: r }, m)} />;
+  const apply = async (r: Rule) => {
+    setBusy(true);
+    try { const res = await api.applyRule(acct, r.id); toast(res.count ? t('Rule applied to {n} messages in the Inbox', { n: res.count }) : t('No messages in the Inbox match this rule')); }
+    catch (e) { toast(err(e)); } finally { setBusy(false); }
+  };
+  return <Rules pick={pick} rules={st.rules} folders={folders} busy={busy} onSave={(r, m) => save({ rules: r }, m)} onApply={apply} />;
 }
 
 function AutoReplyForm({ pick, ar, busy, onSave }: { pick: any; ar: Partial<AutoReply>; busy: boolean; onSave: (a: AutoReply) => void }) {
@@ -241,9 +248,11 @@ function Blocked({ pick, list, busy, onSave }: { pick: any; list: string[]; busy
 }
 
 const newRule = (): Rule => ({ id: Math.random().toString(36).slice(2, 10), name: '', on: true, match: 'any', stop: true,
-  conditions: { from: [], to: [], subject: [], body: [], attachment: false }, actions: { moveTo: null, markRead: false, flag: false, forwardTo: [], delete: false } });
+  conditions: { from: [], to: [], subject: [], body: [], attachment: false }, actions: { moveTo: null, markRead: false, flag: false, forwardTo: [], delete: false, labels: [] } });
 
-function Rules({ pick, rules, folders, busy, onSave }: { pick: any; rules: Rule[]; folders: Folder[]; busy: boolean; onSave: (r: Rule[], msg: string) => Promise<boolean | undefined> }) {
+function Rules({ pick, rules, folders, busy, onSave, onApply }: { pick: any; rules: Rule[]; folders: Folder[]; busy: boolean; onSave: (r: Rule[], msg: string) => Promise<boolean | undefined>; onApply: (r: Rule) => Promise<void> }) {
+  const { settings } = useApp();
+  const labels = labelList(settings);
   const [edit, setEdit] = useState<Rule | null>(() => {
     // "Create rule…" on a message
     const pre = sessionStorage.getItem('gc-rule-prefill');
@@ -255,13 +264,19 @@ function Rules({ pick, rules, folders, busy, onSave }: { pick: any; rules: Rule[
     r.conditions.from = [from];
     return r;
   });
-  if (edit) return <RuleForm rule={edit} folders={folders} busy={busy} onCancel={() => setEdit(null)}
-    onSave={async (r) => { const exists = rules.some((x) => x.id === r.id); if (await onSave(exists ? rules.map((x) => (x.id === r.id ? r : x)) : [...rules, r], 'Rule saved')) setEdit(null); }} />;
+  if (edit) return <RuleForm rule={edit} folders={folders} labels={labels} busy={busy} onCancel={() => setEdit(null)}
+    onSave={async (r, now) => {
+      const exists = rules.some((x) => x.id === r.id);
+      if (!(await onSave(exists ? rules.map((x) => (x.id === r.id ? r : x)) : [...rules, r], 'Rule saved'))) return;
+      setEdit(null);
+      if (now) await onApply(r);
+    }} />;
   const summary = (r: Rule) => {
     const c = r.conditions, a = r.actions;
     const when = [c.from.length && 'from ' + c.from.join(', '), c.to.length && 'to ' + c.to.join(', '), c.subject.length && 'subject has ' + c.subject.join(', '),
       c.body.length && 'text has ' + c.body.join(', '), c.attachment && 'has attachments'].filter(Boolean).join(r.match === 'all' ? ' and ' : ' or ');
     const then = [a.moveTo && 'move to ' + (folders.find((f) => f.name === a.moveTo)?.label || a.moveTo), a.markRead && 'mark as read', a.flag && 'star',
+      (a.labels || []).length && 'label ' + (a.labels || []).map((id) => labels.find((l) => l.id === id)?.name || '?').join(', '),
       a.forwardTo.length && 'forward to ' + a.forwardTo.join(', '), a.delete && 'delete'].filter(Boolean).join(', ');
     return `If ${when}: ${then}`;
   };
@@ -276,6 +291,8 @@ function Rules({ pick, rules, folders, busy, onSave }: { pick: any; rules: Rule[
               onChange={(e) => onSave(rules.map((x) => (x.id === r.id ? { ...x, on: (e.target as HTMLInputElement).checked } : x)), (e.target as HTMLInputElement).checked ? t('Rule on') : t('Rule off'))} />
             <div class="grow"><strong>{r.name || 'Rule'}</strong><div class="muted sm">{summary(r)}</div></div>
             <button class="icon-btn sm" aria-label={t("Move up")} disabled={i === 0 || busy} onClick={() => { const n = [...rules]; [n[i - 1], n[i]] = [n[i], n[i - 1]]; onSave(n, 'Order saved'); }}><Icon name="chevronDown" size={16} class="flip" /></button>
+            <button class="icon-btn sm" title={t("Run on the Inbox now")} aria-label={t("Run on the Inbox now")} disabled={busy || !r.on}
+              onClick={() => confirm(t('Run “{name}” on the messages already in your Inbox? Forwarding is not done for old mail.', { name: r.name || 'Rule' })) && onApply(r)}><Icon name="play" size={16} /></button>
             <button class="icon-btn sm" aria-label={t("Edit")} onClick={() => setEdit(r)}><Icon name="pencil" size={16} /></button>
             <button class="icon-btn sm" aria-label={t("Delete")} disabled={busy} onClick={() => confirm('Delete the rule “' + (r.name || 'Rule') + '”?') && onSave(rules.filter((x) => x.id !== r.id), 'Rule deleted')}><Icon name="trash" size={16} /></button>
           </li>
@@ -294,8 +311,10 @@ function ListInput({ label, value, onChange, placeholder }: { label: string; val
   );
 }
 
-function RuleForm({ rule, folders, busy, onSave, onCancel }: { rule: Rule; folders: Folder[]; busy: boolean; onSave: (r: Rule) => void; onCancel: () => void }) {
+function RuleForm({ rule, folders, labels, busy, onSave, onCancel }: { rule: Rule; folders: Folder[]; labels: Label[]; busy: boolean; onSave: (r: Rule, now: boolean) => void; onCancel: () => void }) {
   const [r, setR] = useState<Rule>(JSON.parse(JSON.stringify(rule)));
+  const [now, setNow] = useState(false);
+  const lab = r.actions.labels || [];
   const c = (p: Partial<Rule['conditions']>) => setR({ ...r, conditions: { ...r.conditions, ...p } });
   const a = (p: Partial<Rule['actions']>) => setR({ ...r, actions: { ...r.actions, ...p } });
   return (
@@ -315,11 +334,59 @@ function RuleForm({ rule, folders, busy, onSave, onCancel }: { rule: Rule; folde
           <option value="">{t("(don't move)")}</option>{folders.filter((f) => f.role !== 'drafts' && !f.shared).map((f) => <option value={f.name} key={f.name}>{f.label}</option>)}</select></label>
         <label class="check"><input type="checkbox" checked={r.actions.markRead} onChange={(e) => a({ markRead: (e.target as HTMLInputElement).checked })} /><span>{t("Mark as read")}</span></label>
         <label class="check"><input type="checkbox" checked={r.actions.flag} onChange={(e) => a({ flag: (e.target as HTMLInputElement).checked })} /><span>{t("Star it")}</span></label>
+        <div class="field"><span>{t("Add labels")}</span>
+          {labels.length === 0 ? <p class="muted sm">{t("You have no labels yet.")} <a href="#/settings/labels">{t("Make one")}</a></p> : (
+            <div class="opts">{labels.map((l) => (
+              <label key={l.id} class={cx('opt', lab.includes(l.id) && 'on')}><input type="checkbox" checked={lab.includes(l.id)}
+                onChange={(e) => a({ labels: (e.target as HTMLInputElement).checked ? [...lab, l.id] : lab.filter((x) => x !== l.id) })} />
+                <span class="label-dot" style={{ background: l.color }} aria-hidden="true" />{l.name}</label>))}
+            </div>)}
+        </div>
         <ListInput label={t("Forward a copy to")} placeholder={t("someone@example.com")} value={r.actions.forwardTo} onChange={(v) => a({ forwardTo: v })} />
         <label class="check"><input type="checkbox" checked={r.actions.delete} onChange={(e) => a({ delete: (e.target as HTMLInputElement).checked })} /><span>{t("Delete it")}</span></label>
         <label class="check"><input type="checkbox" checked={r.stop} onChange={(e) => setR({ ...r, stop: (e.target as HTMLInputElement).checked })} /><span>{t("Stop checking later rules")}</span></label>
       </div>
-      <div class="ev-actions"><button class="btn primary" disabled={busy} onClick={() => onSave(r)}>{t("Save rule")}</button><button class="btn outline" onClick={onCancel}>{t("Cancel")}</button></div>
+      <label class="check"><input type="checkbox" checked={now} onChange={(e) => setNow((e.target as HTMLInputElement).checked)} /><span>{t("Also run it now on the messages already in my Inbox (forwarding is not done for old mail)")}</span></label>
+      <div class="ev-actions"><button class="btn primary" disabled={busy} onClick={() => onSave(r, now)}>{t("Save rule")}</button><button class="btn outline" onClick={onCancel}>{t("Cancel")}</button></div>
+    </Section>
+  );
+}
+
+// ── labels ──
+function Labels() {
+  const { settings, setSetting, toast } = useApp();
+  const labels = labelList(settings);
+  const [name, setName] = useState('');
+  const save = (next: Label[]) => setSetting('labels', next);
+  const add = (e: Event) => {
+    e.preventDefault();
+    const n = name.trim();
+    if (!n) return;
+    if (labels.some((l) => l.name.toLowerCase() === n.toLowerCase())) { toast(t('You already have that label')); return; }
+    save([...labels, newLabel(n, labels)]); setName(''); toast(t('Label added'));
+  };
+  return (
+    <Section title={t("Labels")} intro={t("Labels sort mail without moving it: a message can have several. Pick a label in the side bar to see every message that has it, or search label:name. Rules can add labels to new mail.")}>
+      {labels.length === 0 && <p class="muted">{t("No labels yet.")}</p>}
+      <ul class="plain-list labels-edit">
+        {labels.map((l) => (
+          <li key={l.id}>
+            <span class="label-swatches" role="radiogroup" aria-label={t('Colour of {name}', { name: l.name })}>
+              {LABEL_COLORS.map((c) => <button key={c} role="radio" aria-checked={l.color === c} aria-label={c} class={cx('swatch', l.color === c && 'on')} style={{ background: c }}
+                onClick={() => save(labels.map((x) => (x.id === l.id ? { ...x, color: c } : x)))} />)}
+            </span>
+            <input class="grow" aria-label={t("Label name")} value={l.name} maxLength={40}
+              onChange={(e) => { const v = (e.target as HTMLInputElement).value.trim(); if (v) save(labels.map((x) => (x.id === l.id ? { ...x, name: v } : x))); }} />
+            <button class="icon-btn sm" aria-label={t('Delete label {name}', { name: l.name })}
+              onClick={() => confirm(t('Delete the label “{name}”? Messages keep their folders; only the label goes.', { name: l.name })) && save(labels.filter((x) => x.id !== l.id))}><Icon name="trash" size={16} /></button>
+          </li>
+        ))}
+      </ul>
+      <form class="row-form" onSubmit={add}>
+        <input placeholder={t("New label name")} value={name} maxLength={40} onInput={(e) => setName((e.target as HTMLInputElement).value)} />
+        <button class="btn primary" type="submit" disabled={!name.trim()}><Icon name="plus" size={18} />{t("Add label")}</button>
+      </form>
+      <p class="muted sm">{t("Search tips: from: to: subject: label: has:attachment is:unread is:starred before:2026-01-31 after:2026-01-01")}</p>
     </Section>
   );
 }

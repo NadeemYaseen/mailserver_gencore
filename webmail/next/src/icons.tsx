@@ -56,6 +56,8 @@ const P: Record<string, string> = {
   block: 'M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17zM6 6l12 12',
   alert: 'M12 4 2.8 19.5h18.4zM12 10v4M12 17h.01',
   check: 'M5 12.5l4.5 4.5L19 7.5',
+  blank: '',
+  play: 'M8 5.5v13l10-6.5z',
   download: 'M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14',
   unread: 'M3.5 6.5h12M3.5 6.5v11h17v-6M4 7l8 6 3-2.2M19 8.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
 };
@@ -64,7 +66,7 @@ export type IconName = keyof typeof P;
 
 export function Icon({ name, size = 20, class: cls, title }: { name: IconName | string; size?: number; class?: string; title?: string }): JSX.Element {
   const filled = name === 'star-fill';
-  const d = P[filled ? 'star' : name] ?? P.dot;
+  const d = P[filled ? 'star' : name] ?? P.dot;  // 'blank' is an empty spacer (menus with ticks)
   return (
     <svg class={'ic ic-' + name + (cls ? ' ' + cls : '')} width={size} height={size} viewBox="0 0 24 24" fill={filled ? 'currentColor' : 'none'}
       stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden={title ? undefined : 'true'}

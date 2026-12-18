@@ -14,7 +14,7 @@ ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
 logo = open(os.path.join(ROOT, "logo.svg")).read()
 inner = re.search(r"<svg[^>]*>(.*)</svg>", logo, re.S).group(1)
 inner = re.sub(r"<!--.*?-->", "", inner, flags=re.S)
-glyph = re.sub(r"<rect[^>]*/>", "", inner)                                   # the G and the flap, without the tile
+glyph = re.sub(r"<rect width=\"64\"[^>]*/>", "", inner)                      # the mark without the background tile
 
 def svg(body, bg="transparent", pad=0.0):
     s = 64 / (1 - 2 * pad)

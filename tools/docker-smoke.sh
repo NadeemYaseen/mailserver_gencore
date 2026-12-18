@@ -276,6 +276,71 @@ id=$(wj "https://$HOST/app/api/a/$USER1/app-passwords" | python3 -c 'import json
 wj -X DELETE "https://$HOST/app/api/a/$USER1/app-passwords/$id" >/dev/null
 imap_ok "$APW" && fail "a removed app password still works"
 echo "app passwords ok"
+# labels, search operators, rules on existing mail (W-11): IMAP keywords + a label setting, label: search, rule apply
+python3 - "$USER1" "$PASS" <<'EOF2' || fail "could not put test mail in the inbox"
+import imaplib, ssl, sys, time
+ctx = ssl.create_default_context(); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
+with imaplib.IMAP4_SSL("127.0.0.1", 993, ssl_context=ctx) as im:
+    im.login(sys.argv[1], sys.argv[2])
+    for frm, subj in (("billing@vendor.test", "Invoice 77"), ("shop@store.test", "Receipt 88")):
+        im.append("INBOX", None, imaplib.Time2Internaldate(time.time()),
+                  ("From: %s\r\nTo: %s\r\nSubject: %s\r\nMessage-ID: <%s@ci>\r\n\r\nhello\r\n" % (frm, sys.argv[1], subj, subj.replace(" ", ""))).encode())
+EOF2
+LBL=gc-0a1b2c3d
+# the label list is a user setting (PUT /settings takes the whole object: keep the rest)
+st=$(wj "https://$HOST/app/api/me" | python3 -c 'import json,sys; s=json.load(sys.stdin)["settings"]; s["labels"]=[{"id":"'$LBL'","name":"Paid bills","color":"#188038"}]; print(json.dumps({"settings":s}))')
+wj -X PUT -d "$st" -o /dev/null "https://$HOST/app/api/settings"
+uid_of() { wj "https://$HOST/app/api/a/$USER1/search?q=$(python3 -c 'import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1]))' "$1")" \
+  | python3 -c 'import json,sys; d=json.load(sys.stdin); print(" ".join(str(i["uid"]) for i in d["items"]))'; }
+U77=$(uid_of "subject:\"Invoice 77\"")
+[ -n "$U77" ] && [ "$(wc -w <<<"$U77")" = 1 ] || fail "search subject: found '$U77'"
+[ "$(uid_of 'from:billing@vendor.test')" = "$U77" ] || fail "search from: operator"
+[ -z "$(uid_of 'from:billing@vendor.test has:attachment')" ] || fail "search has:attachment matched a plain message"
+[ -z "$(uid_of 'from:billing@vendor.test before:2001-01-01')" ] || fail "search before: matched new mail"
+[ "$(uid_of 'from:billing@vendor.test after:2001-01-01 is:unread')" = "$U77" ] || fail "search after:/is:unread"
+[ "$(code -X POST -H 'X-ZM: 1' -H 'Content-Type: application/json' -b "$WJ" -d "{\"folder\":\"INBOX\",\"uids\":[$U77],\"addLabels\":[\"\\\\Deleted\"]}" "https://$HOST/app/api/a/$USER1/flags")" = 400 ] \
+  || fail "flags accepted a system flag as a label"
+wj -X POST -o /dev/null -d "{\"folder\":\"INBOX\",\"uids\":[$U77],\"addLabels\":[\"$LBL\"]}" "https://$HOST/app/api/a/$USER1/flags"
+r=$(wj "https://$HOST/app/api/a/$USER1/messages?folder=INBOX&threads=1")
+python3 -c 'import json,sys; d=json.loads(sys.argv[1]); it=[i for i in d["items"] if i["subject"]=="Invoice 77"][0]; sys.exit(0 if it.get("labels")==[sys.argv[2]] else 1)' "$r" "$LBL" \
+  || fail "the list does not show the label"
+[ "$(uid_of 'label:"Paid bills"')" = "$U77" ] || fail "search label:Name (by name) did not find the labelled message"
+[ -z "$(uid_of 'label:nosuchlabel')" ] || fail "an unknown label matched mail"
+# a rule that labels + marks read; compiled to Sieve keywords; "run now" on the Inbox labels the old Receipt mail
+r=$(wj -X PUT -d "{\"rules\":[{\"id\":\"ci-rule\",\"name\":\"Receipts\",\"on\":true,\"match\":\"any\",\"stop\":false,\"conditions\":{\"from\":[],\"to\":[],\"subject\":[\"Receipt\"],\"body\":[],\"attachment\":false},\"actions\":{\"moveTo\":null,\"markRead\":true,\"flag\":false,\"forwardTo\":[],\"delete\":false,\"labels\":[\"$LBL\",\"bogus\"]}}],\"autoreply\":{},\"blocked\":[]}" \
+  "https://$HOST/app/api/a/$USER1/sieve")
+grep -F "\"labels\": [\"$LBL\"]" >/dev/null <<<"$r" || grep -F "\"labels\":[\"$LBL\"]" >/dev/null <<<"$r" || fail "rule label action not kept (or bogus kept): ${r:0:300}"
+r=$(wj -X POST -d '{"id":"ci-rule"}' "https://$HOST/app/api/a/$USER1/sieve/apply")
+python3 -c 'import json,sys; sys.exit(0 if json.loads(sys.argv[1])["count"]>=1 else 1)' "$r" || fail "run rule now: $r"
+[ "$(code -X POST -H 'X-ZM: 1' -H 'Content-Type: application/json' -b "$WJ" -d '{"id":"nope"}' "https://$HOST/app/api/a/$USER1/sieve/apply")" = 404 ] || fail "apply of an unknown rule"
+[ "$(wc -w <<<"$(uid_of 'label:"Paid bills"')")" = 2 ] || fail "run rule now did not label the old Receipt message"
+[ -n "$(uid_of 'subject:"Receipt 88" is:read')" ] || fail "run rule now did not mark it read"
+# new mail through the rule gets the label on delivery (Sieve)
+python3 - "$USER1" "$PASS" <<'EOF2' || fail "could not send through submission"
+import smtplib, ssl, sys
+ctx = ssl.create_default_context(); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
+with smtplib.SMTP("127.0.0.1", 587, timeout=30) as s:
+    s.starttls(context=ctx); s.login(sys.argv[1], sys.argv[2])
+    s.sendmail(sys.argv[1], [sys.argv[1]], "From: %s\r\nTo: %s\r\nSubject: Receipt 99\r\n\r\nnew\r\n" % (sys.argv[1], sys.argv[1]))
+EOF2
+for _ in $(seq 1 30); do [ -n "$(uid_of 'subject:"Receipt 99"')" ] && break; sleep 1; done
+[ -n "$(uid_of 'subject:"Receipt 99" label:"Paid bills"')" ] || fail "a rule did not label new mail on delivery"
+# clean up: no rules, no labels, test messages gone
+wj -X PUT -o /dev/null -d '{"rules":[],"autoreply":{},"blocked":[]}' "https://$HOST/app/api/a/$USER1/sieve"
+st=$(wj "https://$HOST/app/api/me" | python3 -c 'import json,sys; s=json.load(sys.stdin)["settings"]; s.pop("labels",None); print(json.dumps({"settings":s}))')
+wj -X PUT -d "$st" -o /dev/null "https://$HOST/app/api/settings"
+python3 - "$USER1" "$PASS" <<'EOF2'
+import imaplib, ssl, sys
+ctx = ssl.create_default_context(); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
+with imaplib.IMAP4_SSL("127.0.0.1", 993, ssl_context=ctx) as im:
+    im.login(sys.argv[1], sys.argv[2]); im.select("INBOX")
+    for q in ('SUBJECT "Invoice 77"', 'SUBJECT "Receipt 88"', 'SUBJECT "Receipt 99"'):
+        typ, d = im.uid("SEARCH", None, q)
+        for u in d[0].split():
+            im.uid("STORE", u, "+FLAGS", r"(\Deleted)")
+    im.expunge()
+EOF2
+echo "labels, search operators and rules on existing mail ok"
 # two-step sign-in (M-04): turn on with a TOTP code, sign-in then needs a code (recovery codes work once), turn off
 r=$(wj -X POST "https://$HOST/app/api/a/$USER1/2fa/start")
 grep -F '<svg' >/dev/null <<<"$r" || fail "2FA setup has no QR code: ${r:0:200}"

@@ -39,6 +39,11 @@ const PAGES: { id: string; title: string; body: () => ComponentChildren }[] = [
   { id: 'rules', title: 'Rules & automatic replies', body: () => <>
     <p><strong>Rules</strong> (Settings › Rules) sort, star, forward or delete mail as it arrives. They run on the server, so they work when this app is closed.</p>
     <p>Quick start: on a message choose <strong>More › Create rule…</strong>.</p>
+    <p>A rule can also <strong>add labels</strong>. To run a rule on the mail already in your Inbox, press ▶ next to it (old mail is never forwarded).</p>
+  </> },
+  { id: 'labels', title: 'Labels & search', body: () => <>
+    <p><strong>Labels</strong> work like folders, but a message can have several and stays where it is. Use the label button on a message, or on several selected messages, and pick a label under <strong>Labels</strong> in the folder list to see them all. Settings › Labels renames, recolours or deletes them.</p>
+    <p><strong>Search</strong> looks in every folder and understands <code>from:</code> <code>to:</code> <code>subject:</code> <code>label:</code> <code>has:attachment</code> <code>is:unread</code> <code>is:starred</code> <code>before:2026-01-31</code> <code>after:2026-01-01</code>. Put words in quotes to keep them together, for example <code>label:"Paid bills"</code>.</p>
     <p><strong>Automatic replies</strong> (Settings › Automatic replies) answer mail while you are away, optionally only between two dates and with a different text for people outside the organisation.</p>
   </> },
   { id: 'calendar', title: 'Calendar & people', body: () => <>

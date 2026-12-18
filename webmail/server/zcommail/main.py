@@ -760,12 +760,28 @@ def get_folders(sa=Depends(account)):
     return res
 
 
+_LABEL_OP = re.compile(r'(?i)\blabel:(?:"([^"]*)"|(\S+))')
+
+
+def _with_label_ids(q, s):
+    """label:Name (or label:"Two words") in the search box -> label:<keyword> from the user's label list."""
+    if "label:" not in (q or "").lower():
+        return q
+    by_name = {}
+    for lb in (auth.get_settings(s.primary).get("labels") or []):
+        if isinstance(lb, dict) and imap.LABEL_RE.match(str(lb.get("id") or "")):
+            by_name[str(lb.get("name") or "").strip().lower()] = lb["id"]
+            by_name[lb["id"]] = lb["id"]
+    return _LABEL_OP.sub(lambda m: "label:" + by_name.get((m.group(1) if m.group(1) is not None else m.group(2)).strip().lower(), "none"), q)
+
+
 @app.get(API + "/a/{acct}/messages")
 def get_messages(folder: str = "INBOX", page: int = 0, filter: str = "all", tab: str = "all", q: str = "", threads: int = 0, sa=Depends(account)):
     s, acct = sa
     if filter not in ("all", "unread", "flagged", "attach") or tab not in ("all", "focused", "other") or not 0 <= page < 10000:
         raise HTTPException(400, "Bad list parameters")
     with imap.use(s, acct) as c:
+        q = _with_label_ids(q, s)
         res = mail_errors(lambda: imap.messages(c, folder, page, filter, tab, q, bool(threads)))
     if folder == imap.SNOOZED and res.get("items"):
         rows = db.q("SELECT uid, msgid, until_ts FROM snoozed WHERE acct=%s", (acct,))
@@ -846,6 +862,7 @@ def search_all(q: str, page: int = 0, filter: str = "all", sa=Depends(account)):
     q = q.strip()
     if not q or filter not in ("all", "unread", "flagged", "attach") or not 0 <= page < 10000:
         raise HTTPException(400, "Bad search")
+    q = _with_label_ids(q, s)
     with imap.use(s, acct) as c:
         return mail_errors(lambda: imap.search_all(c, (s.id, acct, q, filter), q, filter, page))
 
@@ -908,13 +925,17 @@ class FlagsIn(BaseModel):
     uids: List[int]
     seen: Optional[bool] = None
     flagged: Optional[bool] = None
+    addLabels: List[str] = []
+    removeLabels: List[str] = []
 
 
 @app.post(API + "/a/{acct}/flags")
 def post_flags(body: FlagsIn, sa=Depends(account)):
     s, acct = sa
+    if any(not imap.LABEL_RE.match(k) for k in body.addLabels + body.removeLabels):
+        raise HTTPException(400, "Not a label")
     with imap.use(s, acct) as c:
-        mail_errors(lambda: imap.set_flags(c, body.folder, body.uids, body.seen, body.flagged))
+        mail_errors(lambda: imap.set_flags(c, body.folder, body.uids, body.seen, body.flagged, body.addLabels, body.removeLabels))
     return {"ok": True}
 
 
@@ -1320,6 +1341,24 @@ def put_sieve(body: dict, request: Request, sa=Depends(account)):
     auth.log("rules-saved", acct, client_ip(request),
              "rules=%d autoreply=%s blocked=%d forward=%s" % (len(res["rules"]), res["autoreply"].get("on"), len(res["blocked"]), ",".join(fwd) or "-"))
     return res
+
+
+@app.post(API + "/a/{acct}/sieve/apply")
+def apply_rule(body: dict, request: Request, sa=Depends(account)):
+    """Run one saved rule on the mail already in the Inbox (newest 2000). Forwarding is never done for old mail."""
+    s, acct = sa
+    rid = str(body.get("id") or "")
+    try:
+        rules = sieve.load(acct, s.password(acct)).get("rules") or []
+    except (sieve.SieveError, OSError) as e:
+        raise HTTPException(502, "Could not read the rules: %s" % str(e)[:200])
+    rule = next((r for r in rules if r.get("id") == rid), None)
+    if not rule:
+        raise HTTPException(404, "Save the rule first")
+    with imap.use(s, acct) as c:
+        n = mail_errors(lambda: imap.apply_rule(c, rule))
+    auth.log("rule-applied", acct, client_ip(request), "rule=%s messages=%d" % (rule.get("name", "")[:60], n))
+    return {"ok": True, "count": n}
 
 
 # ── send later ──────────────────────────────────────────────────────
