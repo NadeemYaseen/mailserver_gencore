@@ -123,6 +123,7 @@ if [ "${SMOKE_CLAMAV:-0}" != 1 ]; then   # switched-off virus scanning: listed a
 fi
 p=$("${PA[@]}" "https://$HOST/admin/dashboard.php")
 grep -q '<span class="chip"><span class="dot ">' <<<"$p" || fail "dashboard shows no service chips"
+grep -q '</span>Webmail</span>' <<<"$p" && ! grep -qE 'zcom-mail|php8\.4-fpm|redis-server' <<<"$p" || fail "dashboard shows process names instead of what the services do"
 grep -q "$DOMAIN Admin" <<<"$p" || fail "panel is not named after $DOMAIN"
 grep -q 'Powered by GenCore Mail' <<<"$p" || fail "super admin footer"
 [ "${SMOKE_CLAMAV:-0}" = 1 ] || grep -q 'Virus scanning · off' <<<"$p" || fail "dashboard does not show virus scanning as off"

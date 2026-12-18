@@ -129,7 +129,7 @@ function rpt_build(string $mode = 'week'): array {
 
     // overall status line
     $issues = [];
-    if ($down) $issues[] = 'service down: ' . implode(', ', $down);
+    if ($down) $issues[] = 'service down: ' . svc_labels($down);
     if ($listed) $issues[] = 'server IP blacklisted (' . implode(', ', $listed) . ')';
     if ($cert && $cert['days'] < 21) $issues[] = 'TLS certificate expires in ' . $cert['days'] . ' days';
     if ($disk && $disk['used'] / max(1, $disk['total']) > .85) $issues[] = 'disk ' . round($disk['used'] / $disk['total'] * 100) . '% full';

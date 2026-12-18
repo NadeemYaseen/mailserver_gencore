@@ -47,7 +47,7 @@ $top = array_slice($mbs, 0, 6);
 // attention items
 $att = [];
 $down = array_keys(array_filter($H['services'] ?? [], fn($s) => $s !== 'active'));
-if ($down) $att[] = ['b', 'Service down: ' . implode(', ', $down), 'Mail may not be flowing. Check the server.', null];
+if ($down) $att[] = ['b', 'Service down: ' . svc_labels($down), 'Mail may not be flowing. Check the server.', null];
 if (!$health || time() - $health['ts'] > 600) $att[] = ['w', 'Health data is stale', 'The background job last ran ' . ago2($health['ts'] ?? 0) . '.', null];
 foreach ($H['certs'] ?? [] as $c) if ($c['days'] < 21) $att[] = [$c['days'] < 7 ? 'b' : 'w', 'TLS certificate expires in ' . $c['days'] . ' days', basename(dirname($c['path'])), null];
 if (($dnsbl['listed'] ?? []) !== []) $att[] = ['b', 'Server IP is blacklisted', implode(', ', $dnsbl['listed']), null];
@@ -74,8 +74,8 @@ layout_start('Dashboard', 'dashboard', ['crumbs' => [['Overview', null]],
     'actions' => '<span class="note">Updated ' . h(ago2($health['ts'] ?? 0)) . ($idx ? ' · index ' . h($idx['v']['secs'] ?? '') . ' s' : '') . '</span>']);
 ?>
 <div class="card" style="padding:12px 16px"><div class="strip">
-  <?php foreach ($svcs as $s => $v): ?><span class="chip"><span class="dot <?= $v === 'active' ? '' : 'b' ?>"></span><?= h(preg_replace('/(-daemon|8\.4-fpm)$/', '', $s)) ?></span><?php endforeach; ?>
-  <?php foreach ($H['off'] ?? [] as $s): $vs = $s === 'clamav-daemon'; ?><span class="chip" style="opacity:.75" title="<?= $vs ? 'Virus scanning is switched off. On the server: ./gencore clamav on (needs about 1.5 GB more RAM)' : 'Switched off' ?>"><span class="dot" style="background:var(--muted,#9aa0a6)"></span><?= $vs ? 'Virus scanning · off' : h($s) . ' · off' ?></span><?php endforeach; ?>
+  <?php foreach ($svcs as $s => $v): ?><span class="chip"><span class="dot <?= $v === 'active' ? '' : 'b' ?>"></span><?= h(svc_label($s)) ?></span><?php endforeach; ?>
+  <?php foreach ($H['off'] ?? [] as $s): $vs = $s === 'clamav-daemon'; ?><span class="chip" style="opacity:.75" title="<?= $vs ? 'Virus scanning is switched off. On the server: ./gencore clamav on (needs about 1.5 GB more RAM)' : 'Switched off' ?>"><span class="dot" style="background:var(--muted,#9aa0a6)"></span><?= h(svc_label($s)) ?> · off</span><?php endforeach; ?>
   <?php if ($cert): ?><span class="chip"><span class="dot <?= $cert['days'] < 7 ? 'b' : ($cert['days'] < 21 ? 'w' : '') ?>"></span>TLS cert · <?= (int)$cert['days'] ?> days</span><?php endif; ?>
   <?php if ($disk): $dp = $disk['used'] / max(1, $disk['total']); ?><span class="chip"><span class="dot <?= $dp > .9 ? 'b' : ($dp > .8 ? 'w' : '') ?>"></span>Disk <?= fmt_size((int)$disk['used']) ?> / <?= fmt_size((int)$disk['total']) ?></span><?php endif; ?>
   <?php if ($dnsbl): ?><a class="chip" href="security-center.php"><span class="dot <?= $dnsbl['listed'] ? 'b' : '' ?>"></span>Blacklists <?= count($dnsbl['listed']) ?> of <?= (int)$dnsbl['checked'] ?></a><?php endif; ?>

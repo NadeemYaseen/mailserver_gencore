@@ -184,7 +184,7 @@ function layout_start(string $title, string $active_page = '', array $opt = []):
           <div class="results" id="gres" hidden></div>
         </div>
         <div class="navbar-nav flex-row order-md-last ms-3 align-items-center gap-2">
-          <?php if ($GA): ?><a class="health" href="dashboard.php" title="<?= $stale ? 'Health data is older than 10 minutes' : ($down ? 'Down: ' . h(implode(', ', $down)) : 'All services running') ?>">
+          <?php if ($GA): ?><a class="health" href="dashboard.php" title="<?= $stale ? 'Health data is older than 10 minutes' : ($down ? 'Down: ' . h(svc_labels($down)) : 'All services running') ?>">
             <span class="status-dot <?= $down ? 'status-red' : ($stale ? 'status-yellow' : 'status-green') ?> status-dot-animated"></span><span class="ht"><?= $down ? count($down) . ' service(s) down' : ($stale ? 'Health data stale' : count($svc) . ' services running') ?></span></a>
           <a class="btn btn-icon btn-ghost-secondary position-relative" href="alerts.php" aria-label="Alerts"><?= p2_icon('bell') ?><?php if ($hi): ?><span class="badge bg-red badge-notification badge-blink"></span><?php endif; ?></a>
           <?php else: ?><span class="note">Domain admin</span><?php endif; ?>

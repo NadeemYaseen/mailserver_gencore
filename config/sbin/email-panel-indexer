@@ -421,9 +421,11 @@ def metrics(cur):
                         (int(NOW), ("health:" + key)[:190], sev, title[:255], body))
             alerted[key] = int(NOW)
 
+    label = {"rspamd": "Spam filter", "redis-server": "Redis", "clamav-daemon": "Virus scanning", "mariadb": "Database",
+             "nginx": "Web server", "php8.4-fpm": "Admin panel", "zcom-mail": "Webmail"}
     for s, v in state.items():
         if v != "active":
-            alert("svc:" + s, "high", "Service down: %s" % s, "systemctl is-active %s = %s on %s" % (s, v, SITE["HOSTNAME"]), 1800)
+            alert("svc:" + s, "high", "Service down: %s" % label.get(s, s.capitalize()), "systemctl is-active %s = %s on %s" % (s, v, SITE["HOSTNAME"]), 1800)
     pct = du.used / du.total if du.total else 0
     if pct > 0.85:
         alert("disk", "high" if pct > 0.95 else "medium", "Mail disk %d%% full" % round(pct * 100),

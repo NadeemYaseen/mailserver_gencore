@@ -71,6 +71,15 @@ function can_domain(string $d): bool { $s = panel_scope(); return $s === null ||
 // Three roles: SUPER ADMIN = iRedMail global-admin mailbox (isglobaladmin = 1, set on the server only; manages the
 // panel admins), ADMIN = panel admin account with domain 'ALL' (everything else), DOMAIN ADMIN = listed domains only.
 /** Is $u (default: the signed-in admin) a super admin? With $u given, an inactive super-admin mailbox counts too. */
+/** What a service does, for people (the health data uses the process names; zcom-mail is the webmail's legacy name). */
+function svc_label(string $s): string {
+    static $l = ['postfix' => 'Postfix', 'dovecot' => 'Dovecot', 'rspamd' => 'Spam filter', 'redis-server' => 'Redis',
+        'clamav-daemon' => 'Virus scanning', 'fail2ban' => 'Fail2ban', 'mariadb' => 'Database', 'nginx' => 'Web server',
+        'php8.4-fpm' => 'Admin panel', 'zcom-mail' => 'Webmail'];
+    return $l[$s] ?? $s;
+}
+function svc_labels(array $names): string { return implode(', ', array_map('svc_label', $names)); }
+
 function is_super_admin(?string $u = null): bool {
     static $c = [];
     $self = $u === null; $u = strtolower($self ? current_user() : $u);
