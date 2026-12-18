@@ -4,6 +4,14 @@ All notable changes to GenCore Mail. Format: [Keep a Changelog](https://keepacha
 Release with `tools/release.sh <version>` (it reads the section for that version below).
 
 ## [Unreleased]
+
+## [0.2.1] - 2026-12-18
+One webmail for everyone, and a cleaner package.
+
+**Install or update:** download `gencore-mail-0.2.1.tar.gz` below, check it with `sha256sum -c gencore-mail-0.2.1.tar.gz.sha256`,
+extract it on the server and run `sudo ./gencore install` (new server) or `sudo ./gencore update` (it takes over the
+settings, backup passphrase and backups of the running install).
+
 ### Changed
 - One webmail, at `/app/`: the new GenCore Mail webmail (labels, search operators, rules, S/MIME and the rest) is now
   the only one. The previous compiled webmail is removed. Old `/app-next/` links and installed apps go to `/app/`, and
