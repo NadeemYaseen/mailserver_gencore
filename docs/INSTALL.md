@@ -72,6 +72,7 @@ For a private repository, `docker login ghcr.io` first.
 | `./gencore restore FILE` | replaces everything with the backup (checks the archive and passphrase first) |
 | `./gencore dns` / `setup` | the DNS records / the setup wizard link |
 | `./gencore set-domain DOMAIN [--hostname HOST]` | change the mail domain (before the first mailbox) or the server name |
+| `./gencore clamav [on\|off\|status]` | virus scanning (ClamAV, about 1.5 GB more RAM). `install` switches it on with 3.5 GB RAM or more; choose with `--clamav yes\|no`. When off, the dashboard shows *Virus scanning · off* |
 | `./gencore admin-allow [add\|remove NET... \| reset]` | who may open the admin panel; use it when you are locked out (below) |
 | `./gencore uninstall [--keep-backups]` | remove everything, see below |
 

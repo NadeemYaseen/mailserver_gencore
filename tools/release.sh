@@ -15,7 +15,14 @@ NOTES=$(awk -v v="$V" '$0 ~ "^## \\[" v "\\]" {on=1; next} /^## \[/ {on=0} on' C
 tools/lint.sh >/dev/null || { echo "lint failed (run tools/lint.sh)" >&2; exit 1; }
 [ -x tools/leak-check.sh ] && tools/leak-check.sh >/dev/null
 echo "$V" > VERSION
-git commit -qm "Release $V" VERSION
+sed -i "0,/\"version\": \"[^\"]*\"/s//\"version\": \"$V\"/" webmail/next/package.json
+python3 - "$V" <<'EOF2'
+import json, sys
+p = "webmail/next/package-lock.json"; d = json.load(open(p))
+d["version"] = sys.argv[1]; d["packages"][""]["version"] = sys.argv[1]
+open(p, "w").write(json.dumps(d, indent=2) + "\n")
+EOF2
+git commit -qm "Release $V" VERSION webmail/next/package.json webmail/next/package-lock.json
 git tag -a "v$V" -m "GenCore Mail $V"
 git push -q origin main "v$V"
 if [[ "$V" == *-* ]]; then pre=--prerelease; else pre=; fi

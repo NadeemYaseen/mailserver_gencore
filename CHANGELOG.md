@@ -5,29 +5,49 @@ Release with `tools/release.sh <version>` (it reads the section for that version
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-18
+GenCore Mail on Docker, for customers: one package, a setup wizard in the browser, the customer's own name everywhere,
+a new webmail and the mail, security and compliance features of a hosted suite.
+
+**Install:** download `gencore-mail-0.2.0.tar.gz` below, then
+`tar -xzf gencore-mail-0.2.0.tar.gz && cd gencore-mail-0.2.0 && sudo ./gencore install --domain yourdomain.org`.
+The images are pulled from `ghcr.io` and signed with cosign; check the package with its `.sha256` and `.cosign.bundle`.
+
 ### Added
-- New webmail (`webmail/next`) served for a staff pilot at `/app-next/` (W-08…W-10).
-- Database baseline schema and migration runner `gencore-migrate` (D-06).
-- Config renderer `gencore-render`; every config template uses named placeholders (D-03).
-- Docker stack (`docker/`): images for every service on Debian 13 packages, compose file, and an end-to-end
-  smoke test in CI (D-02, first cut).
-- Controller (root actions + scheduled jobs) and guard (fail2ban with nftables bans) containers; logs shared in the
-  same files and format as a single server (D-04).
-- `./gencore install | update | backup | restore | dns`: encrypted portable backups, also from a bare-metal server;
-  install guide `docs/INSTALL.md` (D-05, D-08b).
-- Let's Encrypt in the web container (`ACME=yes`).
-- Setup wizard (`/admin/setup.php`): first administrator, admin networks, live DNS checklist with optional Cloudflare
-  record creation, Let's Encrypt, or "Restore from a GenCore backup" (D-07, D-08c).
-- Backup page in the panel: nightly encrypted backups with retention, back up now, download, test, delete, failure
-  alerts (D-08).
+- **Docker stack** (one container per service) and the `gencore` command: install, set-domain, update (with
+  automatic rollback), backup and restore (one encrypted file, also from an older bare-metal server), dns, setup,
+  admin-allow (when locked out of the panel), clamav on|off (virus scanning; on by itself at install with 3.5 GB
+  RAM or more, shown as *off* on the dashboard otherwise), uninstall (removes everything it finds and reports the rest).
+- **Customer release package**: only the files a customer needs; `./gencore update` fetches and checks the newest
+  release; signed images on GHCR. Updates can also be started from the panel (Backups → Update now).
+- **Setup wizard**: first administrator, admin networks, live DNS checklist (optional Cloudflare record creation),
+  Let's Encrypt, or restore from a backup. It uses the domain and server name given at install.
+- **New webmail** (`/app-next/`): mail with conversations, compose, snooze, send later, Focused/Other, **labels**
+  (Gmail-style, several per message), **search operators** (`from:` `to:` `subject:` `label:` `has:attachment` `is:`
+  `before:` `after:`), rules that can add labels and **run on existing mail**, calendar, people, settings, app
+  passwords, two-step sign-in, quarantine, S/MIME, live updates, web push, installable app, Urdu and Arabic.
+- **Mail**: allow/block lists, password policy, app passwords, two-step sign-in for users, quarantine with digest,
+  alias domains, catch-all, BCC copies, send as a group address, mailing lists, DKIM manager, spam learning and
+  per-domain thresholds, Office macro scanning, mail client auto-setup, MTA-STS, TLS-RPT, DNSSEC resolver and DANE,
+  mailbox migrations from Gmail, Microsoft 365 or IMAP, rooms and equipment, full-text search.
+- **Security and compliance**: data protection (DLP) rules with incidents and hold for approval, disclaimers,
+  attachment policy, retention policies and legal hold, mail archive with a hash chain, medical rule pack, secure-
+  message portal, required encryption per recipient domain, look-alike domain and impersonation checks,
+  directory sign-in (LDAP / Active Directory), single sign-on (OpenID Connect).
+- **Admin panel**: branding, quota notices, watchdog with external heartbeat, message trace, log viewer, live mail
+  flow, attack map, REST API with scoped keys and webhooks, command palette, Admin access page, off-site backups
+  (SFTP / S3), admin and user guides.
 
 ### Changed
-- Scripts, panel and webmail read where the database, Sieve, CalDAV and the SMTP relay are from settings
-  (defaults unchanged), in preparation for containers.
-- Webmail brand defaults are GenCore's (they were the original vendor's).
+- The customer's domain is the name users and admins see (panel, webmail, sign-in pages, notices, app icons, 2FA);
+  "GenCore" appears only on super-admin screens.
+- Webmail logo and app icons are a neutral envelope until the customer sets a logo in Branding.
+- Several webmail workers; no Dovecot auth cache; sizing guide for 2,000–5,000 mailboxes.
 
 ### Fixed
-- Webmail: editing or deleting a calendar event failed with "That event is not in your calendar" (Radicale's encoded links were compared with plain ones).
+- Dashboard: service health works in Docker, and a switched-off optional service is not shown as down.
+- Mail Log index reads RFC 3339 syslog stamps (the Mail Log and charts were empty).
+- Webmail: editing or deleting a calendar event failed with "That event is not in your calendar".
 
 ## [0.1.0] - 2026-12-09
 Foundation release: the code is in git, deployable, reviewed, and its promises are true.

@@ -22,12 +22,14 @@ rm -f .env
 echo "== install (./gencore install)"
 ! ../gencore install --yes --hostname mail.example.com >/dev/null 2>&1 || fail "install accepted the example names"
 rm -f .env backup.passphrase
-../gencore install --yes --domain wrong.test || fail "gencore install"   # --domain alone: the server is mail.wrong.test
+../gencore install --yes --clamav no --domain wrong.test || fail "gencore install"   # --domain alone: the server is mail.wrong.test
 grep -q "^MAIL_HOSTNAME=mail.wrong.test$" .env && grep -q "^PRIMARY_DOMAIN=wrong.test$" .env || fail "install did not use the domain it was given"
 if [ "${SMOKE_CLAMAV:-0}" = 1 ]; then   # virus scanning (optional service, needs ~1.5 GB RAM): workflow "ClamAV"
-  sed -i 's/^CLAMAV=.*/CLAMAV=yes/' .env
-  if grep -q '^COMPOSE_PROFILES=' .env; then sed -i 's/^COMPOSE_PROFILES=.*/COMPOSE_PROFILES=clamav/' .env; else echo COMPOSE_PROFILES=clamav >> .env; fi
-  "${DC[@]}" up -d >/dev/null 2>&1 || fail "starting with virus scanning"
+  ../gencore clamav on || fail "gencore clamav on"
+  grep -q '^CLAMAV=yes$' .env && grep -q '^COMPOSE_PROFILES=clamav$' .env || fail "clamav on did not set .env"
+else
+  ../gencore clamav status | grep -q 'virus scanning: off' || fail "clamav status (off)"
+  ! ../gencore clamav maybe >/dev/null 2>&1 || fail "clamav accepted a bad argument"
 fi
 
 # every long-running service up (and healthy where it has a check; ClamAV first downloads its signatures)
@@ -116,10 +118,14 @@ for _ in $(seq 30); do
 done
 python3 -c 'import json,sys; s=json.loads(sys.argv[1])["services"]; sys.exit(0 if len(s) >= 8 and all(v == "active" for v in s.values()) else 1)' "$hv" \
   || fail "dashboard health: services not all reported active: $hv"
+if [ "${SMOKE_CLAMAV:-0}" != 1 ]; then   # switched-off virus scanning: listed as off (grey chip), not as down
+  python3 -c 'import json,sys; sys.exit(0 if "clamav-daemon" in json.loads(sys.argv[1]).get("off", []) else 1)' "$hv" || fail "health does not list ClamAV as off: $hv"
+fi
 p=$("${PA[@]}" "https://$HOST/admin/dashboard.php")
 grep -q '<span class="chip"><span class="dot ">' <<<"$p" || fail "dashboard shows no service chips"
 grep -q "$DOMAIN Admin" <<<"$p" || fail "panel is not named after $DOMAIN"
 grep -q 'Powered by GenCore Mail' <<<"$p" || fail "super admin footer"
+[ "${SMOKE_CLAMAV:-0}" = 1 ] || grep -q 'Virus scanning · off' <<<"$p" || fail "dashboard does not show virus scanning as off"
 p=$(curl -sk --resolve "$HOST:443:127.0.0.1" "https://$HOST/admin/login.php")
 grep -q "$DOMAIN Admin" <<<"$p" || fail "panel sign-in page is not named after $DOMAIN"
 ! grep -qi 'gencore' <<<"$(sed 's/<[^>]*>//g' <<<"$p" | sed "s/$DOMAIN//g")" || fail "panel sign-in page shows our name: $(grep -oi '.\{30\}gencore.\{30\}' <<<"$p" | head -2)"
@@ -1172,7 +1178,7 @@ if [ "${KEEP:-0}" != 1 ]; then
   PK=$PKD/gencore-mail-$SMOKE_VER
   [ ! -e "$PK/.git" ] && grep -q "^GENCORE_IMAGE_PREFIX=$REG/gencore$" "$PK/RELEASE" || fail "package RELEASE presets"
   DCP=(docker compose -f "$PK/docker/compose.yml" --project-directory "$PK/docker" -p gencore-smoke)
-  (cd "$PK" && ./gencore install --yes --domain "$DOMAIN") || fail "install from the release package"
+  (cd "$PK" && ./gencore install --yes --clamav no --domain "$DOMAIN") || fail "install from the release package"
   grep -q "^GENCORE_IMAGE_PREFIX=$REG/gencore$" "$PK/docker/.env" || fail "the package install did not use its image prefix"
   [ -z "$(docker image ls -q 'gencore/*')" ] || fail "the package install built images instead of pulling them"
   for _ in $(seq 90); do

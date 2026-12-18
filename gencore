@@ -2,10 +2,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # GenCore Mail command line (roadmap D-05, D-08b). Run from the repository folder.
 #
-#   ./gencore install [--hostname mail.example.com] [--email you@example.com] [--domain example.com] [--yes]
+#   ./gencore install [--hostname mail.example.com] [--email you@example.com] [--domain example.com] [--clamav yes|no] [--yes]
 #   ./gencore set-domain [DOMAIN] [--hostname HOST | --keep-hostname] [--yes]   change the mail domain (before the
 #                                      first mailbox) and/or the server name (any time)
 #   ./gencore admin-allow [add|remove NET... | reset]   who may open the admin panel (when locked out of it)
+#   ./gencore clamav [on|off|status]   virus scanning (ClamAV; needs about 1.5 GB more RAM). install switches it on
+#                                      with 3.5 GB RAM or more (--clamav yes|no to choose)
 #   ./gencore uninstall [--yes] [--keep-backups]   remove GenCore from this server: containers, data, images, settings
 #   ./gencore up | down | status | logs [service]
 #   ./gencore update [--package FILE | --version X.Y.Z]   new images (git pull first if you use git; a release package
@@ -98,9 +100,10 @@ wait_ready() {   # every long-running service running (and healthy where it has 
 
 # ── install ─────────────────────────────────────────────────────────────────────────────────────────────────────
 cmd_install() {
-  local host="" email="" domain="" yes=0
+  local host="" email="" domain="" yes=0 clam=auto
   while [ $# -gt 0 ]; do case "$1" in
     --hostname) host=$2; shift 2;; --email) email=$2; shift 2;; --domain) domain=$2; shift 2;; --yes|-y) yes=1; shift;;
+    --clamav) clam=$2; [[ "$clam" =~ ^(yes|no)$ ]] || die "--clamav takes yes or no"; shift 2;;
     *) die "unknown option $1";; esac; done
   need docker "https://docs.docker.com/engine/install/"
   docker compose version >/dev/null 2>&1 || die "Docker Compose v2 is required (docker compose)"
@@ -133,6 +136,7 @@ cmd_install() {
   # checks: memory, ports
   local mem; mem=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 0)
   [ "$mem" -ge 1800 ] || say "warning: ${mem} MB RAM; 2 GB is the minimum (4 GB with virus scanning)"
+  if [ "$clam" = auto ]; then [ "$mem" -ge 3500 ] && clam=yes || clam=no; fi
   local p busy=()
   for p in 25 80 110 143 443 465 587 993 995; do
     if (exec 3<>"/dev/tcp/127.0.0.1/$p") 2>/dev/null; then busy+=("$p"); fi
@@ -142,7 +146,10 @@ cmd_install() {
   new_env
   setenv "$ENV.new" MAIL_HOSTNAME "$host"; setenv "$ENV.new" PRIMARY_DOMAIN "$domain"
   setenv "$ENV.new" ADMIN_EMAIL "$email"; setenv "$ENV.new" MAIL_DOMAINS "$domain"
+  clam_env "$ENV.new" "$clam"
   mv "$ENV.new" "$ENV"
+  if [ "$clam" = yes ]; then say "virus scanning: on (ClamAV; it downloads its signatures in the first minutes)"
+  else say "virus scanning: off (${mem} MB RAM; switch it on later with ./gencore clamav on)"; fi
   save_passphrase
   say "settings written to docker/.env; backup passphrase in docker/backup.passphrase (keep a copy elsewhere)"
 
@@ -345,6 +352,41 @@ cmd_dns() {   # ./gencore dns [DOMAIN...]: the records to publish, for every mai
   done
   say ""
   say "The admin panel checks them live: Domains -> a domain -> DNS (and the setup wizard while setting up)."
+}
+
+# ── virus scanning ──────────────────────────────────────────────────────────────────────────────────────────────
+clam_env() {   # clam_env FILE yes|no: CLAMAV and the compose profile that starts clamd
+  local prof; prof=$({ grep -m1 '^COMPOSE_PROFILES=' "$1" || true; } | cut -d= -f2- | tr ',' '\n' | grep -v '^clamav$' | grep -v '^$' | paste -sd, -)
+  [ "$2" = yes ] && prof=${prof:+$prof,}clamav
+  setenv "$1" CLAMAV "$2"; setenv "$1" COMPOSE_PROFILES "$prof"
+}
+
+cmd_clamav() {
+  docker_mode || die "not installed here"
+  local cur; cur=$(envval CLAMAV)
+  case "${1:-status}" in
+    status)
+      if [ "$cur" = yes ]; then say "virus scanning: on ($("${DC[@]}" ps --format '{{.State}} {{.Health}}' clamd 2>/dev/null || echo 'not running'))"
+      else say "virus scanning: off (./gencore clamav on; needs about 1.5 GB more RAM)"; fi;;
+    on)
+      local mem; mem=$(awk '/MemAvailable/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 0)
+      [ "$mem" -ge 1400 ] || say "warning: only ${mem} MB RAM free; ClamAV needs about 1.5 GB"
+      clam_env "$ENV" yes
+      if registry; then "${DC[@]}" pull --quiet clamd || true; up_d --no-build; else up_d; fi
+      say "virus scanning: on. ClamAV downloads its signatures first (a few minutes); ./gencore clamav status";;
+    off)
+      clam_env "$ENV" no
+      COMPOSE_PROFILES=clamav "${DC[@]}" rm -sf clamd >/dev/null 2>&1 || true
+      if registry; then up_d --no-build; else up_d; fi
+      say "virus scanning: off";;
+    *) die "usage: ./gencore clamav [on|off|status]";;
+  esac
+  [ "${1:-status}" = status ] && return
+  sleep 3   # mariadb was just recreated with the new settings
+  "${DC[@]}" exec -T mariadb sh -c 'MYSQL_PWD=$MARIADB_ROOT_PASSWORD mariadb -u root emailpanel' >/dev/null 2>&1 <<SQL || true
+INSERT INTO audit_log (ts, admin, ip, page, action, target, details, result, message)
+VALUES (NOW(), 'server shell', '127.0.0.1', 'gencore', 'clamav', '$1', '', 'ok', 'Virus scanning switched $1 with ./gencore clamav');
+SQL
 }
 
 # ── update ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -558,6 +600,7 @@ case "$cmd" in
   status) "${DC[@]}" ps "$@";;
   logs) "${DC[@]}" logs --tail 200 -f "$@";;
   update) cmd_update "$@";;
+  clamav) cmd_clamav "$@";;
   enable-updates) cmd_enable_updates;;
   update-if-requested) cmd_update_if_requested;;
   dns) cmd_dns;;

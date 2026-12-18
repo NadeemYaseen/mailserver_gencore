@@ -32,6 +32,7 @@ certificate.
 | `./gencore setup` | the setup wizard link again |
 | `./gencore set-domain DOMAIN` | fix the mail domain (before the first mailbox) or the server name |
 | `./gencore admin-allow add 203.0.113.7` | let an address into the admin panel (when you are locked out) |
+| `./gencore clamav on` | switch virus scanning on (on by itself at install with 3.5 GB RAM or more) |
 | `./gencore uninstall` | remove everything (make a backup first) |
 
 Updates can also be started from the admin panel: **Backups → Update now** (a backup is made first).

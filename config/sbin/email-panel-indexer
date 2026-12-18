@@ -384,7 +384,8 @@ def metrics(cur):
 
     svcs = ["postfix", "dovecot", "rspamd", "redis-server", "clamav-daemon", "fail2ban", "mariadb", "nginx", "php8.4-fpm", "zcom-mail"]
     state = {s: run(["systemctl", "is-active", s])[1].strip() or "unknown" for s in svcs}
-    state = {s: v for s, v in state.items() if v != "not-installed"}   # Docker: optional service switched off
+    off = [s for s, v in state.items() if v == "not-installed"]          # Docker: optional service switched off
+    state = {s: v for s, v in state.items() if v != "not-installed"}
     du = shutil.disk_usage("/var/vmail")
     q = [json.loads(l) for l in run(["/usr/sbin/postqueue", "-j"])[1].splitlines() if l.strip().startswith("{")]
     oldest = min((x.get("arrival_time", NOW) for x in q), default=NOW)
@@ -407,7 +408,7 @@ def metrics(cur):
     put("health", {"services": state, "disk": {"used": du.used, "total": du.total},
                    "queue": {"count": len(q), "oldest_age": int(NOW - oldest),
                              "deferred": sum(1 for x in q if x.get("queue_name") == "deferred")},
-                   "certs": certs, "banned": banned})
+                   "certs": certs, "banned": banned, "off": off})
 
     # ── health alerts (sent by the alert job; each key re-alerts only after its interval) ──
     cur.execute("SELECT v FROM metrics WHERE k='health_alerted'")
