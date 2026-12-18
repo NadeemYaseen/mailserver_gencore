@@ -16,7 +16,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   check:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04   # pinned: a new image must not change the test machine silently
     outputs:
       version: ${{ steps.v.outputs.version }}
       final: ${{ steps.v.outputs.final }}
@@ -34,7 +34,7 @@ jobs:
           [[ "$ver" == *-* ]] && echo "final=false" >> "$GITHUB_OUTPUT" || echo "final=true" >> "$GITHUB_OUTPUT"
   smoke:
     needs: check
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04   # pinned: a new image must not change the test machine silently
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -43,7 +43,7 @@ jobs:
         run: tools/docker-smoke.sh
   package:
     needs: [check, smoke]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04   # pinned: a new image must not change the test machine silently
     permissions:
       contents: write          # create the GitHub release
     steps:

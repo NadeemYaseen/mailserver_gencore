@@ -137,10 +137,11 @@ cmd_install() {
   [ "$mem" -ge 1800 ] || say "warning: ${mem} MB RAM; 2 GB is the minimum (4 GB with virus scanning)"
   if [ "$clam" = auto ]; then [ "$mem" -ge 3500 ] && clam=yes || clam=no; fi
   local p busy=()
-  for p in 25 80 110 143 443 465 587 993 995; do
-    if (exec 3<>"/dev/tcp/127.0.0.1/$p") 2>/dev/null; then busy+=("$p"); fi
+  for p in 25 80 110 143 443 465 587 993 995; do   # a listener on any address (ss), else a connect to localhost
+    if command -v ss >/dev/null 2>&1; then [ -z "$(ss -Hltn "sport = :$p" 2>/dev/null)" ] || busy+=("$p")
+    elif (exec 3<>"/dev/tcp/127.0.0.1/$p") 2>/dev/null; then busy+=("$p"); fi
   done
-  [ ${#busy[@]} -eq 0 ] || { say "ports already in use: ${busy[*]} (another mail or web server?)"; [ $yes = 1 ] || { read -rp "Continue anyway? [y/N] " a; [ "$a" = y ] || exit 1; }; }
+  [ ${#busy[@]} -eq 0 ] || { say "ports already in use: ${busy[*]} (another mail or web server? see: ss -ltnp)"; [ $yes = 1 ] || { read -rp "Continue anyway? [y/N] " a; [ "$a" = y ] || exit 1; }; }
 
   new_env
   setenv "$ENV.new" MAIL_HOSTNAME "$host"; setenv "$ENV.new" PRIMARY_DOMAIN "$domain"

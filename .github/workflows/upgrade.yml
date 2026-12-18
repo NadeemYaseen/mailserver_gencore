@@ -24,7 +24,7 @@ env:
   BASELINE: 2e5fb34b3d0f921519b4c5bf64d8816d042b0a71
 jobs:
   versions:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04   # pinned: a new image must not change the test machine silently
     outputs:
       from: ${{ steps.v.outputs.from }}
     steps:
@@ -47,7 +47,7 @@ jobs:
           printf 'testing upgrades from:\n%s\n' "$list"
   upgrade:
     needs: versions
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04   # pinned: a new image must not change the test machine silently
     timeout-minutes: 50
     strategy:
       fail-fast: false
