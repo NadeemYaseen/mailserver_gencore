@@ -10,12 +10,10 @@ From the shell, in the GenCore folder:
 
 ```sh
 ./gencore backup                 # always first
-./gencore update                 # release package: the newest release (or --version 0.3.0, or --package FILE)
+sha256sum -c gencore-mail-0.3.0.tar.gz.sha256                 # the new release tar and its checksum file
+tar -xzf gencore-mail-0.3.0.tar.gz --strip-components=1 -C .   # over this folder: docker/.env, the passphrase
+./gencore update                                              #   and the backups are not in the tar, so they stay
 ```
-
-The package version downloads `gencore-mail-X.Y.Z.tar.gz` from the project's Releases, checks its SHA-256, replaces
-the program files (your `docker/.env`, passphrase and backups stay) and continues with the new version. On a server
-without internet access to GitHub, download the package and its `.sha256` elsewhere and use `--package FILE`.
 
 With a git checkout instead: `git fetch --tags && git checkout v0.3.0`, then `./gencore update`.
 

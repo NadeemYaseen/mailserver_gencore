@@ -10,12 +10,12 @@
 #                                      with 3.5 GB RAM or more (--clamav yes|no to choose)
 #   ./gencore uninstall [--yes] [--keep-backups]   remove GenCore from this server: containers, data, images, settings
 #   ./gencore up | down | status | logs [service]
-#   ./gencore update [--package FILE | --version X.Y.Z]   new images (git pull first if you use git; a release package
-#                                      fetches the newest release, or the one given), migrations, health check, rollback
+#   ./gencore update                   new images (git pull first if you use git; with a release tar, extract the new
+#                                      one over this folder first), migrations, health check, rollback
 #   ./gencore enable-updates           let the admin panel start updates (a host cron job; install does this)
 #
-# Images are built here from this checkout, or pulled from a registry when GENCORE_IMAGE_PREFIX names one (set it for
-# install, e.g. GENCORE_IMAGE_PREFIX=ghcr.io/<owner>/gencore ./gencore install ...; released versions are signed).
+# Images are built on this server from these files (a release package or a git checkout). Pulling them from a
+# registry instead is possible when GENCORE_IMAGE_PREFIX names one (registry/owner/name).
 #   ./gencore dns [DOMAIN...]          the DNS records to publish (every mail domain, or the ones named)
 #   ./gencore setup                    the link to the setup wizard (with its one-time code)
 #   ./gencore backup  [--out DIR] [--passphrase-file FILE]
@@ -44,7 +44,6 @@ need() { command -v "$1" >/dev/null 2>&1 || die "$1 is required ($2)"; }
 envval() { { grep -m1 "^$1=" "$ENV" 2>/dev/null || true; } | cut -d= -f2-; }   # empty when unset
 rnd() { openssl rand -hex 16; }
 version() { cat "$ROOT/VERSION" 2>/dev/null || echo dev; }
-relval() { { grep -m1 "^$1=" "$ROOT/RELEASE" 2>/dev/null || true; } | cut -d= -f2-; }   # release package presets (D-12)
 docker_mode() { command -v docker >/dev/null 2>&1 && [ -f "$ENV" ]; }
 registry() { [[ "$(envval GENCORE_IMAGE_PREFIX)" == */* ]]; }   # published images (D-09) instead of local builds
 up_d() {   # docker compose up -d, once more after an error (Docker can race when two containers fill a new shared volume)
@@ -61,8 +60,7 @@ new_env() {   # .env from the example with fresh secrets
   (umask 077; cp "$D/.env.example" "$ENV.new")
   for k in "${SECRETS[@]}"; do setenv "$ENV.new" "$k" "$(rnd)"; done
   setenv "$ENV.new" GENCORE_VERSION "$(version)"
-  local prefix=${GENCORE_IMAGE_PREFIX:-$(relval GENCORE_IMAGE_PREFIX)}   # a release package pulls its published images
-  [ -z "$prefix" ] || setenv "$ENV.new" GENCORE_IMAGE_PREFIX "$prefix"
+  [ -z "${GENCORE_IMAGE_PREFIX:-}" ] || setenv "$ENV.new" GENCORE_IMAGE_PREFIX "$GENCORE_IMAGE_PREFIX"
   ! grep -q '=__[A-Z_]*__$' "$ENV.new" || die "internal: a secret was not filled"
 }
 save_passphrase() {   # the controller reads docker/backup.passphrase
@@ -390,51 +388,8 @@ SQL
 }
 
 # ── update ──────────────────────────────────────────────────────────────────────────────────────────────────────
-# A release package (no git) updates itself: download the release, check its SHA-256, put the new files in place
-# (docker/.env, the passphrase and backups are not in a package, so they stay), then run the new CLI's update.
-fetch_release() {   # fetch_release [--package FILE | --version X.Y.Z]
-  local file="" want="" repo tmp tag ver url
-  while [ $# -gt 0 ]; do case "$1" in
-    --package) file=$2; shift 2;; --version) want=${2#v}; shift 2;; *) die "unknown option $1";; esac; done
-  tmp=$(mktemp -d)
-  if [ -z "$file" ]; then
-    repo=$(relval GENCORE_REPO); [ -n "$repo" ] || die "this package does not say where its releases are (RELEASE: GENCORE_REPO)"
-    need curl "apt install curl"
-    if [ -n "$want" ]; then tag="v$want"; else
-      tag=$(curl -fsSL "https://api.github.com/repos/$repo/releases/latest" | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"])') \
-        || die "could not ask GitHub for the newest release of $repo"
-    fi
-    ver=${tag#v}
-    if [ "$ver" = "$(version)" ]; then say "already at $ver"; rm -rf "$tmp"; return 0; fi
-    url="https://github.com/$repo/releases/download/$tag/gencore-mail-$ver.tar.gz"
-    say "downloading GenCore Mail $ver"
-    curl -fsSL -o "$tmp/gencore-mail-$ver.tar.gz" "$url" && curl -fsSL -o "$tmp/gencore-mail-$ver.tar.gz.sha256" "$url.sha256" \
-      || die "could not download $url"
-    (cd "$tmp" && sha256sum -c --quiet "gencore-mail-$ver.tar.gz.sha256") || die "the download does not match its checksum"
-    file="$tmp/gencore-mail-$ver.tar.gz"
-  elif [ -f "$file.sha256" ]; then
-    (cd "$(dirname "$file")" && sha256sum -c --quiet "$(basename "$file").sha256") || die "$file does not match its checksum"
-  fi
-  [ -f "$file" ] || die "no such file: $file"
-  mkdir "$tmp/x" && tar -xzf "$file" -C "$tmp/x" || die "not a GenCore release package: $file"
-  local top; top=$(find "$tmp/x" -mindepth 1 -maxdepth 1 -type d | head -1)
-  [ -n "$top" ] && [ -x "$top/gencore" ] && [ -f "$top/VERSION" ] && [ -f "$top/docker/compose.yml" ] || die "not a GenCore release package: $file"
-  say "putting GenCore Mail $(cat "$top/VERSION") in place (was $(version))"
-  cp "$top/gencore" "$ROOT/.gencore.new" && rm "$top/gencore"
-  cp -R "$top/." "$ROOT/"
-  mv -f "$ROOT/.gencore.new" "$ROOT/gencore"     # a new file: this running script keeps reading the old one
-  rm -rf "$tmp"
-  return 10
-}
-
 cmd_update() {
   docker_mode || die "not installed here"
-  if [ ! -d "$ROOT/.git" ] && [ -f "$ROOT/RELEASE" ] && [ "${GENCORE_NO_PULL:-0}" != 1 ]; then
-    local rc=0; fetch_release "$@" || rc=$?
-    [ "$rc" = 10 ] && exec env GENCORE_NO_PULL=1 "$ROOT/gencore" update
-    [ "$rc" = 0 ] || exit "$rc"
-    [ "$#" -gt 0 ] || [ "$(envval GENCORE_VERSION)" != "$(version)" ] || return 0   # nothing new
-  elif [ $# -gt 0 ]; then die "--package and --version are for release packages; with git, check out the version you want"; fi
   local img svc ver; ver=$(envval GENCORE_VERSION)
   local services=(init postfix dovecot rspamd olefy unbound dav webmail panel web controller guard)
   say "keeping the current images as :previous"

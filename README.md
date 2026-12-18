@@ -101,7 +101,7 @@ Everyday commands:
 ./gencore uninstall       # remove everything (containers, data, images) to start again
 ```
 
-Read the [installation guide](docs/INSTALL.md) for published images, firewalls, virus scanning and moving servers.
+Read the [installation guide](docs/INSTALL.md) for the release tar, firewalls, virus scanning and moving servers.
 
 ## How it is built
 

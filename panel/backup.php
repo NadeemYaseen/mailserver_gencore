@@ -167,7 +167,8 @@ layout_start('Backups', 'backup', ['crumbs' => [['Administration', null]],
     <form class="card" method="post"><?= csrf_field() ?><input type="hidden" name="action" value="update">
       <h3>Updates<span class="grow"></span><?= $newer ? pill($lt . ' available', 'i') : pill('version ' . $cur, 'ok') ?></h3>
       <p class="small">This server runs version <b><?= h($cur) ?></b><?= $lt !== '' ? ($newer ? '; <b>' . h($lt) . '</b> is out' . (!empty($upd['latest']['url']) ? ' (<a href="' . h($upd['latest']['url']) . '" target="_blank" rel="noopener">what is new</a>)' : '') . '.' : ', the newest release.') : '.' ?>
-        Updating makes a backup first, then switches to the new version and checks that everything starts; if not, it goes back to this version by itself.</p>
+        Updating makes a backup first, then switches to the new version and checks that everything starts; if not, it goes back to this version by itself.
+        With a release tar, first extract the new version over the GenCore folder on the server (<span class="mono">tar -xzf gencore-mail-X.Y.Z.tar.gz --strip-components=1</span>); your settings are not in the tar.</p>
       <?php if ($pend && time() - (int)($pend['ts'] ?? 0) > 180): ?><div class="alert alert-warning small">The update was asked for <?= h(ago2((int)$pend['ts'])) ?> but has not started. On the server, run <span class="mono">./gencore enable-updates</span> once (as root), or <span class="mono">./gencore update</span>.</div>
       <?php elseif ($pend): ?><div class="alert alert-info small">Update requested by <?= h((string)($pend['by'] ?? '')) ?>; starting…</div><?php endif; ?>
       <?php if ($last): ?><p class="note">Last update: <?= ($last['state'] ?? '') === 'running' ? '<b>running</b> (' . h(ago2((int)$last['ts'])) . ')' : (($last['state'] ?? '') === 'ok' ? 'finished ' . h(ago2((int)$last['ts'])) . ', now ' . h((string)($last['version'] ?? '')) : '<b>failed</b> ' . h(ago2((int)$last['ts']))) ?></p>

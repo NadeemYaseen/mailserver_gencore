@@ -8,8 +8,8 @@
 - A host name (for example `mail.example.com`) whose A record points to the server, and access to the domain's DNS.
 
 ## Install
-From the **release package** (`gencore-mail-X.Y.Z.tar.gz` on the project's Releases page; it pulls the published,
-signed images, nothing is built on the server):
+From the **release tar** (`gencore-mail-X.Y.Z.tar.gz`: the program without the development files; the images are
+built on the server, 10–20 minutes the first time):
 ```sh
 tar -xzf gencore-mail-X.Y.Z.tar.gz && cd gencore-mail-X.Y.Z
 sudo ./gencore install --hostname mail.example.com --domain example.com --email you@example.com
@@ -45,28 +45,11 @@ Until DNS points at the server the certificate is self-signed (open the wizard b
 - Webmail: `https://mail.example.com/app/` (new app: `/app-next/`)
 - Admin panel: `https://mail.example.com/admin` (allowed networks: `ADMIN_ALLOW` in `docker/.env`)
 
-### From published images with a git checkout
-
-The release package does this for you. Released versions are published to `ghcr.io/<owner>/gencore/<service>` and
-signed with cosign (keyless). With a checkout instead of the package, check out the release tag and point the
-installer at the registry:
-
-```sh
-git checkout v0.2.0
-GENCORE_IMAGE_PREFIX=ghcr.io/<owner>/gencore ./gencore install --hostname mail.example.com --email you@example.com
-cosign verify ghcr.io/<owner>/gencore/web:0.2.0 \
-  --certificate-identity-regexp 'https://github.com/<owner>/.*/release.yml@refs/tags/v.*' \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com
-```
-
-`./gencore update` after `git checkout <newer tag>` pulls that version's images (and rolls back if they do not start).
-For a private repository, `docker login ghcr.io` first.
-
 ## Everyday commands
 | Command | What it does |
 |---|---|
 | `./gencore status` / `logs [service]` | container states / follow logs |
-| `./gencore update` | release package: downloads the newest release (`--version X.Y.Z` for a given one, `--package FILE` for a file you have), checks its SHA-256 and updates; git checkout: `git pull`, rebuild. Then database migrations and a health check; rolls back to the previous images if it fails |
+| `./gencore update` | rebuilds the images from the files in this folder (git checkout: `git pull` first; release tar: extract the new tar over this folder first), database migrations, health check; rolls back to the previous images if it fails |
 | `./gencore enable-updates` | lets panel → Backups → **Update now** start an update (a host cron job, `/etc/cron.d/gencore-update`; `install` does this): backup, then `update`, outcome shown in the panel |
 | `./gencore backup [--out DIR]` | one encrypted archive now (also made every night: panel → Backups, which also downloads and tests them) |
 | `./gencore restore FILE` | replaces everything with the backup (checks the archive and passphrase first) |

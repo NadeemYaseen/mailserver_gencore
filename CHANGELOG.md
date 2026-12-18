@@ -10,16 +10,16 @@ GenCore Mail on Docker, for customers: one package, a setup wizard in the browse
 a new webmail and the mail, security and compliance features of a hosted suite.
 
 **Install:** download `gencore-mail-0.2.0.tar.gz` below, then
-`tar -xzf gencore-mail-0.2.0.tar.gz && cd gencore-mail-0.2.0 && sudo ./gencore install --domain yourdomain.org`.
-The images are pulled from `ghcr.io` and signed with cosign; check the package with its `.sha256` and `.cosign.bundle`.
+`tar -xzf gencore-mail-0.2.0.tar.gz && cd gencore-mail-0.2.0 && sudo ./gencore install --domain yourdomain.org`
+(the images are built on the server). Check it with `sha256sum -c gencore-mail-0.2.0.tar.gz.sha256`.
 
 ### Added
 - **Docker stack** (one container per service) and the `gencore` command: install, set-domain, update (with
   automatic rollback), backup and restore (one encrypted file, also from an older bare-metal server), dns, setup,
   admin-allow (when locked out of the panel), clamav on|off (virus scanning; on by itself at install with 3.5 GB
   RAM or more, shown as *off* on the dashboard otherwise), uninstall (removes everything it finds and reports the rest).
-- **Customer release package**: only the files a customer needs; `./gencore update` fetches and checks the newest
-  release; signed images on GHCR. Updates can also be started from the panel (Backups → Update now).
+- **Release tar** for customers: the program without the development files, with a SHA-256. Update: extract the
+  new tar over the folder and run `./gencore update` (or panel → Backups → Update now).
 - **Setup wizard**: first administrator, admin networks, live DNS checklist (optional Cloudflare record creation),
   Let's Encrypt, or restore from a backup. It uses the domain and server name given at install.
 - **New webmail** (`/app-next/`): mail with conversations, compose, snooze, send later, Focused/Other, **labels**
